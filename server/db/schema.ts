@@ -161,6 +161,15 @@ export const employees = pgTable('employees', {
    */
   recognitionSince: timestamp('recognition_since', { withTimezone: true }),
   recognitionTutorial: jsonb('recognition_tutorial').$type<RecognitionTutorial>().notNull().default({}),
+  /**
+   * The colleague's PartyID in Rahkaran (server/rahkaran.ts), once the sync or a manager linked them.
+   * While linked, the name, hire date and personnel code come from Rahkaran.
+   */
+  rahkaranPartyId: integer('rahkaran_party_id').unique(),
+  /** Personnel code (کد پرسنلی) from Rahkaran; '' when not linked. */
+  employeeCode: text('employee_code').notNull().default(''),
+  /** Fields Rahkaran had a value for ('firstName', 'lastName', 'hireDate'), which are then not edited in the portal. */
+  rahkaranFields: text('rahkaran_fields').array().notNull().default([]),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
 });
 
@@ -1538,3 +1547,34 @@ export const eventKidGuesses = pgTable(
   },
   (t) => [primaryKey({ columns: [t.photoId, t.employeeId] })],
 );
+
+/**
+ * The staff as the last sync read them from Rahkaran's view, replaced on every sync. Kept so a manager
+ * can link a colleague by hand without asking SQL Server again, and to fill in a newly linked colleague.
+ * Dates are Jalali 'YYYY/MM/DD' ('' when Rahkaran has none or a placeholder).
+ */
+export const rahkaranPeople = pgTable('rahkaran_people', {
+  partyId: integer('party_id').primaryKey(),
+  employeeCode: text('employee_code').notNull().default(''),
+  /** The Windows (AD) username, normalized like portal usernames: lower case, without the domain. */
+  domainUserName: text('domain_user_name').notNull().default(''),
+  firstName: text('first_name').notNull().default(''),
+  lastName: text('last_name').notNull().default(''),
+  email: text('email').notNull().default(''),
+  mobile: text('mobile').notNull().default(''),
+  birthDate: text('birth_date').notNull().default(''),
+  hireDate: text('hire_date').notNull().default(''),
+  syncedAt: timestamp('synced_at', { withTimezone: true }).notNull().defaultNow(),
+});
+
+/** One run of the Rahkaran sync (automatic or «همگام‌سازی الان»), for the status shown to managers. */
+export const rahkaranSyncs = pgTable('rahkaran_syncs', {
+  id: serial('id').primaryKey(),
+  startedAt: timestamp('started_at', { withTimezone: true }).notNull().defaultNow(),
+  /** Who pressed «همگام‌سازی الان»; null for the daily run. */
+  actorId: text('actor_id').references(() => employees.id, { onDelete: 'set null' }),
+  ok: boolean('ok').notNull(),
+  error: text('error').notNull().default(''),
+  /** How many rows the view had, and what the run did (server/rahkaran.ts `SyncCounts`). */
+  counts: jsonb('counts').$type<Record<string, number>>().notNull().default({}),
+});

@@ -5,6 +5,7 @@ import { config } from './config.js';
 import { runMigrations } from './db/index.js';
 import { reconcileDepartments, reconcileLocations } from './departments.js';
 import { describeDirectoryUser } from './ldap.js';
+import { describeRahkaran } from './rahkaran.js';
 import { isMailEnabled } from './mailer.js';
 import { ensureSampleQuestions } from './dayQuestions.js';
 import { ensureRoles } from './roles.js';
@@ -88,7 +89,20 @@ async function ldapTest(username: string | undefined) {
   console.log(JSON.stringify(await describeDirectoryUser(username), null, 2));
 }
 
-if (process.argv[2] === 'ldap-test') {
+/** `node server-dist/index.cjs rahkaran-test` checks the Rahkaran settings in .env without starting the portal. */
+async function rahkaranTest() {
+  console.log(JSON.stringify(await describeRahkaran(), null, 2));
+}
+
+if (process.argv[2] === 'rahkaran-test') {
+  rahkaranTest().then(
+    () => process.exit(0),
+    (err) => {
+      console.error('Rahkaran test failed:', err instanceof Error ? err.message : err);
+      process.exit(1);
+    },
+  );
+} else if (process.argv[2] === 'ldap-test') {
   ldapTest(process.argv[3]).then(
     () => process.exit(0),
     (err) => {

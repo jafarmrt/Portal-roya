@@ -31,6 +31,23 @@ export async function audit(actor: SessionUser, entry: AuditEntry) {
   }
 }
 
+/** The same for a change the portal made on its own (e.g. the nightly Rahkaran sync); `by` names it. */
+export async function auditSystem(by: string, entry: AuditEntry) {
+  try {
+    await db.insert(auditLog).values({
+      actorId: null,
+      actorName: by,
+      action: entry.action,
+      entity: entry.entity,
+      entityId: entry.id ?? null,
+      title: entry.title.slice(0, 300),
+      detail: (entry.detail ?? '').slice(0, 1000),
+    });
+  } catch (err) {
+    console.error('Audit log error:', err);
+  }
+}
+
 /** "عنوان، متن" from the keys that changed, each label once. */
 export function changedLabels<K extends string>(keys: K[], labels: Record<K, string>) {
   return [...new Set(keys.map((k) => labels[k]).filter(Boolean))].join('، ');

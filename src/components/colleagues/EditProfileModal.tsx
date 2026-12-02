@@ -115,11 +115,23 @@ export const EditProfileModal: React.FC<EditProfileModalProps> = ({ user, onClos
     if (ok) onClose();
   };
 
+  // Linked to Rahkaran: its name and hire date are shown but not edited here (the server refuses them too).
+  const fromRahkaran = (key: string) => (live.rahkaranFields ?? []).some((f) => f === key);
+  const rahkaranHint = <p className="mt-1 text-xs text-muted">از راهکاران؛ اصلاح در راهکاران</p>;
+
   const adminField = (id: string, label: string, key: 'firstName' | 'lastName' | 'position') => (
     <div>
       <label htmlFor={id} className={labelClass}>{label}</label>
       {/* Colleagues may rename themselves; the position stays with user managers. */}
-      <input id={id} required value={form[key]} onChange={(e) => set(key, e.target.value)} disabled={!isAdmin && !(isSelf && key !== 'position')} className={inputClass} />
+      <input
+        id={id}
+        required
+        value={form[key]}
+        onChange={(e) => set(key, e.target.value)}
+        disabled={fromRahkaran(key) || (!isAdmin && !(isSelf && key !== 'position'))}
+        className={inputClass}
+      />
+      {fromRahkaran(key) && rahkaranHint}
     </div>
   );
 
@@ -245,7 +257,14 @@ export const EditProfileModal: React.FC<EditProfileModalProps> = ({ user, onClos
                 </div>
                 <div>
                   <label htmlFor="edit-hire" className={labelClass}>تاریخ استخدام</label>
-                  <JalaliDateInput id="edit-hire" value={form.hireDate} onChange={(v) => set('hireDate', v)} />
+                  {fromRahkaran('hireDate') ? (
+                    <>
+                      <input id="edit-hire" value={form.hireDate} disabled dir="ltr" className={`${inputClass} text-right`} />
+                      {rahkaranHint}
+                    </>
+                  ) : (
+                    <JalaliDateInput id="edit-hire" value={form.hireDate} onChange={(v) => set('hireDate', v)} />
+                  )}
                 </div>
               </>
             )}

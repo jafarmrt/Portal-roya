@@ -20,6 +20,7 @@ import { indexMissingDocumentTexts } from './textExtract.js';
 import { announceNews, processAckDeadlines } from './routes/news.js';
 import { processMonthlySummary } from './reports.js';
 import { processDayStartReminders } from './dayWeek.js';
+import { processRahkaranSync } from './rahkaran.js';
 import { deliverDueRecognitions, markRecognitionStarts, processRecognitionReminders } from './recognition.js';
 import { fullName } from './serializers.js';
 import { ensureSettings } from './settings.js';
@@ -168,6 +169,7 @@ export function startScheduler() {
     releaseAnonymousSuggestions().catch((err) => console.error('Suggestion release error:', err));
     processMonthlySummary().catch((err) => console.error('Monthly summary error:', err));
     runNightlyMaintenance().catch((err) => console.error('Maintenance error:', err));
+    processRahkaranSync().catch((err) => console.error('Rahkaran sync error:', err));
   }, INTERVAL_MS);
   timer.unref();
 }

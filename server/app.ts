@@ -11,6 +11,7 @@ import { authRouter } from './routes/auth.js';
 import { calendarRouter } from './routes/calendar.js';
 import { documentsRouter } from './routes/documents.js';
 import { employeesRouter } from './routes/employees.js';
+import { rahkaranRouter } from './routes/rahkaran.js';
 import { moodsRouter } from './routes/moods.js';
 import { newsRouter } from './routes/news.js';
 import { notificationsRouter } from './routes/notifications.js';
@@ -90,6 +91,7 @@ export function createApp() {
   api.use(requireVisibleFeature);
   api.get('/events', (req, res) => addClient(currentUser(req as AuthedRequest).id, res));
   api.use(employeesRouter);
+  api.use(rahkaranRouter);
   api.use(newsRouter);
   api.use(pollsRouter);
   api.use(trainingsRouter);

@@ -1,4 +1,5 @@
 import { can, type Employee, type SessionUser } from './auth.js';
+import { config } from './config.js';
 import { needsProfile } from '../shared/profile.js';
 import { aboutMeAnswers } from '../shared/aboutMe.js';
 import { toJalali } from '../shared/jalali.js';
@@ -54,6 +55,10 @@ export function serializeEmployee(e: Employee, viewer: Viewer | null, managersBy
     // a new hire and usually a leftover default for someone who was already here.
     ...(can(viewer, 'users.manage') ? { hireDateIsEntryDay: e.hireDate !== '' && e.hireDate === toJalali(e.createdAt) } : {}),
     hideAnniversary: e.hideAnniversary,
+    // The link to Rahkaran, for the colleague themselves (whose name and hire date it locks) and user managers.
+    ...(viewer && (viewer.id === e.id || can(viewer, 'users.manage'))
+      ? { rahkaranPartyId: e.rahkaranPartyId, employeeCode: e.employeeCode, rahkaranFields: config.rahkaran ? e.rahkaranFields : [] }
+      : {}),
     directManagerId: e.directManagerId,
     directManager: manager ? fullName(manager) : '',
     workExperiences: e.workExperiences,
