@@ -4,6 +4,7 @@ import mssql from 'mssql';
 import { isValidJalaliDate, toLatinDigits, toPersianDigits } from '../shared/jalali.js';
 import { audit, auditSystem } from './audit.js';
 import type { Employee, SessionUser } from './auth.js';
+import { phoneBookMatches } from './claim.js';
 import { config } from './config.js';
 import { db } from './db/index.js';
 import { employees, rahkaranPeople, rahkaranSyncs } from './db/schema.js';
@@ -65,6 +66,11 @@ export class RahkaranUnavailableError extends Error {}
 
 export function isRahkaranEnabled() {
   return config.rahkaran !== null;
+}
+
+/** The fields Rahkaran decides for this colleague now: none while the connection is not set up. */
+export function lockedFields(employee: Pick<Employee, 'rahkaranFields'>): RahkaranOwnedField[] {
+  return isRahkaranEnabled() ? (employee.rahkaranFields as RahkaranOwnedField[]) : [];
 }
 
 function rahkaranConfig() {
@@ -423,6 +429,46 @@ export async function linkEmployee(actor: SessionUser, employeeId: string, party
   await audit(actor, { action: 'update', entity: 'employee', id: row.id, title: fullName(row), detail: `به ${person.firstName} ${person.lastName}${code} در راهکاران وصل شد` });
   broadcastChange('employees');
   return row;
+}
+
+/**
+ * Links a colleague who has just signed in with AD for the first time to the Rahkaran person with their
+ * Windows username, so their name comes from Rahkaran at once instead of after the next daily sync.
+ * Left to the sync (or a manager) when the person is already linked, the username is not certain, or
+ * the phone book has an entry with that name: the first-sign-in form then asks whether that entry is them.
+ * Never fails the sign-in.
+ */
+export async function linkAtFirstSignIn(employee: Employee): Promise<Employee> {
+  if (!isRahkaranEnabled() || employee.rahkaranPartyId !== null || !employee.username) return employee;
+  try {
+    const found = await db.select().from(rahkaranPeople).where(eq(rahkaranPeople.domainUserName, lower(employee.username)));
+    if (found.length !== 1) return employee;
+    const [person] = found;
+    const [holder] = await db.select({ id: employees.id }).from(employees).where(eq(employees.rahkaranPartyId, person.partyId));
+    if (holder) return employee;
+    if ((await phoneBookMatches(person.firstName, person.lastName)).length > 0) return employee;
+
+    const [row] = await db
+      .update(employees)
+      .set({ ...rahkaranUpdate(employee, person), rahkaranPartyId: person.partyId })
+      .where(and(eq(employees.id, employee.id), isNull(employees.rahkaranPartyId)))
+      .returning();
+    if (!row) return employee;
+    const code = person.employeeCode ? ` (کد پرسنلی ${toPersianDigits(person.employeeCode)})` : '';
+    await auditSystem(SYNC_ACTOR, {
+      action: 'update',
+      entity: 'employee',
+      id: row.id,
+      title: fullName(row),
+      detail: `در اولین ورود با اکتیو دایرکتوری (${row.username}) به ${person.firstName} ${person.lastName}${code} در راهکاران وصل شد`,
+    });
+    broadcastChange('employees');
+    return row;
+  } catch (err) {
+    // E.g. someone linked the same person a moment ago; the sync tries again tonight.
+    console.error('Linking to Rahkaran at first sign-in failed:', err instanceof Error ? err.message : err);
+    return employee;
+  }
 }
 
 /** What managers see on the Rahkaran panel. */

@@ -30,10 +30,34 @@ vi.mock('mssql', () => {
   return { default: { ConnectionPool } };
 });
 
+// Active Directory is replaced too, for the colleagues who sign in with Windows for the first time.
+const directory = vi.hoisted(() => ({ enabled: false }));
+
+vi.mock('../server/ldap', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../server/ldap')>();
+  return {
+    ...actual,
+    isDirectoryEnabled: () => directory.enabled,
+    authenticateWithDirectory: async (username: string) => ({
+      username,
+      dn: `CN=${username},OU=Staff,DC=roya,DC=local`,
+      firstName: 'English',
+      lastName: 'Name',
+      email: `${username}@roya.local`,
+      position: 'کارشناس',
+      department: 'فروش',
+      extension: '',
+      mobile: '',
+      isAdmin: null,
+    }),
+  };
+});
+
 const { pool } = await import('../server/db/index');
 const { config } = await import('../server/config');
 const { matchPeople, processRahkaranSync, toJalaliDay, toPeople } = await import('../server/rahkaran');
-const { createEmployee, resetDatabase, setupAdmin } = await import('./helpers');
+const { app, createEmployee, resetDatabase, setupAdmin } = await import('./helpers');
+const request = (await import('supertest')).default;
 type Agent = ReturnType<typeof import('supertest').agent>;
 
 const RAHKARAN = {
@@ -80,6 +104,7 @@ afterAll(async () => {
 
 beforeEach(async () => {
   config.rahkaran = { ...RAHKARAN };
+  directory.enabled = false;
   sqlServer.rows = [];
   sqlServer.down = false;
   sqlServer.queries = [];
@@ -292,5 +317,80 @@ describe('Rahkaran sync', () => {
     later.setHours(Math.max(later.getHours(), 4));
     await admin.post('/api/rahkaran/sync').expect(502);
     expect(await processRahkaranSync(later)).toBe(true);
+  });
+});
+
+describe('other ways a linked name could change', () => {
+  /** Signs in with Windows for the first time; returns the agent and the user the portal answered with. */
+  async function signInWithWindows(username: string) {
+    directory.enabled = true;
+    const agent = request.agent(app);
+    const res = await agent.post('/api/auth/login').send({ username, password: 'windows-password' }).expect(200);
+    return { agent, user: res.body.user };
+  }
+
+  it('links a colleague at their first Windows sign-in, so they are not asked for their name', async () => {
+    sqlServer.rows = [row({ domainUserName: 'ROYA\\M.Nasiri' })];
+    await admin.post('/api/rahkaran/sync').expect(200);
+    const { user } = await signInWithWindows('m.nasiri');
+    expect(user).toMatchObject({ firstName: 'میثم', lastName: 'نصیری', birthDate: '1362/04/03', hireDate: '1385/04/04', employeeCode: '1161', rahkaranPartyId: 10, needsProfile: false });
+    const log = await admin.get('/api/audit-log').expect(200);
+    expect(JSON.stringify(log.body)).toContain('در اولین ورود با اکتیو دایرکتوری (m.nasiri) به میثم نصیری');
+  });
+
+  it('keeps the Rahkaran name when the first-sign-in form still asks for the birthday', async () => {
+    sqlServer.rows = [row({ birthDate: null })];
+    await admin.post('/api/rahkaran/sync').expect(200);
+    const { agent, user } = await signInWithWindows('m.nasiri');
+    expect(user).toMatchObject({ firstName: 'میثم', needsProfile: true });
+    const done = await agent.post('/api/auth/profile').send({ firstName: 'علی', lastName: 'رضایی', birthDate: '1362/05/01' }).expect(200);
+    expect(done.body.user).toMatchObject({ firstName: 'میثم', lastName: 'نصیری', birthDate: '1362/05/01', needsProfile: false });
+  });
+
+  it('leaves the link to the sync when the phone book already has someone with that name', async () => {
+    const book = await admin.post('/api/employees').send({ hasAccount: false, firstName: 'میثم', lastName: 'نصیری', position: 'تکنسین', department: 'تولید' }).expect(201);
+    sqlServer.rows = [row({ email: '' })];
+    await admin.post('/api/rahkaran/sync').expect(200);
+    const { agent, user } = await signInWithWindows('m.nasiri');
+    expect(user).toMatchObject({ rahkaranPartyId: null, needsProfile: true });
+
+    // The colleague says the phone-book entry is them; the next sync links the entry by the username it took.
+    const profile = { firstName: 'میثم', lastName: 'نصیری', birthDate: '1362/04/03' };
+    const asked = await agent.post('/api/auth/profile').send(profile).expect(200);
+    expect(asked.body.matches.map((m: { id: string }) => m.id)).toEqual([book.body.employee.id]);
+    await agent.post('/api/auth/profile').send({ ...profile, claim: book.body.employee.id }).expect(200);
+    const res = await admin.post('/api/rahkaran/sync').expect(200);
+    expect(res.body.counts.linked).toBe(1);
+    expect(await employee(admin, book.body.employee.id)).toMatchObject({ username: 'm.nasiri', rahkaranPartyId: 10, position: 'تکنسین' });
+  });
+
+  it('keeps a linked phone-book entry linked when a colleague claims it', async () => {
+    const book = await admin.post('/api/employees').send({ hasAccount: false, firstName: 'محمد', lastName: 'جعفری', position: 'تکنسین', department: 'تولید' }).expect(201);
+    sqlServer.rows = [row({ partyId: 12, employeeCode: '1236', domainUserName: '', email: '', firstName: 'محمدعلی', lastName: 'جعفری' })];
+    await admin.post('/api/rahkaran/sync').expect(200);
+    await admin.put(`/api/rahkaran/links/${book.body.employee.id}`).send({ partyId: 12 }).expect(200);
+
+    const { agent } = await signInWithWindows('m.jafari');
+    const profile = { firstName: 'محمدعلی', lastName: 'جعفری', birthDate: '1360/01/01' };
+    await agent.post('/api/auth/profile').send({ ...profile, claim: book.body.employee.id }).expect(200);
+    expect(await employee(admin, book.body.employee.id)).toMatchObject({ username: 'm.jafari', rahkaranPartyId: 12, employeeCode: '1236', firstName: 'محمدعلی' });
+  });
+
+  it('skips the Rahkaran fields of a linked colleague in the Excel import, and changes the rest', async () => {
+    const nasiri = await createEmployee(admin, { username: 'm.nasiri' });
+    sqlServer.rows = [row({})];
+    await admin.post('/api/rahkaran/sync').expect(200);
+    const res = await admin
+      .post('/api/employees/import')
+      .send({ rows: [{ id: nasiri.id, firstName: 'میثم‌الله', lastName: 'نصیری', hireDate: '1390/01/01', mobile: '09351111111' }] })
+      .expect(201);
+    expect(res.body.updated).toHaveLength(1);
+    expect(res.body.updated[0].changes.join(' ')).not.toContain('نام');
+    expect(await employee(admin, nasiri.id)).toMatchObject({ firstName: 'میثم', hireDate: '1385/04/04', mobile: '09351111111' });
+
+    // Once the connection is off, the import may change them again.
+    config.rahkaran = null;
+    await admin.post('/api/employees/import').send({ rows: [{ id: nasiri.id, firstName: 'میثم‌الله' }] }).expect(201);
+    expect((await employee(admin, nasiri.id)).firstName).toBe('میثم‌الله');
   });
 });

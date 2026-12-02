@@ -22,6 +22,7 @@ import { isPersian, profileGaps } from '../../shared/profile.js';
 import { systemLink } from '../../shared/systemLinks.js';
 import { audit } from '../audit.js';
 import { claimPhoneBookEntry, phoneBookMatches } from '../claim.js';
+import { linkAtFirstSignIn, lockedFields } from '../rahkaran.js';
 import { config } from '../config.js';
 import { db } from '../db/index.js';
 import { employees } from '../db/schema.js';
@@ -293,7 +294,8 @@ async function syncDirectoryUser(dir: DirectoryUser, existing: Employee | undefi
     })
     .onConflictDoNothing({ target: employees.username })
     .returning();
-  if (created) return created;
+  // Linked to Rahkaran straight away when it lists this Windows username, so the name is filled in.
+  if (created) return linkAtFirstSignIn(created);
   // A simultaneous first sign-in created the row; update that one instead.
   const [row] = await db.select().from(employees).where(eq(employees.username, dir.username)).limit(1);
   return syncDirectoryUser(dir, row);
@@ -434,6 +436,9 @@ authRouter.post(
     const user = currentUser(req);
     const gaps = profileGaps(user);
     const { claim, ...names } = gaps.names ? parse(profileSchema, req.body) : { claim: null };
+    // A name that comes from Rahkaran stays as it is; the form shows it without letting it change.
+    const own = names as Partial<Record<'firstName' | 'lastName', string>>;
+    for (const field of lockedFields(user)) if (field in own && field !== 'hireDate') own[field] = user[field];
     // Only what is not set yet; a unit or position someone already has is changed in staff management.
     const place: { department?: string; position?: string } = {};
     if (gaps.department || gaps.position) {
@@ -465,7 +470,10 @@ authRouter.post(
           ...(person.department ? {} : { department: place.department }),
           ...(person.position ? {} : { position: place.position }),
         };
-        const joined = await withPermissions(await claimPhoneBookEntry(user, person, { ...profile, ...chosen }));
+        // The entry's own name from Rahkaran is kept too.
+        const entryProfile: Partial<typeof profile> = { ...profile };
+        for (const field of lockedFields(person)) if (field !== 'hireDate') delete entryProfile[field];
+        const joined = await withPermissions(await claimPhoneBookEntry(user, person, { ...entryProfile, ...chosen }));
         issueSession(res, joined);
         await audit(joined, {
           action: 'update',
