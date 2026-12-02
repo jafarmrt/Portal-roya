@@ -21,6 +21,7 @@ import { audienceIds, createNotifications } from '../notify.js';
 import { forgetPushDevices } from '../push.js';
 import { fullName, serializeEmployee, serializeForGuest } from '../serializers.js';
 import { guestSettings } from '../settings.js';
+import { lockedFields, RAHKARAN_FIELD_LABELS } from '../rahkaran.js';
 import { readSpreadsheet, SpreadsheetError } from '../spreadsheet.js';
 import { accountRules, roleExists } from '../roles.js';
 import { clearUnitHead, setUnitHead } from '../unitHeads.js';
@@ -423,6 +424,11 @@ employeesRouter.patch(
     if (body.location !== undefined && body.location !== target.location) body.location = await requireLocation(body.location);
     if (body.directManagerId === target.id) {
       throw new HttpError(400, 'همکار نمی‌تواند مدیر مستقیم خودش باشد.');
+    }
+    // While linked to Rahkaran (and it is connected), its name and hire date win; the form sends them unchanged.
+    const fromRahkaran = lockedFields(target).filter((f) => body[f] !== undefined && body[f] !== target[f]);
+    if (fromRahkaran.length > 0) {
+      throw new HttpError(400, `${fromRahkaran.map((f) => RAHKARAN_FIELD_LABELS[f]).join('، ')} این همکار از راهکاران می‌آید و در پرتال تغییر نمی‌کند؛ اگر درست نیست در راهکاران اصلاح شود.`);
     }
 
     const { avatar, isUnitHead, ...rest } = body;

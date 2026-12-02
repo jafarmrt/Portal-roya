@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { SearchableSelect } from '../common/SearchableSelect';
-import { Download, Edit3, Eye, FileSpreadsheet, KeyRound, Search, ShieldOff, UserCog, UserPlus, Users } from 'lucide-react';
+import { Download, Edit3, Eye, FileSpreadsheet, KeyRound, Link2, Search, ShieldOff, UserCog, UserPlus, Users } from 'lucide-react';
 import { usePortal } from '../../context/PortalContext';
 import { toPersianDigits } from '../../lib/jalali';
 import { matches } from '../../lib/search';
@@ -15,6 +15,7 @@ import { downloadCsv } from '../../lib/download';
 import { ImportEmployeesModal, TEMPLATE_HEADER } from './ImportEmployeesModal';
 import { useCoversRole } from './RoleSelect';
 import { PageHeader } from '../common/PageHeader';
+import { RahkaranModal, useRahkaranStatus } from './RahkaranModal';
 
 type View = 'active' | 'account' | 'noAccount' | 'inactive' | 'all' | 'incomplete' | 'hireDate';
 
@@ -40,7 +41,9 @@ const actionClass =
  * import from Excel, edit, give or remove portal access and deactivate those who left.
  */
 export const PeopleManagement: React.FC = () => {
-  const { employees, appSettings, roleName, currentUser, setActiveTab } = usePortal();
+  const { employees, appSettings, roleName, currentUser, setActiveTab, can } = usePortal();
+  const [rahkaran, setRahkaran] = useRahkaranStatus(can('users.manage'));
+  const [rahkaranOpen, setRahkaranOpen] = useState(false);
   const covers = useCoversRole();
   const [view, setView] = useState<View>('active');
   const [query, setQuery] = useState('');
@@ -90,6 +93,16 @@ export const PeopleManagement: React.FC = () => {
         >
           <Download className="w-4 h-4" /> خروجی اکسل
         </button>
+        {rahkaran?.enabled && (
+          <button onClick={() => setRahkaranOpen(true)} className={secondaryButtonClass}>
+            <Link2 className="w-4 h-4" /> راهکاران
+            {rahkaran.unlinkedEmployees.length > 0 && (
+              <span className="px-1.5 text-xs rounded-md bg-amber-100 text-amber-900" title="همکاران فعالی که هنوز به راهکاران وصل نیستند">
+                {toPersianDigits(rahkaran.unlinkedEmployees.length)}
+              </span>
+            )}
+          </button>
+        )}
       </PageHeader>
 
       <div className="bg-white p-4 rounded-2xl border border-line space-y-3">
@@ -162,6 +175,11 @@ export const PeopleManagement: React.FC = () => {
                 </div>
                 <div className="flex flex-wrap items-center gap-1.5 md:w-64">
                   {!e.isActive && <span className={`${badge} bg-stone-200 text-stone-700`}>غیرفعال</span>}
+                  {rahkaran?.enabled && e.rahkaranPartyId != null && (
+                    <span className={`${badge} bg-sky-50 text-sky-900`} title="به راهکاران وصل است">
+                      {e.employeeCode ? `کد پرسنلی ${toPersianDigits(e.employeeCode)}` : 'راهکاران'}
+                    </span>
+                  )}
                   {e.isActive && (!e.department || !e.position) && <span className={`${badge} bg-amber-50 text-amber-900`}>نیاز به تکمیل</span>}
                   {e.hasAccount ? (
                     <>
@@ -198,6 +216,7 @@ export const PeopleManagement: React.FC = () => {
       {importing && <ImportEmployeesModal onClose={() => setImporting(false)} />}
       {editing && <EditProfileModal user={editing} onClose={() => setEditing(null)} />}
       {access && <AccountAccessModal user={access} onClose={() => setAccess(null)} />}
+      {rahkaranOpen && rahkaran && <RahkaranModal status={rahkaran} onChange={setRahkaran} onClose={() => setRahkaranOpen(false)} />}
     </div>
   );
 };

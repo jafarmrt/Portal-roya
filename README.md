@@ -88,6 +88,7 @@ WantedBy=multi-user.target
 | `SETUP_TOKEN` | کد اختیاری برای صفحهٔ راه‌اندازی اولیه |
 | `SMTP_HOST` و… | ایمیل داخلی برای اخبار فوری و بخشنامه‌ها؛ خالی = غیرفعال |
 | `LDAP_URL` و… | ورود با نام کاربری و رمز ویندوز (اکتیو دایرکتوری)؛ خالی = غیرفعال. راهنما: [`deploy/AD-LOGIN.md`](deploy/AD-LOGIN.md) |
+| `RAHKARAN_SQL_SERVER` و… | گرفتن نام، تاریخ استخدام و کد پرسنلی همکاران از راهکاران (فقط خواندنی)؛ خالی = غیرفعال. راهنما: [`deploy/RAHKARAN.md`](deploy/RAHKARAN.md) |
 | `UPLOAD_DIR`، `MAX_UPLOAD_MB` | محل و سقف حجم فایل‌های بارگذاری‌شده |
 
 اگر می‌خواهید پرتال با نام دامنهٔ داخلی در دسترس باشد، نمونهٔ تنظیم nginx در [`deploy/nginx.conf.example`](deploy/nginx.conf.example) است. برای HTTPS با گواهی داخلی شرکت، راهنمای [`deploy/HTTPS.md`](deploy/HTTPS.md) را ببینید. توجه کنید که بافر برای مسیر `/api/events` (به‌روزرسانی زنده) باید خاموش باشد.

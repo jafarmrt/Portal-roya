@@ -69,6 +69,12 @@ export interface UserProfile {
   hireDateIsEntryDay?: boolean;
   /** The colleague chose not to be congratulated on their work anniversary in front of others. */
   hideAnniversary: boolean;
+  /** The link to Rahkaran; sent only for your own profile and to user managers. */
+  rahkaranPartyId?: number | null;
+  /** Personnel code from Rahkaran ('' when not linked). */
+  employeeCode?: string;
+  /** Fields that come from Rahkaran and are not edited in the portal. */
+  rahkaranFields?: ('firstName' | 'lastName' | 'hireDate')[];
   bio: string;
   /** Answers to the light «دربارهٔ من» questions (only the filled-in ones). */
   aboutMe: AboutMe;

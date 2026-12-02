@@ -45,6 +45,34 @@ if (ldap && !ldap.bindDn && !ldap.domain) {
   throw new Error('برای ورود با اکتیو دایرکتوری یکی از LDAP_BIND_DN یا LDAP_DOMAIN را تنظیم کنید.');
 }
 
+// Read-only connection to the SQL Server database of Rahkaran (the company's ERP), whose view lists
+// the staff. On when RAHKARAN_SQL_SERVER is set; see deploy/RAHKARAN.md.
+const RAHKARAN_VIEW_RE = /^[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)?$/;
+const rahkaran = process.env.RAHKARAN_SQL_SERVER
+  ? {
+      server: process.env.RAHKARAN_SQL_SERVER,
+      // A named instance (e.g. RAHKARAN) is found through SQL Server Browser; a port wins over it.
+      instance: process.env.RAHKARAN_SQL_INSTANCE || '',
+      port: process.env.RAHKARAN_SQL_PORT ? Number(process.env.RAHKARAN_SQL_PORT) : undefined,
+      database: required('RAHKARAN_SQL_DATABASE', ''),
+      user: required('RAHKARAN_SQL_USER', ''),
+      password: process.env.RAHKARAN_SQL_PASSWORD || '',
+      view: process.env.RAHKARAN_SQL_VIEW || 'dbo.ZVwEmployeeInfoForPortal',
+      encrypt: process.env.RAHKARAN_SQL_ENCRYPT !== 'false',
+      // Company SQL Servers usually have a certificate of their own that Windows does not trust.
+      trustServerCertificate: process.env.RAHKARAN_SQL_TRUST_CERT !== 'false',
+      // The daily sync starts at this hour (server local time).
+      syncHour: Number(process.env.RAHKARAN_SYNC_HOUR || 4),
+      timeoutMs: Number(process.env.RAHKARAN_TIMEOUT_MS || 15000),
+    }
+  : null;
+if (rahkaran && !RAHKARAN_VIEW_RE.test(rahkaran.view)) {
+  throw new Error('RAHKARAN_SQL_VIEW باید به شکل schema.ViewName باشد، مثلاً dbo.ZVwEmployeeInfoForPortal');
+}
+if (rahkaran && (!Number.isInteger(rahkaran.syncHour) || rahkaran.syncHour < 0 || rahkaran.syncHour > 23)) {
+  throw new Error('RAHKARAN_SYNC_HOUR باید عددی بین ۰ تا ۲۳ باشد.');
+}
+
 export const config = {
   isProduction,
   isTest,
@@ -67,6 +95,7 @@ export const config = {
   maxUploadMb: Number(process.env.MAX_UPLOAD_MB || 10),
   appUrl: process.env.APP_URL || `http://localhost:${process.env.PORT || 3000}`,
   ldap,
+  rahkaran,
   smtp: process.env.SMTP_HOST
     ? {
         host: process.env.SMTP_HOST,

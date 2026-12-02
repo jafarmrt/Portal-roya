@@ -6,6 +6,7 @@ import { departmentList, locationList } from './departments.js';
 import { ADMIN_ROLE_ID, DEFAULT_ROLE_ID } from '../shared/permissions.js';
 import { employees, roles } from './db/schema.js';
 import type { AccountRules } from './roles.js';
+import { lockedFields } from './rahkaran.js';
 import { headerLookup, normalizeHeader, sheetRecords } from './spreadsheet.js';
 import { jalaliDateValue, optionalJalaliDate, optionalText, requiredText, textValue, username } from './validation.js';
 
@@ -232,11 +233,22 @@ function checkUpdate(
   const errors: string[] = [];
   const set: ImportUpdate['set'] = {};
   const changes: string[] = [];
+  // While linked to Rahkaran its name and hire date win; a different cell (e.g. an old export) is skipped, not an error.
+  const locked = new Set<string>(lockedFields(target));
+  const skipped: string[] = [];
   for (const f of UPDATE_FIELDS) {
     const value = parsed.data[f];
     if (value === undefined || value === target[f]) continue;
+    if (locked.has(f)) {
+      skipped.push(FIELD_LABELS[f]);
+      continue;
+    }
     set[f] = value;
     changes.push(`${FIELD_LABELS[f]}: ${target[f] || '—'} ← ${value}`);
+  }
+
+  if (skipped.length > 0) {
+    base.warnings.push(`${skipped.join('، ')} این همکار از راهکاران می‌آید و از اکسل عوض نمی‌شود؛ این ستون‌ها نادیده گرفته شد.`);
   }
 
   let login: string | undefined;

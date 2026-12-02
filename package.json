@@ -1,7 +1,7 @@
 {
   "name": "roya-portal",
   "private": true,
-  "version": "2.90.0",
+  "version": "2.91.0",
   "type": "module",
   "scripts": {
     "dev": "tsx watch --clear-screen=false --ignore 'src/**' server/index.ts",
@@ -34,6 +34,7 @@
     "ldapts": "^8.2.0",
     "lucide-react": "^0.546.0",
     "moment-jalaali": "^0.10.4",
+    "mssql": "~12.7.14",
     "multer": "^2.5.0",
     "nodemailer": "^10.2.1",
     "pg": "^8.22.0",
@@ -55,6 +56,7 @@
     "@types/express": "^4.17.21",
     "@types/jsonwebtoken": "^9.0.10",
     "@types/moment-jalaali": "^0.7.9",
+    "@types/mssql": "^12.3.2",
     "@types/multer": "^2.3.0",
     "@types/node": "^22.14.0",
     "@types/nodemailer": "^8.0.2",
@@ -81,5 +83,8 @@
   },
   "engines": {
     "node": ">=20"
+  },
+  "overrides": {
+    "tedious": "20.3.9"
   }
 }

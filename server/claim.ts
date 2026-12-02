@@ -22,20 +22,27 @@ export async function phoneBookMatches(firstName: string, lastName: string) {
 
 /**
  * Joins the AD account `account` into the phone-book entry `person`, which keeps its details (position,
- * department, manager, wishes received) and takes over the account. Whatever the account already did
+ * department, manager, wishes received, Rahkaran link) and takes over the account. `profile` must not
+ * hold fields Rahkaran decides for `person` (see lockedFields). Whatever the account already did
  * in the portal moves along with it; the account's own row is then removed.
  */
 export async function claimPhoneBookEntry(account: Employee, person: Employee, profile: Partial<Employee>) {
   return db.transaction(async (tx) => {
-    // The username is unique, so the account lets go of it before the entry takes it.
+    // The username and the Rahkaran link are unique, so the account lets go of them before the entry takes them.
     await tx
       .update(employees)
-      .set({ username: null, hasAccount: false, isActive: false })
+      .set({ username: null, hasAccount: false, isActive: false, rahkaranPartyId: null })
       .where(eq(employees.id, account.id));
+    // An entry that is not linked to Rahkaran yet takes the account's link; one that is keeps its own.
+    const rahkaran =
+      person.rahkaranPartyId === null && account.rahkaranPartyId !== null
+        ? { rahkaranPartyId: account.rahkaranPartyId, employeeCode: account.employeeCode, rahkaranFields: account.rahkaranFields }
+        : {};
     const [joined] = await tx
       .update(employees)
       .set({
         ...profile,
+        ...rahkaran,
         username: account.username,
         hasAccount: true,
         authSource: account.authSource,
