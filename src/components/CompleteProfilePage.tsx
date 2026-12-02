@@ -24,6 +24,8 @@ export const CompleteProfilePage: React.FC = () => {
   const [position, setPosition] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+  // A name that comes from Rahkaran is already right, so it is shown without being edited.
+  const fromRahkaran = (key: 'firstName' | 'lastName') => (currentUser?.rahkaranFields ?? []).includes(key);
   // People already in the phone book under this name, asked about before a second entry is made.
   const [matches, setMatches] = useState<PhoneBookMatch[] | null>(null);
 
@@ -107,11 +109,13 @@ export const CompleteProfilePage: React.FC = () => {
             <>
               <div>
                 <label htmlFor="profile-first" className={labelClass}>نام</label>
-                <input id="profile-first" required autoComplete="given-name" value={firstName} onChange={(e) => setFirstName(e.target.value)} className={inputClass} />
+                <input id="profile-first" required autoComplete="given-name" value={firstName} onChange={(e) => setFirstName(e.target.value)} readOnly={fromRahkaran('firstName')} className={inputClass} />
+                {fromRahkaran('firstName') && <p className="mt-1 text-xs text-muted">از راهکاران؛ اصلاح در راهکاران</p>}
               </div>
               <div>
                 <label htmlFor="profile-last" className={labelClass}>نام خانوادگی</label>
-                <input id="profile-last" required autoComplete="family-name" value={lastName} onChange={(e) => setLastName(e.target.value)} className={inputClass} />
+                <input id="profile-last" required autoComplete="family-name" value={lastName} onChange={(e) => setLastName(e.target.value)} readOnly={fromRahkaran('lastName')} className={inputClass} />
+                {fromRahkaran('lastName') && <p className="mt-1 text-xs text-muted">از راهکاران؛ اصلاح در راهکاران</p>}
               </div>
               <div>
                 <label htmlFor="profile-birth" className={labelClass}>تاریخ تولد</label>
