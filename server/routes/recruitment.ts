@@ -1,4 +1,4 @@
-import { and, asc, eq, inArray, like, sql } from 'drizzle-orm';
+import { and, asc, eq, inArray, isNotNull, like, sql } from 'drizzle-orm';
 import { Router } from 'express';
 import { z } from 'zod';
 import { toJalali, toPersianDigits } from '../../shared/jalali.js';
@@ -28,11 +28,12 @@ import {
   stepRule,
   TEXT_MAX,
 } from '../../shared/recruitment.js';
+import { SOURCE_MAX, SOURCES_MAX } from '../../shared/candidates.js';
 import { audit } from '../audit.js';
 import { can, type SessionUser } from '../auth.js';
 import { isDayOff } from '../dayWeek.js';
 import { db } from '../db/index.js';
-import { departmentPages, employees, recruitmentEvents, settings, staffingRequests } from '../db/schema.js';
+import { applications, departmentPages, employees, recruitmentEvents, settings, staffingRequests } from '../db/schema.js';
 import { broadcastChange } from '../events.js';
 import { HttpError, currentUser, newId, parse, route } from '../http.js';
 import { createNotifications } from '../notify.js';
@@ -55,7 +56,7 @@ export async function loadRecruitmentSettings(): Promise<RecruitmentSettings> {
 }
 
 /** What one person may do in this part, worked out once per request. */
-interface Access {
+export interface Access {
   viewer: SessionUser;
   settings: RecruitmentSettings;
   /** Units the person heads (the «مسئول واحد» of the unit's page). */
@@ -68,7 +69,7 @@ interface Access {
   seesAll: boolean;
 }
 
-async function accessOf(viewer: SessionUser): Promise<Access> {
+export async function accessOf(viewer: SessionUser): Promise<Access> {
   const recruitment = await loadRecruitmentSettings();
   const pages = await db.select({ department: departmentPages.department }).from(departmentPages).where(eq(departmentPages.headId, viewer.id));
   const manage = can(viewer, 'recruitment.manage');
@@ -86,24 +87,54 @@ async function accessOf(viewer: SessionUser): Promise<Access> {
   };
 }
 
+/**
+ * The units whose resumes this person reviews after HR accepted them: the units they head, and the units
+ * under their deputyship that have no head.
+ */
+export async function reviewDepartments(access: Access) {
+  if (access.deputyOf.length === 0) return access.headed;
+  const headed = await db.select({ department: departmentPages.department }).from(departmentPages).where(isNotNull(departmentPages.headId));
+  const withHead = new Set(headed.map((p) => p.department));
+  return [...new Set([...access.headed, ...access.deputyOf.filter((d) => !withHead.has(d))])];
+}
+
+/** Resumes waiting on this person's review. */
+async function reviewsWaiting(access: Access) {
+  const departments = await reviewDepartments(access);
+  if (departments.length === 0) return 0;
+  const [row] = await db
+    .select({ count: sql<number>`count(*)::int` })
+    .from(applications)
+    .innerJoin(staffingRequests, eq(staffingRequests.id, applications.requestId))
+    .where(
+      and(
+        eq(applications.managerReview, 'pending'),
+        eq(applications.status, 'active'),
+        eq(staffingRequests.status, 'approved'),
+        inArray(staffingRequests.department, departments),
+      ),
+    );
+  return row?.count ?? 0;
+}
+
 /** The units this person may ask staff for: their own (as head or deputy), or any unit for recruitment's managers. */
 async function requestableDepartments(access: Access) {
   if (access.manage) return (await ensureSettings()).departments;
   return [...new Set([...access.headed, ...access.deputyOf])];
 }
 
-const seesRequest = (access: Access, r: RequestRow) =>
+export const seesRequest = (access: Access, r: RequestRow) =>
   access.seesAll || r.requesterId === access.viewer.id || access.headed.includes(r.department) || access.deputyOf.includes(r.department);
 
 /** Active colleagues who can sign in; an approver who left cannot hold up a request. */
-async function activePeople() {
+export async function activePeople() {
   const rows = await db
     .select({ id: employees.id, firstName: employees.firstName, lastName: employees.lastName, position: employees.position })
     .from(employees)
     .where(and(eq(employees.isActive, true), eq(employees.hasAccount, true)));
   return new Map(rows.map((r) => [r.id, r]));
 }
-type People = Awaited<ReturnType<typeof activePeople>>;
+export type People = Awaited<ReturnType<typeof activePeople>>;
 
 const currentStep = (r: Pick<RequestRow, 'status' | 'steps' | 'stepIndex'>): ApprovalStep | null =>
   r.status === 'pending' ? (r.steps[r.stepIndex] ?? null) : null;
@@ -135,7 +166,7 @@ export async function workdaysBetween(from: Date, to: Date, cache = new Map<stri
   return count;
 }
 
-const person = (people: People, id: string | null) => {
+export const person = (people: People, id: string | null) => {
   const p = id ? people.get(id) : undefined;
   return p ? { id: p.id, name: fullName(p) } : null;
 };
@@ -197,7 +228,7 @@ async function requestOf(id: string) {
 }
 
 /** The request if this viewer may read it; otherwise «not found», so its existence is not given away. */
-async function visibleRequest(access: Access, id: string) {
+export async function visibleRequest(access: Access, id: string) {
   const r = await requestOf(id);
   if (!r) throw new HttpError(404, 'این درخواست پیدا نشد.');
   if (seesRequest(access, r)) return r;
@@ -225,8 +256,8 @@ async function addEvent(r: Pick<RequestRow, 'id'>, actor: SessionUser, action: E
   });
 }
 
-const shorten = (text: string, max = 50) => (text.length > max ? `${text.slice(0, max - 1)}…` : text);
-const titleOf = (r: Pick<RequestRow, 'jobTitle' | 'department' | 'number'>) =>
+export const shorten = (text: string, max = 50) => (text.length > max ? `${text.slice(0, max - 1)}…` : text);
+export const titleOf = (r: Pick<RequestRow, 'jobTitle' | 'department' | 'number'>) =>
   `«${shorten(r.jobTitle)}» برای ${r.department} (شمارهٔ ${requestNumberLabel(r.number)})`;
 
 async function tell(ids: (string | null | undefined)[], r: RequestRow, title: string, message: string, actorId?: string, email = false) {
@@ -362,6 +393,7 @@ const settingsSchema = z.object({
   hrApproverIds: idList,
   finalApproverIds: idList,
   finalRule: z.enum(['any', 'all']),
+  sources: z.array(z.string().trim().min(1).max(SOURCE_MAX)).max(SOURCES_MAX).optional(),
 });
 
 /** Whether the person sees «جذب و استخدام» at all, what waits on them and what they may start. */
@@ -373,7 +405,7 @@ recruitmentRouter.get(
     const departments = await requestableDepartments(access);
     const people = await activePeople();
     const open = await db.select().from(staffingRequests).where(inArray(staffingRequests.status, OPEN_STATUSES));
-    const waiting = open.filter((r) => waitingOn(access.settings, people, r).includes(viewer.id)).length;
+    const waiting = open.filter((r) => waitingOn(access.settings, people, r).includes(viewer.id)).length + (await reviewsWaiting(access));
     let canSee = access.seesAll || access.headed.length > 0 || access.deputyOf.length > 0 || waiting > 0;
     if (!canSee) {
       const [own] = await db.select({ id: staffingRequests.id }).from(staffingRequests).where(eq(staffingRequests.requesterId, viewer.id)).limit(1);
@@ -655,6 +687,7 @@ recruitmentRouter.put(
       hrApproverIds: [...new Set(input.hrApproverIds)],
       finalApproverIds: [...new Set(input.finalApproverIds)],
       finalRule: input.finalRule,
+      sources: input.sources?.length ? [...new Set(input.sources)] : (await loadRecruitmentSettings()).sources,
     };
     await db.update(settings).set({ recruitment: next }).where(eq(settings.id, 'global'));
     const names = (ids: string[]) => ids.map((id) => fullName(people.get(id)!)).join('، ') || 'هیچ‌کس';
@@ -666,6 +699,7 @@ recruitmentRouter.put(
         ...next.deputies.map((d) => `${d.title}: ${d.personId ? fullName(people.get(d.personId)!) : 'بدون معاون'} (${d.departments.join('، ') || 'بدون واحد'})`),
         `مدیر منابع انسانی: ${names(next.hrApproverIds)}`,
         `تأیید نهایی: ${names(next.finalApproverIds)} (${next.finalRule === 'all' ? 'همه' : 'یکی کافی است'})`,
+        `منابع رزومه: ${next.sources.join('، ')}`,
       ].join(' | '),
     });
     broadcastChange('recruitment');

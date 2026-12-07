@@ -170,20 +170,23 @@ export async function backupDatabase(backupDir = config.backupDir, now = new Dat
   return name;
 }
 
-/** Archives the uploads folder once a week (Friday night), when there is room for it. */
-export async function backupUploads(backupDir = config.backupDir, uploadDir = config.uploadDir, now = new Date()) {
+/** Archives the uploads folder and the private files (candidates' resumes) once a week (Friday night), when there is room for it. */
+export async function backupUploads(backupDir = config.backupDir, uploadDir = config.uploadDir, now = new Date(), privateDir = config.privateDir) {
   await fs.mkdir(backupDir, { recursive: true });
   const name = `weekly-uploads-${dayKey(now)}.tar.gz`;
   const target = path.join(backupDir, name);
   if (await fs.stat(target).catch(() => null)) return name;
+  const hasPrivate = Boolean(await fs.stat(privateDir).catch(() => null));
   const size = await folderSize(uploadDir);
+  const privateSize = hasPrivate ? (await folderSize(privateDir)).bytes : 0;
   const disk = await diskSpace(backupDir);
-  if (disk && disk.free < size.bytes + LOW_DISK_BYTES) {
+  if (disk && disk.free < size.bytes + privateSize + LOW_DISK_BYTES) {
     throw new Error('فضای خالی دیسک برای پشتیبان فایل‌ها کافی نیست.');
   }
   const partial = `${target}.partial`;
   try {
-    await run('tar', ['-czf', partial, '-C', path.dirname(uploadDir), path.basename(uploadDir)]);
+    const folders = ['-C', path.dirname(uploadDir), path.basename(uploadDir), ...(hasPrivate ? ['-C', path.dirname(privateDir), path.basename(privateDir)] : [])];
+    await run('tar', ['-czf', partial, ...folders]);
     await fs.rename(partial, target);
   } catch (err) {
     await fs.unlink(partial).catch(() => undefined);

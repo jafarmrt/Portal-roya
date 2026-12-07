@@ -90,6 +90,8 @@ export const config = {
   outsideAddresses: (process.env.OUTSIDE_ADDRESSES || '').split(',').map((a) => a.trim()).filter(Boolean),
   version: packageJson.version,
   uploadDir: path.resolve(process.env.UPLOAD_DIR || 'uploads'),
+  // Files that must not be public (candidates' resumes): next to the uploads folder, never served as it is.
+  privateDir: path.resolve(process.env.PRIVATE_DIR || path.join(path.dirname(path.resolve(process.env.UPLOAD_DIR || 'uploads')), 'private')),
   // Nightly backups; next to the uploads folder unless set (e.g. a mounted network share).
   backupDir: path.resolve(process.env.BACKUP_DIR || path.join(path.dirname(path.resolve(process.env.UPLOAD_DIR || 'uploads')), 'backups')),
   maxUploadMb: Number(process.env.MAX_UPLOAD_MB || 10),

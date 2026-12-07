@@ -19,6 +19,7 @@ import {
 import { recruitmentChanged, useRequestDetail, type StaffingRequestDetail } from './recruitmentStore';
 import { currentRound, RequestStatusPill, signaturesOf } from './parts';
 import { StaffingRequestSheet } from './StaffingRequestSheet';
+import { CandidatesPanel } from './CandidatesPanel';
 
 const Field: React.FC<{ label: string; children: React.ReactNode; wide?: boolean }> = ({ label, children, wide }) => (
   <div className={wide ? 'sm:col-span-2' : undefined}>
@@ -196,13 +197,19 @@ interface Props {
   id: string;
   onClose: () => void;
   onEdit: (detail: StaffingRequestDetail) => void;
+  /** Opens on the candidates of an approved post (from the candidates list or a review notification). */
+  initialTab?: 'form' | 'candidates';
 }
 
 /** One request: the form's fields, where it is in its chain, its history, and what this person may do. */
-export const RequestDetailModal: React.FC<Props> = ({ id, onClose, onEdit }) => {
+export const RequestDetailModal: React.FC<Props> = ({ id, onClose, onEdit, initialTab }) => {
   const { data: detail, error } = useRequestDetail(id);
   const [ending, setEnding] = useState<'cancel' | 'close' | null>(null);
   useEffect(() => setEnding(null), [detail?.status]);
+  // An approved post has its candidates; they open first, since that is where the work is.
+  const hasCandidates = detail?.status === 'approved' || detail?.status === 'closed';
+  const [tab, setTab] = useState<'form' | 'candidates' | null>(null);
+  const shownTab = hasCandidates ? (tab ?? initialTab ?? (detail?.status === 'approved' ? 'candidates' : 'form')) : 'form';
 
   return (
     <Modal
@@ -247,6 +254,31 @@ export const RequestDetailModal: React.FC<Props> = ({ id, onClose, onEdit }) => 
         </p>
       ) : (
         <div className="space-y-5">
+          {hasCandidates && (
+            <div className="flex gap-2" role="tablist" aria-label="بخش‌های درخواست">
+              {(
+                [
+                  ['form', 'فرم درخواست'],
+                  ['candidates', 'متقاضیان'],
+                ] as const
+              ).map(([value, label]) => (
+                <button
+                  key={value}
+                  type="button"
+                  role="tab"
+                  aria-selected={shownTab === value}
+                  onClick={() => setTab(value)}
+                  className={`px-3 py-1.5 rounded-xl text-xs font-bold border ${shownTab === value ? 'bg-brand-deep text-white border-brand-deep' : 'bg-white text-ink border-line-strong hover:bg-surface'}`}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+          )}
+          {shownTab === 'candidates' ? (
+            <CandidatesPanel requestId={detail.id} />
+          ) : (
+          <>
           <div className="flex flex-wrap items-center gap-2">
             <RequestStatusPill status={detail.status} />
             <span className="text-xs text-muted">
@@ -280,6 +312,8 @@ export const RequestDetailModal: React.FC<Props> = ({ id, onClose, onEdit }) => 
               <History detail={detail} />
             </section>
           </div>
+          </>
+          )}
           <PrintPortal>
             <StaffingRequestSheet detail={detail} />
           </PrintPortal>

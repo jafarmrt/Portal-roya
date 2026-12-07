@@ -40,7 +40,7 @@ die() { log "ERROR: $*"; exit 1; }
 cd "$PORTAL_HOME" 2>/dev/null || die "$PORTAL_HOME does not exist. Create it first (see deploy/INSTALL-PM2.md)."
 [ -f .env ] || die "$PORTAL_HOME/.env not found. Create it first (see deploy/INSTALL-PM2.md)."
 for cmd in curl tar node pm2; do command -v "$cmd" >/dev/null || die "'$cmd' is not installed."; done
-mkdir -p releases uploads backups logs
+mkdir -p releases uploads private backups logs
 
 # Only one update at a time (--version only reads, so it never waits).
 if ! $SHOW_VERSION; then

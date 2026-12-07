@@ -12,6 +12,7 @@
 /opt/roya-portal/
   .env              تنظیمات (فقط همین فایل را دستی ویرایش کنید)
   uploads/          فایل‌های بارگذاری‌شده
+  private/          فایل‌های خصوصی (رزومهٔ متقاضیان)؛ هرگز مستقیم سرو نمی‌شود
   backups/          پشتیبان پایگاه داده قبل از هر به‌روزرسانی
   logs/
   releases/<نسخه>/  نسخه‌های دانلودشده
@@ -158,7 +159,7 @@ pm2 delete roya-portal && pm2 start current/deploy/ecosystem.config.cjs && pm2 s
 | فایل | زمان | چند نسخه می‌ماند |
 | --- | --- | --- |
 | `nightly-db-YYYY-MM-DD.sql.gz` (پایگاه داده) | هر شب ساعت ۲ | ۷ |
-| `weekly-uploads-YYYY-MM-DD.tar.gz` (فایل‌های بارگذاری‌شده) | شب‌های جمعه | ۲ |
+| `weekly-uploads-YYYY-MM-DD.tar.gz` (فایل‌های بارگذاری‌شده و پوشهٔ خصوصی `private` با رزومه‌های متقاضیان) | شب‌های جمعه | ۲ |
 | `db-…-<نسخه>.sql.gz` (پایگاه داده) | پیش از هر به‌روزرسانی | ۱۰ |
 
 اگر پشتیبان‌گیری شبانه انجام نشود (مثلاً `pg_dump` نصب نباشد) یا فضای خالی دیسک از ۵۰۰ مگابایت کمتر شود، به مدیران پرتال اعلان داده می‌شود. وضعیت پشتیبان‌ها و دیسک در «تنظیمات پرتال ← وضعیت سرور و پشتیبان‌ها» دیده می‌شود. پیش از پشتیبان فایل‌ها بررسی می‌شود که دیسک جا داشته باشد. برای پوشهٔ دیگر، `BACKUP_DIR` را در `.env` بگذارید.
@@ -182,5 +183,5 @@ pm2 start roya-portal
 
 ```bash
 sudo -u postgres pg_dump portal | gzip > ~/portal-db-$(date +%F).sql.gz
-tar czf ~/portal-uploads-$(date +%F).tgz -C /opt/roya-portal uploads
+tar czf ~/portal-uploads-$(date +%F).tgz -C /opt/roya-portal uploads private
 ```

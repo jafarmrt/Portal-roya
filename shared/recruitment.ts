@@ -1,6 +1,7 @@
 // «جذب و استخدام», phase 1: the staffing request (F-HR-010) and its approval chain. Shared by the server,
 // which enforces every rule, and the pages, which only show what the server allows.
 
+import { DEFAULT_SOURCES } from './candidates.js';
 import { toPersianDigits } from './jalali.js';
 
 /** The official form this request is the electronic copy of; kept on every request for quality audits. */
@@ -83,6 +84,8 @@ export interface RecruitmentSettings {
   /** The CEO and deputy CEO. */
   finalApproverIds: string[];
   finalRule: FinalRule;
+  /** S-HR-001: where resumes come from, offered for each candidate. */
+  sources: string[];
 }
 
 export const DEFAULT_RECRUITMENT_SETTINGS: RecruitmentSettings = {
@@ -90,6 +93,7 @@ export const DEFAULT_RECRUITMENT_SETTINGS: RecruitmentSettings = {
   hrApproverIds: [],
   finalApproverIds: [],
   finalRule: 'any',
+  sources: DEFAULT_SOURCES,
 };
 
 /** The stored settings with the built-in defaults for whatever was never saved. */
@@ -99,6 +103,7 @@ export function recruitmentSettings(stored: Partial<RecruitmentSettings> | null 
     hrApproverIds: stored?.hrApproverIds ?? [],
     finalApproverIds: stored?.finalApproverIds ?? [],
     finalRule: stored?.finalRule === 'all' ? 'all' : 'any',
+    sources: stored?.sources?.length ? stored.sources : DEFAULT_SOURCES,
   };
 }
 

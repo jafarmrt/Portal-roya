@@ -18,6 +18,15 @@ import type { FeatureLaunch, FeatureState } from '../../shared/features.js';
 import type { KudosEmoji } from '../../shared/kudos.js';
 import type { RecognitionPreference, RecognitionValue, StoredRecognitionRules } from '../../shared/recognition.js';
 import type { ApprovalStep, EventAction, Grade, RecruitmentSettings, RequestOrigin, RequestStatus } from '../../shared/recruitment.js';
+import type {
+  ApplicationAction,
+  ApplicationStage,
+  ApplicationStatus,
+  CandidateFileKind,
+  ManagerReview,
+  ResumeGrade,
+  Screening,
+} from '../../shared/candidates.js';
 import type { RecognitionTutorial } from '../../shared/recognitionTutorial.js';
 import type { MonthlySummary } from '../../shared/reports.js';
 import type { EntryKind, EventPhase, EventStatus, EventTheme, Format, IdeaKind, QuizState, RankBy, ScheduleItem, Scoring, ScreenState, StagePolicy, TieRule, WishStatus } from '../../shared/specialEvents.js';
@@ -1634,11 +1643,11 @@ export const recruitmentEvents = pgTable(
   'recruitment_events',
   {
     id: serial('id').primaryKey(),
-    /** 'staffing_request' for now; the later recruitment forms add their own kinds. */
+    /** 'staffing_request' or 'application'; the later recruitment forms add their own kinds. */
     recordType: text('record_type').notNull(),
     recordId: text('record_id').notNull(),
     step: text('step').$type<ApprovalStep>(),
-    action: text('action').$type<EventAction>().notNull(),
+    action: text('action').$type<EventAction | ApplicationAction>().notNull(),
     actorId: text('actor_id').references(() => employees.id, { onDelete: 'set null' }),
     /** The actor's name and position at the time. */
     actorName: text('actor_name').notNull(),
@@ -1646,7 +1655,107 @@ export const recruitmentEvents = pgTable(
     comment: text('comment').notNull().default(''),
     /** The grade HR set with its approval. */
     grade: integer('grade').$type<Grade>(),
+    /** What an application event set: the new stage, or the resume grade («B»). */
+    value: text('value'),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [index('recruitment_events_record_idx').on(t.recordType, t.recordId)],
+);
+
+/**
+ * A person who sent a resume (shared/candidates.ts). One candidate can apply for several posts; their
+ * personal details are removed five years after their last application closed, unless they were hired.
+ */
+export const candidates = pgTable(
+  'candidates',
+  {
+    id: text('id').primaryKey(),
+    fullName: text('full_name').notNull(),
+    /** Digits only («09123456789»), to find someone who applied before. */
+    mobile: text('mobile').notNull().default(''),
+    email: text('email').notNull().default(''),
+    createdById: text('created_by_id').references(() => employees.id, { onDelete: 'set null' }),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index('candidates_mobile_idx').on(t.mobile), index('candidates_email_idx').on(t.email)],
+);
+
+/** A candidate's place in one staffing request: source, screening, the unit manager's look, stage and status. */
+export const applications = pgTable(
+  'applications',
+  {
+    id: text('id').primaryKey(),
+    requestId: text('request_id')
+      .notNull()
+      .references(() => staffingRequests.id),
+    candidateId: text('candidate_id')
+      .notNull()
+      .references(() => candidates.id, { onDelete: 'cascade' }),
+    /** S-HR-001: where the resume came from. */
+    source: text('source').notNull().default(''),
+    stage: text('stage').$type<ApplicationStage>().notNull().default('received'),
+    status: text('status').$type<ApplicationStatus>().notNull().default('active'),
+    resumeGrade: text('resume_grade').$type<ResumeGrade>(),
+    screening: text('screening').$type<Screening>().notNull().default('pending'),
+    /** Why the resume, or the candidate at a later stage, was turned down; required for the audit. */
+    rejectReason: text('reject_reason').notNull().default(''),
+    managerReview: text('manager_review').$type<ManagerReview>().notNull().default('none'),
+    managerReviewById: text('manager_review_by_id').references(() => employees.id, { onDelete: 'set null' }),
+    managerReviewAt: timestamp('manager_review_at', { withTimezone: true }),
+    /** When the application stopped moving (rejected, withdrawn, hired); the 5-year clock starts here. */
+    closedAt: timestamp('closed_at', { withTimezone: true }),
+    createdById: text('created_by_id').references(() => employees.id, { onDelete: 'set null' }),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex('applications_request_candidate_idx').on(t.requestId, t.candidateId),
+    index('applications_candidate_idx').on(t.candidateId),
+  ],
+);
+
+/**
+ * A candidate's files (resume, photo, other). They are kept in the private folder (config.privateDir),
+ * never under /uploads, and only come out of GET /api/recruitment/files/:id after its access check.
+ */
+export const candidateFiles = pgTable(
+  'candidate_files',
+  {
+    id: text('id').primaryKey(),
+    candidateId: text('candidate_id')
+      .notNull()
+      .references(() => candidates.id, { onDelete: 'cascade' }),
+    kind: text('kind').$type<CandidateFileKind>().notNull().default('resume'),
+    /** The name it was uploaded with, for the download. */
+    name: text('name').notNull(),
+    mimeType: text('mime_type').notNull(),
+    size: integer('size').notNull(),
+    /** The file's name in the private folder (a random id). */
+    storedName: text('stored_name').notNull().unique(),
+    uploadedById: text('uploaded_by_id').references(() => employees.id, { onDelete: 'set null' }),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index('candidate_files_candidate_idx').on(t.candidateId)],
+);
+
+/**
+ * Every opening of a candidate's file and every download of one of their files: who, what and when.
+ * The audit log only records changes; this records reading, for the people whose data it is.
+ */
+export const recruitmentAccessLog = pgTable(
+  'recruitment_access_log',
+  {
+    id: serial('id').primaryKey(),
+    actorId: text('actor_id').references(() => employees.id, { onDelete: 'set null' }),
+    actorName: text('actor_name').notNull(),
+    candidateId: text('candidate_id').references(() => candidates.id, { onDelete: 'set null' }),
+    /** The candidate's name at the time, kept after their details are removed. */
+    candidateName: text('candidate_name').notNull(),
+    action: text('action').$type<'view' | 'download'>().notNull(),
+    /** The file downloaded, by its name. */
+    detail: text('detail').notNull().default(''),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index('recruitment_access_log_candidate_idx').on(t.candidateId), index('recruitment_access_log_created_idx').on(t.createdAt)],
 );
