@@ -414,6 +414,13 @@
       "when": 1796639473557,
       "tag": "0058_recruitment",
       "breakpoints": true
+    },
+    {
+      "idx": 59,
+      "version": "7",
+      "when": 1796642071137,
+      "tag": "0059_candidates",
+      "breakpoints": true
     }
   ]
 }

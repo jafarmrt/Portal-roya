@@ -7,6 +7,7 @@ import { SearchableSelect } from '../common/SearchableSelect';
 import { inputClass, labelClass, primaryButtonClass, secondaryButtonClass } from '../common/Modal';
 import { api, errorMessage } from '../../lib/api';
 import { APPROVERS_MAX, DEPUTIES_MAX, DEPUTY_TITLE_MAX, type Deputyship, type RecruitmentSettings } from '../../../shared/recruitment';
+import { SOURCE_MAX, SOURCES_MAX } from '../../../shared/candidates';
 import { recruitmentChanged, useRecruitmentSettings, type SettingsView } from './recruitmentStore';
 import { PeoplePicker, useAccountHolders, useNameOf } from './parts';
 
@@ -143,7 +144,8 @@ export const RecruitmentSettingsView: React.FC = () => {
   const save = async () => {
     setSaving(true);
     try {
-      const saved = await api.put<SettingsView>('/api/recruitment/settings', draft);
+      const sources = [...new Set(draft.sources.map((line) => line.trim()).filter(Boolean))];
+      const saved = await api.put<SettingsView>('/api/recruitment/settings', { ...draft, sources });
       setDraft(saved.settings);
       toast.success('تنظیمات جذب ذخیره شد.');
       recruitmentChanged();
@@ -222,6 +224,23 @@ export const RecruitmentSettingsView: React.FC = () => {
             </label>
           </div>
         </fieldset>
+      </section>
+
+      <section className="bg-white rounded-3xl border border-line p-5 space-y-3">
+        <div>
+          <h2 className="text-base font-black text-ink">منابع رزومه (S-HR-001)</h2>
+          <p className="text-xs text-muted">برای هر متقاضی ثبت می‌شود که رزومه‌اش از کجا آمده است. هر منبع در یک خط.</p>
+        </div>
+        <label htmlFor="recruitment-sources" className="sr-only">منابع رزومه</label>
+        <textarea
+          id="recruitment-sources"
+          rows={5}
+          value={draft.sources.join('\n')}
+          onChange={(e) => setDraft({ ...draft, sources: e.target.value.split('\n').map((line) => line.slice(0, SOURCE_MAX)).slice(0, SOURCES_MAX) })}
+          onBlur={() => setDraft({ ...draft, sources: [...new Set(draft.sources.map((line) => line.trim()).filter(Boolean))] })}
+          disabled={readOnly}
+          className={inputClass}
+        />
       </section>
 
       <section className="bg-white rounded-3xl border border-line p-5 space-y-3">

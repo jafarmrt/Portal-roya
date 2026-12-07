@@ -12,8 +12,11 @@ import { RequestStatusPill } from './parts';
 import { RequestFormModal } from './RequestFormModal';
 import { RequestDetailModal } from './RequestDetailModal';
 import { RecruitmentSettingsView } from './RecruitmentSettingsView';
+import { type ApplicationView, useAllApplications } from './candidatesStore';
+import { ApplicationStatusPill, ReviewPill, ScreeningPill } from './candidateParts';
+import { ApplicationModal } from './ApplicationModal';
 
-type View = 'waiting' | 'open' | 'approved' | 'all';
+type View = 'waiting' | 'open' | 'approved' | 'all' | 'candidates';
 
 const VIEWS: { id: View; label: string; matches: (r: StaffingRequestView) => boolean }[] = [
   { id: 'waiting', label: 'منتظر من', matches: (r) => r.waitingOnMe },
@@ -57,6 +60,51 @@ const RequestCard: React.FC<{ request: StaffingRequestView; onOpen: () => void; 
   </li>
 );
 
+const candidateOrder = (a: ApplicationView) => (a.waitingOnMe ? 0 : a.status === 'active' ? 1 : a.status === 'waitlist' ? 2 : 3);
+
+/** Every candidate this person may see, across posts: the ones waiting on them first, then the ones still in the running. */
+const CandidatesList: React.FC<{ applications: ApplicationView[] }> = ({ applications }) => {
+  const [open, setOpen] = useState<string | null>(null);
+  const [query, setQuery] = useState('');
+  const shown = applications
+    .filter((a) => !query.trim() || `${a.candidate.fullName} ${a.request.jobTitle} ${a.request.department}`.includes(query.trim()))
+    .sort((a, b) => candidateOrder(a) - candidateOrder(b) || b.updatedAt.localeCompare(a.updatedAt));
+  return (
+    <div className="space-y-3" role="tabpanel">
+      <input
+        type="search"
+        value={query}
+        onChange={(e) => setQuery(e.target.value)}
+        placeholder="جست‌وجوی نام متقاضی، شغل یا واحد…"
+        aria-label="جست‌وجوی متقاضیان"
+        className="w-full sm:w-80 px-3 py-2 rounded-xl border border-line-strong text-sm bg-white"
+      />
+      {shown.length === 0 ? (
+        <EmptyState icon={<Briefcase />} title="متقاضی‌ای در این فهرست نیست." hint="متقاضیان هر پست باز از صفحهٔ همان درخواست، بخش «متقاضیان»، ثبت می‌شوند." />
+      ) : (
+        <ul className="divide-y divide-line border border-line rounded-2xl overflow-hidden bg-white">
+          {shown.map((a) => (
+            <li key={a.id}>
+              <button type="button" onClick={() => setOpen(a.id)} className={`w-full text-right px-4 py-3 hover:bg-surface flex flex-wrap items-center gap-2 ${a.waitingOnMe ? 'bg-amber-50' : ''}`}>
+                <span className="text-sm font-bold text-ink">{a.candidate.fullName}</span>
+                <span className="text-xs text-muted">
+                  {a.request.jobTitle} · {a.request.department} · {toPersianDigits(a.request.number)}
+                </span>
+                <span className="flex-1" />
+                {a.waitingOnMe && <span className="text-xs font-bold text-amber-800">منتظر نظر شما</span>}
+                <ScreeningPill screening={a.screening} grade={a.resumeGrade} />
+                <ReviewPill review={a.managerReview} />
+                <ApplicationStatusPill application={a} />
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+      {open && <ApplicationModal id={open} onClose={() => setOpen(null)} />}
+    </div>
+  );
+};
+
 /** The requests this person may read, with the ones waiting on them first, and a new request for unit heads. */
 const RequestsView: React.FC = () => {
   const { focusId, setActiveTab, appSettings } = usePortal();
@@ -65,10 +113,13 @@ const RequestsView: React.FC = () => {
   const [view, setView] = useState<View | null>(null);
   const [form, setForm] = useState<{ request?: StaffingRequestView } | null>(null);
   const requests = useMemo(() => data?.requests ?? [], [data]);
+  const { data: candidateData } = useAllApplications(true);
+  const applications = candidateData?.applications ?? [];
   const waitingCount = requests.filter((r) => r.waitingOnMe).length;
-  const current = view ?? (waitingCount > 0 ? 'waiting' : 'open');
+  const reviewsWaiting = applications.filter((a) => a.waitingOnMe).length;
+  const current = view ?? (waitingCount > 0 ? 'waiting' : reviewsWaiting > 0 ? 'candidates' : 'open');
   const shown = requests
-    .filter(VIEWS.find((v) => v.id === current)!.matches)
+    .filter(VIEWS.find((v) => v.id === current)?.matches ?? (() => false))
     .sort((a, b) => Number(b.waitingOnMe) - Number(a.waitingOnMe) || b.createdAt.localeCompare(a.createdAt));
   const openId = focusId && focusId !== 'settings' ? focusId : null;
 
@@ -108,9 +159,22 @@ const RequestsView: React.FC = () => {
             </button>
           );
         })}
+        {applications.length > 0 && (
+          <button
+            type="button"
+            role="tab"
+            aria-selected={current === 'candidates'}
+            onClick={() => setView('candidates')}
+            className={`px-3 py-1.5 rounded-xl text-xs font-bold border ${current === 'candidates' ? 'bg-brand-deep text-white border-brand-deep' : 'bg-white text-ink border-line-strong hover:bg-surface'}`}
+          >
+            متقاضیان <span className="opacity-80">({toPersianDigits(applications.length)}{reviewsWaiting > 0 ? `، ${toPersianDigits(reviewsWaiting)} منتظر شما` : ''})</span>
+          </button>
+        )}
       </div>
 
-      {!data ? (
+      {current === 'candidates' ? (
+        <CandidatesList applications={applications} />
+      ) : !data ? (
         <p className="text-sm text-muted text-center py-10" role="status">{error ? 'فهرست درخواست‌ها دریافت نشد.' : 'در حال دریافت…'}</p>
       ) : shown.length === 0 ? (
         <EmptyState

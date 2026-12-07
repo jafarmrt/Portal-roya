@@ -85,7 +85,7 @@ export interface SettingsView {
 export const recruitmentChanged = () => window.dispatchEvent(new Event(RECRUITMENT_EVENT));
 
 /** Runs `load` now and again whenever this part changes, here or on another page. */
-function useLive<T>(enabled: boolean, load: () => Promise<T>, extra?: unknown) {
+export function useLive<T>(enabled: boolean, load: () => Promise<T>, extra?: unknown) {
   const [data, setData] = useState<T | null>(null);
   const [error, setError] = useState(false);
   useEffect(() => {
