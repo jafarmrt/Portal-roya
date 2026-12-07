@@ -32,11 +32,12 @@ import {
 import { SOURCE_MAX, SOURCES_MAX } from '../../shared/candidates.js';
 import { COMMITTEE_MEMBERS_MAX, COMMITTEES, type CommitteeId, RETENTION_YEARS_MAX, RETENTION_YEARS_MIN } from '../../shared/hiring.js';
 import { LINK_DAYS_MAX } from '../../shared/orgResume.js';
+import { isPhase, ITEM_DETAILS_MAX, ITEM_TITLE_MAX, ITEMS_MAX, type Phase, type Responsible, RESPONSIBLES } from '../../shared/onboarding.js';
 import { audit } from '../audit.js';
 import { can, type SessionUser } from '../auth.js';
 import { isDayOff } from '../dayWeek.js';
 import { db } from '../db/index.js';
-import { applications, committeeMeetings, departmentPages, employees, hiringPlans, interviewResults, interviews, recruitmentEvents, settings, staffingRequests } from '../db/schema.js';
+import { applications, committeeMeetings, departmentPages, employees, hiringPlans, interviewResults, interviews, onboardingPlans, recruitmentEvents, settings, staffingRequests } from '../db/schema.js';
 import { broadcastChange } from '../events.js';
 import { HttpError, currentUser, newId, parse, route } from '../http.js';
 import { createNotifications } from '../notify.js';
@@ -159,6 +160,17 @@ async function minutesWaiting(access: Access) {
     .select({ id: committeeMeetings.id })
     .from(committeeMeetings)
     .where(and(eq(committeeMeetings.status, 'pending'), inArray(committeeMeetings.committee, chaired)));
+  return rows.length;
+}
+
+/** Onboarding plans waiting on this person: the CEO's approvals, and HR's drafts and returned plans. */
+async function onboardingWaiting(access: Access) {
+  const statuses = [
+    ...(access.settings.finalApproverIds.includes(access.viewer.id) ? ['pending' as const] : []),
+    ...(can(access.viewer, 'recruitment.manage') || can(access.viewer, 'recruitment.view') ? (['draft', 'returned'] as const) : []),
+  ];
+  if (statuses.length === 0) return 0;
+  const rows = await db.select({ id: onboardingPlans.id }).from(onboardingPlans).where(inArray(onboardingPlans.status, statuses));
   return rows.length;
 }
 
@@ -474,6 +486,19 @@ const settingsSchema = z.object({
   retentionYears: z.number().int().min(RETENTION_YEARS_MIN).max(RETENTION_YEARS_MAX).optional(),
   publicUrl: z.union([z.literal(''), z.string().trim().url('آدرس اینترنتی پرتال را کامل بنویسید، مثل https://portal.example.com').max(200).refine((u) => /^https?:\/\//.test(u), 'آدرس باید با https:// شروع شود.')]).optional(),
   linkDays: z.number().int().min(1).max(LINK_DAYS_MAX).optional(),
+  itPersonId: z.string().min(1).max(100).nullable().optional(),
+  onboardingTemplate: z
+    .array(
+      z.object({
+        title: z.string().trim().min(1, 'عنوان هر آیتم الگو را بنویسید.').max(ITEM_TITLE_MAX),
+        details: z.string().trim().max(ITEM_DETAILS_MAX).optional().default(''),
+        phase: z.string().refine(isPhase, 'زمان آیتم الگو درست نیست.'),
+        responsible: z.enum(RESPONSIBLES.map((r) => r.id) as [Responsible, ...Responsible[]]),
+        gradeOneOnly: z.boolean().optional(),
+      }),
+    )
+    .max(ITEMS_MAX)
+    .optional(),
 });
 
 /** Whether the person sees «جذب و استخدام» at all, what waits on them and what they may start. */
@@ -492,7 +517,8 @@ recruitmentRouter.get(
       (await decisionsWaiting(access)) +
       mine.due +
       (await plansWaiting(access, people)) +
-      (await minutesWaiting(access));
+      (await minutesWaiting(access)) +
+      (await onboardingWaiting(access));
     // Interviewers (a specialist, the psychologist from outside) see the candidates they interview.
     let canSee = access.seesAll || access.committees.length > 0 || access.headed.length > 0 || access.deputyOf.length > 0 || waiting > 0 || mine.count > 0;
     if (!canSee) {
@@ -509,6 +535,8 @@ recruitmentRouter.get(
       committees: access.seesAll || access.committees.length > 0,
       // The F-HR-024 tracker: everyone who reads posts beyond their own requests.
       tracker: access.seesAll || access.committees.length > 0 || access.headed.length > 0 || access.deputyOf.length > 0,
+      // Phase 3: the onboarding plans, for HR, the CEO and the units' heads and deputies.
+      onboarding: access.seesAll || access.headed.length > 0 || access.deputyOf.length > 0,
     });
   }),
 );
@@ -794,6 +822,8 @@ recruitmentRouter.put(
         if (!people.has(id)) throw new HttpError(400, `اعضای «${c.label}» باید همکار فعال با حساب پرتال باشند.`);
       }
     }
+    const itPersonId = input.itPersonId !== undefined ? input.itPersonId : previous.itPersonId;
+    if (itPersonId && !people.has(itPersonId)) throw new HttpError(400, 'مسئول انفورماتیک باید همکار فعال با حساب پرتال باشد.');
     const next: RecruitmentSettings = {
       deputies: input.deputies.map((d) => ({ ...d, departments: [...new Set(d.departments)] })),
       hrApproverIds: [...new Set(input.hrApproverIds)],
@@ -804,6 +834,10 @@ recruitmentRouter.put(
       retentionYears: input.retentionYears ?? previous.retentionYears,
       publicUrl: input.publicUrl !== undefined ? input.publicUrl.replace(/\/+$/, '') : previous.publicUrl,
       linkDays: input.linkDays ?? previous.linkDays,
+      itPersonId,
+      onboardingTemplate: input.onboardingTemplate
+        ? input.onboardingTemplate.map((t) => ({ title: t.title, details: t.details, phase: t.phase as Phase, responsible: t.responsible, ...(t.gradeOneOnly ? { gradeOneOnly: true } : {}) }))
+        : previous.onboardingTemplate,
     };
     await db.update(settings).set({ recruitment: next }).where(eq(settings.id, 'global'));
     const names = (ids: string[]) => ids.map((id) => fullName(people.get(id)!)).join('، ') || 'هیچ‌کس';
@@ -819,6 +853,8 @@ recruitmentRouter.put(
         ...COMMITTEES.map((c) => `${c.label}: رئیس ${next.committees[c.id].chairId ? fullName(people.get(next.committees[c.id].chairId!)!) : 'تعیین نشده'}، دبیر ${next.committees[c.id].secretaryId ? fullName(people.get(next.committees[c.id].secretaryId!)!) : 'تعیین نشده'}، اعضا ${names(next.committees[c.id].memberIds)}`),
         `نگهداری اطلاعات متقاضیان: ${next.retentionYears} سال`,
         `آدرس اینترنتی برای لینک متقاضی: ${next.publicUrl || 'تعیین نشده'} (اعتبار ${next.linkDays} روز)`,
+        `مسئول انفورماتیک جامعه‌پذیری: ${next.itPersonId ? fullName(people.get(next.itPersonId)!) : 'تعیین نشده'}`,
+        `الگوی جامعه‌پذیری: ${next.onboardingTemplate.length} آیتم`,
       ].join(' | '),
     });
     broadcastChange('recruitment');

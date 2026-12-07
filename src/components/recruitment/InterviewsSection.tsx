@@ -282,7 +282,7 @@ const HireForm: React.FC<{ applicationId: string; probationMonths?: number }> = 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
     setBusy(true);
-    await send('post', `/api/recruitment/applications/${applicationId}/hire`, form, 'استخدام ثبت شد و به مسئول واحد خبر داده شد.');
+    await send('post', `/api/recruitment/applications/${applicationId}/hire`, form, 'استخدام ثبت شد و به مسئول واحد خبر داده شد. پیش‌نویس برنامهٔ جامعه‌پذیری در زبانهٔ «جامعه‌پذیری» ساخته شد.');
     setBusy(false);
   };
   return (

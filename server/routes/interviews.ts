@@ -33,6 +33,7 @@ import { fullName } from '../serializers.js';
 import { addEvent, handles, requireHandler, requireOpenPost, serializeAll, visibleApplication } from './candidates.js';
 import { planDecider, planDefaults } from '../hiringPlan.js';
 import { type Access, accessOf, activePeople, type People, shorten, titleOf } from './recruitment.js';
+import { createPlanForHire } from './onboarding.js';
 
 // «جذب و استخدام», phase 2.2: the interviews of a candidate (on the portal calendar of their interviewers),
 // each interviewer's result (F-HR-003), the final decision and the hire. Interviewers see the candidates
@@ -530,6 +531,18 @@ interviewsRouter.post(
         .join('، '),
     });
 
+    // Phase 3: the draft onboarding plan (F-HR-033), for HR to finish and the CEO to approve.
+    const onboardingId = await createPlanForHire(viewer, {
+      applicationId: a.id,
+      requestId: r.id,
+      personName: c.fullName,
+      department: r.department,
+      jobTitle: r.jobTitle,
+      grade: r.grade ?? r.proposedGrade,
+      startDate: input.startDate,
+      probationMonths: input.probationMonths,
+    });
+
     const hired = await db.select({ id: applications.id }).from(applications).where(and(eq(applications.requestId, r.id), eq(applications.status, 'hired')));
     let closed = false;
     if (hired.length >= r.headcount) {
@@ -565,7 +578,7 @@ interviewsRouter.post(
     );
     broadcastChange('recruitment');
     const [out] = await serializeAll(access, [{ a: row, c, r }]);
-    res.json({ ...out, requestClosed: closed });
+    res.json({ ...out, requestClosed: closed, onboardingId });
   }),
 );
 

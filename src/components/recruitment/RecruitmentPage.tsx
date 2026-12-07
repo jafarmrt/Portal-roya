@@ -18,8 +18,9 @@ import { ApplicationStatusPill, ReviewPill, ScreeningPill } from './candidatePar
 import { ApplicationModal } from './ApplicationModal';
 import { CommitteesView } from './CommitteesView';
 import { TrackerView } from './TrackerView';
+import { OnboardingView } from './OnboardingView';
 
-type View = 'waiting' | 'open' | 'approved' | 'all' | 'candidates' | 'interviews' | 'committees' | 'tracker';
+type View = 'waiting' | 'open' | 'approved' | 'all' | 'candidates' | 'interviews' | 'committees' | 'tracker' | 'onboarding';
 
 const VIEWS: { id: View; label: string; matches: (r: StaffingRequestView) => boolean }[] = [
   { id: 'waiting', label: 'منتظر من', matches: (r) => r.waitingOnMe },
@@ -162,6 +163,8 @@ const RequestsView: React.FC = () => {
     view ??
     (focusId === 'committees'
       ? 'committees'
+      : focusId === 'onboarding' || focusId?.startsWith('onboarding-')
+      ? 'onboarding'
       : focusId === 'interviews' || onlyInterviews
       ? 'interviews'
       : waitingCount > 0
@@ -174,7 +177,7 @@ const RequestsView: React.FC = () => {
   const shown = requests
     .filter(VIEWS.find((v) => v.id === current)?.matches ?? (() => false))
     .sort((a, b) => Number(b.waitingOnMe) - Number(a.waitingOnMe) || b.createdAt.localeCompare(a.createdAt));
-  const openId = focusId && focusId !== 'settings' && focusId !== 'interviews' && focusId !== 'committees' ? focusId : null;
+  const openId = focusId && focusId !== 'settings' && focusId !== 'interviews' && focusId !== 'committees' && !focusId.startsWith('onboarding') ? focusId : null;
   const tab = (id: View, label: React.ReactNode) => (
     <button
       key={id}
@@ -193,7 +196,7 @@ const RequestsView: React.FC = () => {
       <PageHeader
         icon={<Briefcase />}
         title="جذب و استخدام"
-        description="درخواست نیرو (F-HR-010)، طرح‌ریزی مسیر جذب (F-HR-011)، متقاضیان، مصاحبه‌ها، کمیته‌ها و وضعیت جذب (F-HR-024)."
+        description="درخواست نیرو (F-HR-010)، طرح‌ریزی مسیر جذب (F-HR-011)، متقاضیان، مصاحبه‌ها، کمیته‌ها، وضعیت جذب (F-HR-024) و جامعه‌پذیری (F-HR-033)."
       >
         {featureInPreview(appSettings, 'recruitment') && <span className="self-center px-2 py-0.5 text-xs font-bold bg-violet-100 text-violet-800 rounded-full">پیش‌نمایش</span>}
         {summary?.canManage && (
@@ -248,9 +251,12 @@ const RequestsView: React.FC = () => {
         )}
         {summary?.committees && tab('committees', 'کمیته‌ها')}
         {summary?.tracker && tab('tracker', 'وضعیت جذب (F-HR-024)')}
+        {summary?.onboarding && tab('onboarding', 'جامعه‌پذیری')}
       </div>
 
-      {current === 'committees' ? (
+      {current === 'onboarding' ? (
+        <OnboardingView />
+      ) : current === 'committees' ? (
         <CommitteesView />
       ) : current === 'tracker' ? (
         <TrackerView />

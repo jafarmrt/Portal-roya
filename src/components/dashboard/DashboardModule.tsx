@@ -18,6 +18,7 @@ import { dashboardOrder, DASHBOARD_LAYOUT, type DashboardCardKey } from '../../.
 import { MobileFold } from './MobileFold';
 import { MyTasksCard } from './MyTasksCard';
 import { MyPostsCard } from '../recruitment/MyPostsCard';
+import { MyOnboardingCard } from '../recruitment/MyOnboardingCard';
 import { PersonalTodosCard } from './PersonalTodosCard';
 import { OnlineColleaguesCard } from '../online/OnlineColleaguesCard';
 import { ThanksCard } from '../thanks/ThanksCard';
@@ -333,6 +334,13 @@ export const DashboardModule: React.FC = () => {
           {!isGuest && (
             <div style={place('myTasks')}>
               <FirstWeekCard />
+            </div>
+          )}
+
+          {/* «جامعه‌پذیری من»: a new colleague's onboarding plan, and others' items in it */}
+          {!isGuest && (
+            <div style={place('myTasks')}>
+              <MyOnboardingCard />
             </div>
           )}
 
