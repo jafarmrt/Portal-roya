@@ -35,6 +35,7 @@ import { hiringRouter } from './routes/hiring.js';
 import { applyRouter } from './routes/apply.js';
 import { profilesRouter } from './routes/profiles.js';
 import { onboardingRouter } from './routes/onboarding.js';
+import { probationRouter } from './routes/probation.js';
 import { kudosRouter } from './routes/kudos.js';
 import { recognitionRouter } from './routes/recognition.js';
 import { reactionsRouter } from './routes/reactions.js';
@@ -124,6 +125,7 @@ export function createApp() {
   api.use(hiringRouter);
   api.use(profilesRouter);
   api.use(onboardingRouter);
+  api.use(probationRouter);
   api.use(kudosRouter);
   api.use(recognitionRouter);
   api.use(reactionsRouter);

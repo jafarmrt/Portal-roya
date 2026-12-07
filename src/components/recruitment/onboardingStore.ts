@@ -1,6 +1,7 @@
 import { useCallback } from 'react';
 import { api } from '../../lib/api';
 import type { OnboardingAction, Phase, PlanStatus, Responsible } from '../../../shared/onboarding';
+import type { ContractType, Outcome, ReviewerRole, ReviewStatus, Score } from '../../../shared/probation';
 import type { Grade } from '../../../shared/recruitment';
 import { type NamedPerson, useLive } from './recruitmentStore';
 
@@ -25,6 +26,7 @@ export interface OnboardingSummary {
   status: PlanStatus;
   progress: OnboardingProgress;
   waitingOnMe: boolean;
+  reviewStatus: ReviewStatus | null;
   updatedAt: string;
 }
 
@@ -58,6 +60,7 @@ export interface OnboardingDetail extends OnboardingSummary {
   formCode: string;
   formRevision: string;
   ids: { employeeId: string | null; ownerId: string | null; buddyId: string | null; followUpId: string | null };
+  review: { status: ReviewStatus; round: number } | null;
   items: OnboardingItemView[];
   concerns: { id: string; text: string; byName: string; at: string; answer: string; answeredBy: string; answeredAt: string | null }[];
   events: { id: number; action: OnboardingAction; actorName: string; comment: string; at: string }[];
@@ -80,4 +83,34 @@ export function useOnboardingPlan(id: string | null) {
 
 export function useMyOnboarding(enabled: boolean, userId: string | undefined) {
   return useLive(enabled, () => api.get<MyOnboarding>('/api/recruitment/onboarding/mine'), userId);
+}
+
+// Phase 4: the probation review (F-HR-005) and the CEO's decision.
+
+export interface ProbationReviewEntry {
+  scores: Record<string, Score>;
+  workRelated: string;
+  workUnrelated: string;
+  recommendation: Outcome;
+  comment: string;
+  reviewerName: string;
+  at: string;
+}
+
+export interface ProbationReviewView {
+  status: ReviewStatus;
+  round: number;
+  probationMonths: number;
+  extendedMonths: number;
+  probationEnd: string;
+  extensionRoom: number;
+  roles: { role: ReviewerRole; people: NamedPerson[]; mine: boolean; canWrite: boolean; review: ProbationReviewEntry | null }[];
+  missing: ReviewerRole[];
+  decisions: { round: number; outcome: Outcome; extendMonths: number | null; contractType: ContractType | null; contractMonths: number | null; comment: string; decidedByName: string; at: string }[];
+  can: { open: boolean; send: boolean; decide: boolean; reopen: boolean };
+}
+
+export function useProbationReview(id: string | null) {
+  const load = useCallback(() => api.get<ProbationReviewView>(`/api/recruitment/onboarding/${encodeURIComponent(id ?? '')}/review`), [id]);
+  return useLive(Boolean(id), load, id);
 }

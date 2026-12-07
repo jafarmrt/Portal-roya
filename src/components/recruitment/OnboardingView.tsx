@@ -10,6 +10,7 @@ import { formatDate, todayJalali, toPersianDigits } from '../../lib/jalali';
 import { recruitmentChanged } from './recruitmentStore';
 import { useOnboardingList } from './onboardingStore';
 import { OnboardingModal, OnboardingStatusPill } from './OnboardingModal';
+import { REVIEW_STATUS_LABELS } from '../../../shared/probation';
 import { PersonSelect } from './HiringPlanPanel';
 
 // Phase 3: the onboarding plans HR, the CEO and the units' heads follow; a tap opens one.
@@ -97,6 +98,9 @@ export const OnboardingView: React.FC = () => {
                   {p.jobTitle} · {p.department}
                 </span>
                 <OnboardingStatusPill status={p.status} />
+                {(p.reviewStatus === 'open' || p.reviewStatus === 'ceo') && (
+                  <span className="px-2 py-0.5 rounded-full text-xs font-bold bg-violet-100 text-violet-900">{REVIEW_STATUS_LABELS[p.reviewStatus]}</span>
+                )}
                 {p.waitingOnMe && <span className="text-xs font-bold text-amber-800">منتظر شما</span>}
                 <span className="flex-1" />
                 <span className="text-xs text-muted">
