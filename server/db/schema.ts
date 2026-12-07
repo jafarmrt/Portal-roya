@@ -18,6 +18,7 @@ import type { FeatureLaunch, FeatureState } from '../../shared/features.js';
 import type { KudosEmoji } from '../../shared/kudos.js';
 import type { RecognitionPreference, RecognitionValue, StoredRecognitionRules } from '../../shared/recognition.js';
 import type { ApprovalStep, EventAction, Grade, RecruitmentSettings, RequestOrigin, RequestStatus } from '../../shared/recruitment.js';
+import type { CandidateDecision, CommitteeId, HiringPlanData, MinutesStatus, PlanAction, PlanStatus } from '../../shared/hiring.js';
 import type {
   ApplicationAction,
   ApplicationStage,
@@ -1651,7 +1652,7 @@ export const recruitmentEvents = pgTable(
     recordType: text('record_type').notNull(),
     recordId: text('record_id').notNull(),
     step: text('step').$type<ApprovalStep>(),
-    action: text('action').$type<EventAction | ApplicationAction>().notNull(),
+    action: text('action').$type<EventAction | ApplicationAction | PlanAction>().notNull(),
     actorId: text('actor_id').references(() => employees.id, { onDelete: 'set null' }),
     /** The actor's name and position at the time. */
     actorName: text('actor_name').notNull(),
@@ -1679,6 +1680,8 @@ export const candidates = pgTable(
     mobile: text('mobile').notNull().default(''),
     email: text('email').notNull().default(''),
     createdById: text('created_by_id').references(() => employees.id, { onDelete: 'set null' }),
+    /** When the retention period ended and the person's details, files and interview notes were removed. */
+    purgedAt: timestamp('purged_at', { withTimezone: true }),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
   },
@@ -1820,4 +1823,62 @@ export const recruitmentAccessLog = pgTable(
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [index('recruitment_access_log_candidate_idx').on(t.candidateId), index('recruitment_access_log_created_idx').on(t.createdAt)],
+);
+
+/**
+ * The hiring plan of a grade-1 post (F-HR-011, shared/hiring.ts): one per staffing request. HR writes it,
+ * the chair of the HR technical committee and then the CEO / deputy CEO approve it. The people it names
+ * are offered as the post's interviewers, its probation as the hire's, and later its onboarding owner
+ * and evaluators.
+ */
+export const hiringPlans = pgTable('hiring_plans', {
+  id: text('id').primaryKey(),
+  requestId: text('request_id')
+    .notNull()
+    .unique()
+    .references(() => staffingRequests.id, { onDelete: 'cascade' }),
+  data: jsonb('data').$type<HiringPlanData>().notNull(),
+  status: text('status').$type<PlanStatus>().notNull().default('draft'),
+  /** Who already signed the final step, where every final approver must. */
+  stepApprovedBy: text('step_approved_by').array().notNull().default([]),
+  /** When it was last sent for approval, for «منتظر از». */
+  submittedAt: timestamp('submitted_at', { withTimezone: true }),
+  formCode: text('form_code').notNull(),
+  formRevision: text('form_revision').notNull(),
+  createdById: text('created_by_id').references(() => employees.id, { onDelete: 'set null' }),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+});
+
+/**
+ * The minutes of an HR committee meeting (P-HR-001 5-4-2): who attended, what was decided, and the
+ * committee's opinion on candidates. The secretary writes them; the chair's approval makes them final.
+ */
+export const committeeMeetings = pgTable(
+  'committee_meetings',
+  {
+    id: text('id').primaryKey(),
+    committee: text('committee').$type<CommitteeId>().notNull(),
+    /** Jalali YYYY/MM/DD. */
+    date: text('date').notNull(),
+    /** The post discussed, if any. */
+    requestId: text('request_id').references(() => staffingRequests.id, { onDelete: 'set null' }),
+    attendeeIds: text('attendee_ids').array().notNull().default([]),
+    /** Guests from outside the portal, by name. */
+    guests: text('guests').notNull().default(''),
+    agenda: text('agenda').notNull().default(''),
+    decisions: text('decisions').notNull().default(''),
+    candidateDecisions: jsonb('candidate_decisions').$type<CandidateDecision[]>().notNull().default([]),
+    status: text('status').$type<MinutesStatus>().notNull().default('draft'),
+    /** The chair's note when sending the minutes back. */
+    returnNote: text('return_note').notNull().default(''),
+    createdById: text('created_by_id').references(() => employees.id, { onDelete: 'set null' }),
+    createdByName: text('created_by_name').notNull(),
+    approvedById: text('approved_by_id').references(() => employees.id, { onDelete: 'set null' }),
+    approvedByName: text('approved_by_name').notNull().default(''),
+    approvedAt: timestamp('approved_at', { withTimezone: true }),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index('committee_meetings_committee_idx').on(t.committee, t.date)],
 );

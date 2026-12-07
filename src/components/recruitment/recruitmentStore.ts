@@ -11,6 +11,10 @@ export interface RecruitmentSummary {
   waiting: number;
   /** Interviews this person takes (as a specialist, the psychologist, …). */
   interviews: number;
+  /** Whether this person reads the HR committees' minutes. */
+  committees: boolean;
+  /** Whether this person sees the F-HR-024 tracker. */
+  tracker: boolean;
 }
 
 export interface NamedPerson {

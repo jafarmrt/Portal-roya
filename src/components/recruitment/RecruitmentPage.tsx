@@ -16,8 +16,10 @@ import { type ApplicationView, type MyInterview, useAllApplications, useMyInterv
 import { interviewKindLabel } from '../../../shared/candidates';
 import { ApplicationStatusPill, ReviewPill, ScreeningPill } from './candidateParts';
 import { ApplicationModal } from './ApplicationModal';
+import { CommitteesView } from './CommitteesView';
+import { TrackerView } from './TrackerView';
 
-type View = 'waiting' | 'open' | 'approved' | 'all' | 'candidates' | 'interviews';
+type View = 'waiting' | 'open' | 'approved' | 'all' | 'candidates' | 'interviews' | 'committees' | 'tracker';
 
 const VIEWS: { id: View; label: string; matches: (r: StaffingRequestView) => boolean }[] = [
   { id: 'waiting', label: 'منتظر من', matches: (r) => r.waitingOnMe },
@@ -158,7 +160,9 @@ const RequestsView: React.FC = () => {
   const onlyInterviews = data !== null && requests.length === 0 && (myInterviews?.length ?? 0) > 0;
   const current =
     view ??
-    (focusId === 'interviews' || onlyInterviews
+    (focusId === 'committees'
+      ? 'committees'
+      : focusId === 'interviews' || onlyInterviews
       ? 'interviews'
       : waitingCount > 0
         ? 'waiting'
@@ -170,14 +174,26 @@ const RequestsView: React.FC = () => {
   const shown = requests
     .filter(VIEWS.find((v) => v.id === current)?.matches ?? (() => false))
     .sort((a, b) => Number(b.waitingOnMe) - Number(a.waitingOnMe) || b.createdAt.localeCompare(a.createdAt));
-  const openId = focusId && focusId !== 'settings' && focusId !== 'interviews' ? focusId : null;
+  const openId = focusId && focusId !== 'settings' && focusId !== 'interviews' && focusId !== 'committees' ? focusId : null;
+  const tab = (id: View, label: React.ReactNode) => (
+    <button
+      key={id}
+      type="button"
+      role="tab"
+      aria-selected={current === id}
+      onClick={() => setView(id)}
+      className={`px-3 py-1.5 rounded-xl text-xs font-bold border ${current === id ? 'bg-brand-deep text-white border-brand-deep' : 'bg-white text-ink border-line-strong hover:bg-surface'}`}
+    >
+      {label}
+    </button>
+  );
 
   return (
     <div className="space-y-6">
       <PageHeader
         icon={<Briefcase />}
         title="جذب و استخدام"
-        description="درخواست نیروی واحدها (F-HR-010) و گردش تأیید آن: مسئول واحد، معاونت، مدیر منابع انسانی و مدیرعامل یا قائم‌مقام."
+        description="درخواست نیرو (F-HR-010)، طرح‌ریزی مسیر جذب (F-HR-011)، متقاضیان، مصاحبه‌ها، کمیته‌ها و وضعیت جذب (F-HR-024)."
       >
         {featureInPreview(appSettings, 'recruitment') && <span className="self-center px-2 py-0.5 text-xs font-bold bg-violet-100 text-violet-800 rounded-full">پیش‌نمایش</span>}
         {summary?.canManage && (
@@ -230,9 +246,15 @@ const RequestsView: React.FC = () => {
             مصاحبه‌های من <span className="opacity-80">({toPersianDigits(myInterviews!.length)}{interviewsDue > 0 ? `، ${toPersianDigits(interviewsDue)} منتظر نتیجه` : ''})</span>
           </button>
         )}
+        {summary?.committees && tab('committees', 'کمیته‌ها')}
+        {summary?.tracker && tab('tracker', 'وضعیت جذب (F-HR-024)')}
       </div>
 
-      {current === 'interviews' ? (
+      {current === 'committees' ? (
+        <CommitteesView />
+      ) : current === 'tracker' ? (
+        <TrackerView />
+      ) : current === 'interviews' ? (
         <MyInterviewsList interviews={myInterviews ?? []} />
       ) : current === 'candidates' ? (
         <CandidatesList applications={applications} />

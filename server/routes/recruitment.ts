@@ -16,6 +16,7 @@ import {
   JOB_TITLE_MAX,
   OPEN_STATUSES,
   ORIGINS,
+  committeePeople,
   type RecruitmentSettings,
   recruitmentSettings,
   REMIND_AFTER_WORKDAYS,
@@ -29,11 +30,12 @@ import {
   TEXT_MAX,
 } from '../../shared/recruitment.js';
 import { SOURCE_MAX, SOURCES_MAX } from '../../shared/candidates.js';
+import { COMMITTEE_MEMBERS_MAX, COMMITTEES, type CommitteeId, RETENTION_YEARS_MAX, RETENTION_YEARS_MIN } from '../../shared/hiring.js';
 import { audit } from '../audit.js';
 import { can, type SessionUser } from '../auth.js';
 import { isDayOff } from '../dayWeek.js';
 import { db } from '../db/index.js';
-import { applications, departmentPages, employees, interviewResults, interviews, recruitmentEvents, settings, staffingRequests } from '../db/schema.js';
+import { applications, committeeMeetings, departmentPages, employees, hiringPlans, interviewResults, interviews, recruitmentEvents, settings, staffingRequests } from '../db/schema.js';
 import { broadcastChange } from '../events.js';
 import { HttpError, currentUser, newId, parse, route } from '../http.js';
 import { createNotifications } from '../notify.js';
@@ -67,6 +69,8 @@ export interface Access {
   manage: boolean;
   /** Sees every request: the managers of recruitment, its experts and the HR and final approvers. */
   seesAll: boolean;
+  /** The HR committees this person sits on (chair, secretary or member); they read every post too. */
+  committees: CommitteeId[];
 }
 
 export async function accessOf(viewer: SessionUser): Promise<Access> {
@@ -84,6 +88,7 @@ export async function accessOf(viewer: SessionUser): Promise<Access> {
       can(viewer, 'recruitment.view') ||
       recruitment.hrApproverIds.includes(viewer.id) ||
       recruitment.finalApproverIds.includes(viewer.id),
+    committees: COMMITTEES.map((c) => c.id).filter((id) => committeePeople(recruitment.committees[id]).includes(viewer.id)),
   };
 }
 
@@ -131,6 +136,31 @@ async function decisionsWaiting(access: Access) {
   return rows.filter((r) => ((r.grade ?? r.proposedGrade) === 1 ? final : hr)).length;
 }
 
+/** Hiring plans (F-HR-011) waiting on this person's signature: as the technical committee's chair, or a final approver. */
+async function plansWaiting(access: Access, people: People) {
+  const me = access.viewer.id;
+  const chair = access.settings.committees.technical.chairId === me;
+  const final = access.settings.finalApproverIds.includes(me);
+  if (!chair && !final) return 0;
+  const rows = await db
+    .select({ status: hiringPlans.status, stepApprovedBy: hiringPlans.stepApprovedBy })
+    .from(hiringPlans)
+    .innerJoin(staffingRequests, eq(staffingRequests.id, hiringPlans.requestId))
+    .where(and(inArray(hiringPlans.status, ['chair', 'final']), eq(staffingRequests.status, 'approved')));
+  return rows.filter((p) => (p.status === 'chair' ? chair && people.has(me) : final && !p.stepApprovedBy.includes(me))).length;
+}
+
+/** Committee minutes waiting on this person's approval as the committee's chair. */
+async function minutesWaiting(access: Access) {
+  const chaired = COMMITTEES.map((c) => c.id).filter((id) => access.settings.committees[id].chairId === access.viewer.id);
+  if (chaired.length === 0) return 0;
+  const rows = await db
+    .select({ id: committeeMeetings.id })
+    .from(committeeMeetings)
+    .where(and(eq(committeeMeetings.status, 'pending'), inArray(committeeMeetings.committee, chaired)));
+  return rows.length;
+}
+
 /** This person's interviews: how many there are, and how many results are due from them (from the interview's day). */
 async function interviewsOf(viewerId: string) {
   const rows = await db
@@ -160,7 +190,7 @@ async function requestableDepartments(access: Access) {
 }
 
 export const seesRequest = (access: Access, r: RequestRow) =>
-  access.seesAll || r.requesterId === access.viewer.id || access.headed.includes(r.department) || access.deputyOf.includes(r.department);
+  access.seesAll || access.committees.length > 0 || r.requesterId === access.viewer.id || access.headed.includes(r.department) || access.deputyOf.includes(r.department);
 
 /** Active colleagues who can sign in; an approver who left cannot hold up a request. */
 export async function activePeople() {
@@ -430,6 +460,17 @@ const settingsSchema = z.object({
   finalApproverIds: idList,
   finalRule: z.enum(['any', 'all']),
   sources: z.array(z.string().trim().min(1).max(SOURCE_MAX)).max(SOURCES_MAX).optional(),
+  committees: z
+    .object(
+      Object.fromEntries(
+        COMMITTEES.map((c) => [
+          c.id,
+          z.object({ chairId: z.string().min(1).max(100).nullable(), secretaryId: z.string().min(1).max(100).nullable(), memberIds: z.array(z.string().min(1).max(100)).max(COMMITTEE_MEMBERS_MAX) }),
+        ]),
+      ) as Record<CommitteeId, z.ZodObject<{ chairId: z.ZodNullable<z.ZodString>; secretaryId: z.ZodNullable<z.ZodString>; memberIds: z.ZodArray<z.ZodString> }>>,
+    )
+    .optional(),
+  retentionYears: z.number().int().min(RETENTION_YEARS_MIN).max(RETENTION_YEARS_MAX).optional(),
 });
 
 /** Whether the person sees «جذب و استخدام» at all, what waits on them and what they may start. */
@@ -443,14 +484,29 @@ recruitmentRouter.get(
     const open = await db.select().from(staffingRequests).where(inArray(staffingRequests.status, OPEN_STATUSES));
     const mine = await interviewsOf(viewer.id);
     const waiting =
-      open.filter((r) => waitingOn(access.settings, people, r).includes(viewer.id)).length + (await reviewsWaiting(access)) + (await decisionsWaiting(access)) + mine.due;
+      open.filter((r) => waitingOn(access.settings, people, r).includes(viewer.id)).length +
+      (await reviewsWaiting(access)) +
+      (await decisionsWaiting(access)) +
+      mine.due +
+      (await plansWaiting(access, people)) +
+      (await minutesWaiting(access));
     // Interviewers (a specialist, the psychologist from outside) see the candidates they interview.
-    let canSee = access.seesAll || access.headed.length > 0 || access.deputyOf.length > 0 || waiting > 0 || mine.count > 0;
+    let canSee = access.seesAll || access.committees.length > 0 || access.headed.length > 0 || access.deputyOf.length > 0 || waiting > 0 || mine.count > 0;
     if (!canSee) {
       const [own] = await db.select({ id: staffingRequests.id }).from(staffingRequests).where(eq(staffingRequests.requesterId, viewer.id)).limit(1);
       canSee = Boolean(own);
     }
-    res.json({ canSee, canManage: access.manage, canCreate: departments.length > 0, waiting, interviews: mine.count });
+    res.json({
+      canSee,
+      canManage: access.manage,
+      canCreate: departments.length > 0,
+      waiting,
+      interviews: mine.count,
+      // The committees' minutes: their members and those who see every post.
+      committees: access.seesAll || access.committees.length > 0,
+      // The F-HR-024 tracker: everyone who reads posts beyond their own requests.
+      tracker: access.seesAll || access.committees.length > 0 || access.headed.length > 0 || access.deputyOf.length > 0,
+    });
   }),
 );
 
@@ -692,7 +748,7 @@ recruitmentRouter.get(
   route(async (req, res) => {
     const viewer = currentUser(req);
     const access = await accessOf(viewer);
-    if (!access.manage && !access.seesAll && access.headed.length === 0 && access.deputyOf.length === 0) {
+    if (!access.manage && !access.seesAll && access.committees.length === 0 && access.headed.length === 0 && access.deputyOf.length === 0) {
       throw new HttpError(404, 'مسیر یافت نشد.');
     }
     res.json({ settings: access.settings, departments: (await ensureSettings()).departments, canManage: access.manage });
@@ -721,12 +777,28 @@ recruitmentRouter.put(
     for (const id of [...input.hrApproverIds, ...input.finalApproverIds]) {
       if (!people.has(id)) throw new HttpError(400, 'تأییدکننده‌ها باید همکار فعال با حساب پرتال باشند.');
     }
+    const previous = await loadRecruitmentSettings();
+    const committees = input.committees
+      ? (Object.fromEntries(
+          COMMITTEES.map((c) => {
+            const x = input.committees![c.id];
+            return [c.id, { chairId: x.chairId, secretaryId: x.secretaryId, memberIds: [...new Set(x.memberIds)] }];
+          }),
+        ) as RecruitmentSettings['committees'])
+      : previous.committees;
+    for (const c of COMMITTEES) {
+      for (const id of committeePeople(committees[c.id])) {
+        if (!people.has(id)) throw new HttpError(400, `اعضای «${c.label}» باید همکار فعال با حساب پرتال باشند.`);
+      }
+    }
     const next: RecruitmentSettings = {
       deputies: input.deputies.map((d) => ({ ...d, departments: [...new Set(d.departments)] })),
       hrApproverIds: [...new Set(input.hrApproverIds)],
       finalApproverIds: [...new Set(input.finalApproverIds)],
       finalRule: input.finalRule,
-      sources: input.sources?.length ? [...new Set(input.sources)] : (await loadRecruitmentSettings()).sources,
+      sources: input.sources?.length ? [...new Set(input.sources)] : previous.sources,
+      committees,
+      retentionYears: input.retentionYears ?? previous.retentionYears,
     };
     await db.update(settings).set({ recruitment: next }).where(eq(settings.id, 'global'));
     const names = (ids: string[]) => ids.map((id) => fullName(people.get(id)!)).join('، ') || 'هیچ‌کس';
@@ -739,6 +811,8 @@ recruitmentRouter.put(
         `مدیر منابع انسانی: ${names(next.hrApproverIds)}`,
         `تأیید نهایی: ${names(next.finalApproverIds)} (${next.finalRule === 'all' ? 'همه' : 'یکی کافی است'})`,
         `منابع رزومه: ${next.sources.join('، ')}`,
+        ...COMMITTEES.map((c) => `${c.label}: رئیس ${next.committees[c.id].chairId ? fullName(people.get(next.committees[c.id].chairId!)!) : 'تعیین نشده'}، دبیر ${next.committees[c.id].secretaryId ? fullName(people.get(next.committees[c.id].secretaryId!)!) : 'تعیین نشده'}، اعضا ${names(next.committees[c.id].memberIds)}`),
+        `نگهداری اطلاعات متقاضیان: ${next.retentionYears} سال`,
       ].join(' | '),
     });
     broadcastChange('recruitment');

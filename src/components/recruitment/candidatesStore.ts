@@ -128,6 +128,8 @@ export interface ApplicationInterviews {
   hire: { startDate: string | null; probationMonths: number | null; degreeVerified: boolean } | null;
   deciders: { id: string; name: string }[];
   grade: 1 | 2;
+  /** The approved hiring plan's people and probation, offered as defaults (HR only). */
+  plan: { interviewerIds: string[]; psychologistIds: string[]; probationMonths: number; decider: 'ceo' | 'committee' } | null;
   can: { schedule: boolean; toDecision: boolean; decide: boolean; hire: boolean };
 }
 

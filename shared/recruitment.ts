@@ -2,6 +2,7 @@
 // which enforces every rule, and the pages, which only show what the server allows.
 
 import { DEFAULT_SOURCES } from './candidates.js';
+import { type Committee, type CommitteeId, emptyCommittee, RETENTION_YEARS_DEFAULT, RETENTION_YEARS_MAX, RETENTION_YEARS_MIN } from './hiring.js';
 import { toPersianDigits } from './jalali.js';
 
 /** The official form this request is the electronic copy of; kept on every request for quality audits. */
@@ -86,6 +87,10 @@ export interface RecruitmentSettings {
   finalRule: FinalRule;
   /** S-HR-001: where resumes come from, offered for each candidate. */
   sources: string[];
+  /** The HR technical and high committees: chair, secretary and members. */
+  committees: Record<CommitteeId, Committee>;
+  /** Years a candidate's personal data is kept after their last application closed. */
+  retentionYears: number;
 }
 
 export const DEFAULT_RECRUITMENT_SETTINGS: RecruitmentSettings = {
@@ -94,7 +99,15 @@ export const DEFAULT_RECRUITMENT_SETTINGS: RecruitmentSettings = {
   finalApproverIds: [],
   finalRule: 'any',
   sources: DEFAULT_SOURCES,
+  committees: { technical: emptyCommittee(), high: emptyCommittee() },
+  retentionYears: RETENTION_YEARS_DEFAULT,
 };
+
+const committeeOf = (stored: Partial<Committee> | undefined): Committee => ({
+  chairId: stored?.chairId ?? null,
+  secretaryId: stored?.secretaryId ?? null,
+  memberIds: stored?.memberIds ?? [],
+});
 
 /** The stored settings with the built-in defaults for whatever was never saved. */
 export function recruitmentSettings(stored: Partial<RecruitmentSettings> | null | undefined): RecruitmentSettings {
@@ -104,8 +117,16 @@ export function recruitmentSettings(stored: Partial<RecruitmentSettings> | null 
     finalApproverIds: stored?.finalApproverIds ?? [],
     finalRule: stored?.finalRule === 'all' ? 'all' : 'any',
     sources: stored?.sources?.length ? stored.sources : DEFAULT_SOURCES,
+    committees: { technical: committeeOf(stored?.committees?.technical), high: committeeOf(stored?.committees?.high) },
+    retentionYears:
+      typeof stored?.retentionYears === 'number' && stored.retentionYears >= RETENTION_YEARS_MIN && stored.retentionYears <= RETENTION_YEARS_MAX
+        ? stored.retentionYears
+        : RETENTION_YEARS_DEFAULT,
   };
 }
+
+/** Everyone on a committee: its chair, secretary and members. */
+export const committeePeople = (c: Committee) => [...new Set([c.chairId, c.secretaryId, ...c.memberIds].filter((id): id is string => Boolean(id)))];
 
 /** The deputyship a unit is under, if it has someone in it. */
 export function deputyshipOf(settings: RecruitmentSettings, department: string): Deputyship | undefined {

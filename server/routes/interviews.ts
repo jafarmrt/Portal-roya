@@ -1,4 +1,4 @@
-import { and, arrayContains, asc, desc, eq, inArray, ne } from 'drizzle-orm';
+import { and, arrayContains, asc, desc, eq, inArray, isNull, ne } from 'drizzle-orm';
 import { Router } from 'express';
 import { z } from 'zod';
 import {
@@ -28,8 +28,10 @@ import { applications, calendarEvents, candidates, departmentPages, interviewRes
 import { broadcastChange } from '../events.js';
 import { currentUser, HttpError, newId, parse, route } from '../http.js';
 import { createNotifications } from '../notify.js';
+import type { SessionUser } from '../auth.js';
 import { fullName } from '../serializers.js';
 import { addEvent, handles, requireHandler, requireOpenPost, serializeAll, visibleApplication } from './candidates.js';
+import { planDecider, planDefaults } from '../hiringPlan.js';
 import { type Access, accessOf, activePeople, type People, shorten, titleOf } from './recruitment.js';
 
 // «جذب و استخدام», phase 2.2: the interviews of a candidate (on the portal calendar of their interviewers),
@@ -270,7 +272,7 @@ const serializeResult = (x: ResultRow) => ({
 
 /** Whether the viewer sees the request itself (not only the candidates they interview). */
 const seesUnit = (access: Access, r: RequestRow) =>
-  access.seesAll || r.requesterId === access.viewer.id || access.headed.includes(r.department) || access.deputyOf.includes(r.department);
+  access.seesAll || access.committees.length > 0 || r.requesterId === access.viewer.id || access.headed.includes(r.department) || access.deputyOf.includes(r.department);
 
 /** A candidate's interviews with the results this viewer may read, the final decision and the hire. */
 interviewsRouter.get(
@@ -292,7 +294,7 @@ interviewsRouter.get(
       .orderBy(desc(recruitmentEvents.id))
       .limit(1);
     const handler = handles(viewer);
-    const deciders = decidersOf(access.settings, r).filter((id) => people.has(id));
+    const deciders = (await decidersFor(access, r)).filter((id) => people.has(id));
     const open = r.status === 'approved';
     const interviewable = open && a.status === 'active' && a.managerReview === 'approved' && a.stage !== 'decision' && a.stage !== 'hired';
     res.json({
@@ -321,6 +323,8 @@ interviewsRouter.get(
       hire: a.status === 'hired' ? { startDate: a.hireStartDate, probationMonths: a.probationMonths, degreeVerified: a.degreeVerified } : null,
       deciders: deciders.map((id) => ({ id, name: fullName(people.get(id)!) })),
       grade: r.grade ?? r.proposedGrade,
+      /** The approved hiring plan's interviewers, psychologist and probation, offered as defaults. */
+      plan: handler ? await planDefaults(r.id) : null,
       can: {
         schedule: handler && interviewable,
         toDecision: handler && interviewable && rows.some((i) => i.status === 'done'),
@@ -383,7 +387,7 @@ interviewsRouter.post(
     const [done] = await db.select({ id: interviews.id }).from(interviews).where(and(eq(interviews.applicationId, a.id), eq(interviews.status, 'done'))).limit(1);
     if (!done) throw new HttpError(409, 'دست‌کم یک مصاحبه باید با نتیجهٔ کامل انجام شده باشد.');
     const people = await activePeople();
-    const reachable = decidersOf(access.settings, r).filter((id) => people.has(id));
+    const reachable = (await decidersFor(access, r)).filter((id) => people.has(id));
     if (reachable.length === 0) {
       throw new HttpError(400, (r.grade ?? r.proposedGrade) === 1 ? 'تأییدکنندهٔ نهایی (مدیرعامل / قائم‌مقام) در تنظیمات جذب تعیین نشده است.' : 'مدیر منابع انسانی در تنظیمات جذب تعیین نشده است.');
     }
@@ -416,6 +420,53 @@ const decideSchema = z.object({
   comment: z.string().trim().max(REASON_MAX).optional().default(''),
 });
 
+/**
+ * Records the final decision on a candidate waiting for it, tells HR and the requester, and returns the
+ * updated application, or null when it is no longer waiting (decided meanwhile, withdrawn, …).
+ */
+export async function applyDecision(a: ApplicationRow, c: { fullName: string }, r: RequestRow, actor: SessionUser, decision: Verdict, comment: string) {
+  const now = new Date();
+  const [row] = await db
+    .update(applications)
+    .set({
+      finalDecision: decision,
+      decidedById: actor.id,
+      decidedAt: now,
+      updatedAt: now,
+      ...(decision === 'reject' ? { status: 'rejected' as const, rejectReason: comment, closedAt: now } : {}),
+      ...(decision === 'waitlist' ? { status: 'waitlist' as const } : {}),
+    })
+    .where(and(eq(applications.id, a.id), eq(applications.stage, 'decision'), eq(applications.status, 'active'), isNull(applications.finalDecision)))
+    .returning();
+  if (!row) return null;
+  await addEvent(a.id, actor, 'decided', { value: decision, comment });
+  const [sent] = await db
+    .select({ actorId: recruitmentEvents.actorId })
+    .from(recruitmentEvents)
+    .where(and(eq(recruitmentEvents.recordType, 'application'), eq(recruitmentEvents.recordId, a.id), eq(recruitmentEvents.action, 'to_decision')))
+    .orderBy(desc(recruitmentEvents.id))
+    .limit(1);
+  await createNotifications(
+    [sent?.actorId, r.requesterId].filter((id): id is string => Boolean(id) && id !== actor.id),
+    {
+      title: `تصمیم نهایی برای ${shorten(c.fullName, 40)}: ${verdictLabel(decision)}`,
+      message: `${fullName(actor)} برای ${titleOf(r)}${comment ? `: «${shorten(comment, 200)}»` : ''}`,
+      type: 'recruitment',
+      linkTab: 'recruitment',
+      linkId: r.id,
+    },
+  );
+  return row;
+}
+
+/** Who may take the final decision on this post: by its grade, and the high committee's chair where its plan says so. */
+export async function decidersFor(access: Access, r: RequestRow) {
+  const ids = [...decidersOf(access.settings, r)];
+  const chair = access.settings.committees.high.chairId;
+  if (chair && (await planDecider(r.id)) === 'committee') ids.push(chair);
+  return [...new Set(ids)];
+}
+
 /** F-HR-003 «نظر نهایی»: hire, do not hire, or the waiting list. */
 interviewsRouter.post(
   '/recruitment/applications/:id/decide',
@@ -424,41 +475,12 @@ interviewsRouter.post(
     const access = await accessOf(viewer);
     const { a, c, r } = await visibleApplication(access, req.params.id);
     requireOpenPost(r);
-    if (!decidersOf(access.settings, r).includes(viewer.id)) throw new HttpError(403, 'تصمیم نهایی با مدیرعامل / قائم‌مقام (ردهٔ ۱) یا مدیر منابع انسانی (ردهٔ ۲) است.');
+    if (!(await decidersFor(access, r)).includes(viewer.id)) throw new HttpError(403, 'تصمیم نهایی با مدیرعامل / قائم‌مقام (ردهٔ ۱) یا مدیر منابع انسانی (ردهٔ ۲) است.');
     if (a.stage !== 'decision' || a.status !== 'active' || a.finalDecision) throw new HttpError(409, 'این پرونده منتظر تصمیم نهایی نیست.');
     const input = parse(decideSchema, req.body);
     if (input.decision === 'reject' && !input.comment) throw new HttpError(400, 'علت را بنویسید؛ در ممیزی لازم است.');
-    const now = new Date();
-    const [row] = await db
-      .update(applications)
-      .set({
-        finalDecision: input.decision,
-        decidedById: viewer.id,
-        decidedAt: now,
-        updatedAt: now,
-        ...(input.decision === 'reject' ? { status: 'rejected' as const, rejectReason: input.comment, closedAt: now } : {}),
-        ...(input.decision === 'waitlist' ? { status: 'waitlist' as const } : {}),
-      })
-      .where(and(eq(applications.id, a.id), eq(applications.stage, 'decision'), eq(applications.status, 'active')))
-      .returning();
+    const row = await applyDecision(a, c, r, viewer, input.decision, input.comment);
     if (!row) throw new HttpError(409, 'وضعیت این متقاضی همین حالا عوض شد. صفحه را تازه کنید.');
-    await addEvent(a.id, viewer, 'decided', { value: input.decision, comment: input.comment });
-    const [sent] = await db
-      .select({ actorId: recruitmentEvents.actorId })
-      .from(recruitmentEvents)
-      .where(and(eq(recruitmentEvents.recordType, 'application'), eq(recruitmentEvents.recordId, a.id), eq(recruitmentEvents.action, 'to_decision')))
-      .orderBy(desc(recruitmentEvents.id))
-      .limit(1);
-    await createNotifications(
-      [sent?.actorId, r.requesterId].filter((id): id is string => Boolean(id) && id !== viewer.id),
-      {
-        title: `تصمیم نهایی برای ${shorten(c.fullName, 40)}: ${verdictLabel(input.decision)}`,
-        message: `${fullName(viewer)} برای ${titleOf(r)}${input.comment ? `: «${shorten(input.comment, 200)}»` : ''}`,
-        type: 'recruitment',
-        linkTab: 'recruitment',
-        linkId: r.id,
-      },
-    );
     broadcastChange('recruitment');
     const [out] = await serializeAll(access, [{ a: row, c, r }]);
     res.json(out);

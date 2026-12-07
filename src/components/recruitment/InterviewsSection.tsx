@@ -42,15 +42,17 @@ async function send(method: 'post' | 'put', url: string, body: unknown, done: st
 }
 
 /** A new interview, or new time and interviewers for one; it goes on the interviewers' calendar. */
-const InterviewForm: React.FC<{ applicationId: string; interview?: InterviewView; onDone: () => void }> = ({ applicationId, interview, onDone }) => {
+const InterviewForm: React.FC<{ applicationId: string; interview?: InterviewView; plan?: ApplicationInterviews['plan']; onDone: () => void }> = ({ applicationId, interview, plan, onDone }) => {
   const id = useId();
+  // A new interview starts with the people the approved hiring plan (F-HR-011) names for its kind.
+  const planned = (kind: InterviewKind) => (kind === 'technical' ? (plan?.interviewerIds ?? []) : kind === 'psych' ? (plan?.psychologistIds ?? []) : []);
   const [form, setForm] = useState({
     kind: interview?.kind ?? ('technical' as InterviewKind),
     date: interview?.date ?? '',
     time: interview?.time ?? '10:00',
     durationMinutes: interview?.durationMinutes ?? 45,
     location: interview?.location ?? '',
-    interviewerIds: interview?.interviewers.map((p) => p.id) ?? [],
+    interviewerIds: interview?.interviewers.map((p) => p.id) ?? planned('technical'),
   });
   const [busy, setBusy] = useState(false);
   const submit = async (e: React.FormEvent) => {
@@ -70,7 +72,12 @@ const InterviewForm: React.FC<{ applicationId: string; interview?: InterviewView
     <form onSubmit={submit} className="p-4 rounded-2xl border border-line bg-surface/60 grid grid-cols-1 sm:grid-cols-2 gap-3" aria-label={interview ? 'تغییر مصاحبه' : 'مصاحبهٔ تازه'}>
       <div className="sm:col-span-2">
         <label htmlFor={`${id}-kind`} className={labelClass}>نوع مصاحبه</label>
-        <select id={`${id}-kind`} value={form.kind} disabled={Boolean(interview)} onChange={(e) => setForm({ ...form, kind: e.target.value as InterviewKind })} className={inputClass}>
+        <select id={`${id}-kind`} value={form.kind} disabled={Boolean(interview)} onChange={(e) => {
+            const kind = e.target.value as InterviewKind;
+            // Untouched people follow the kind: the plan's specialists, its psychologist, or nobody yet.
+            const untouched = form.interviewerIds.join() === planned(form.kind).join();
+            setForm({ ...form, kind, interviewerIds: untouched ? planned(kind) : form.interviewerIds });
+          }} className={inputClass}>
           {INTERVIEW_KINDS.map((k) => (
             <option key={k.id} value={k.id}>
               {k.label} ({k.hint})
@@ -268,9 +275,9 @@ const DecideBox: React.FC<{ applicationId: string; data: ApplicationInterviews }
 };
 
 /** The hire (P-HR-001 5-5): first working day, probation and the check of the degrees. */
-const HireForm: React.FC<{ applicationId: string }> = ({ applicationId }) => {
+const HireForm: React.FC<{ applicationId: string; probationMonths?: number }> = ({ applicationId, probationMonths }) => {
   const id = useId();
-  const [form, setForm] = useState({ startDate: '', probationMonths: PROBATION_MIN, degreeVerified: false, comment: '' });
+  const [form, setForm] = useState({ startDate: '', probationMonths: probationMonths ?? PROBATION_MIN, degreeVerified: false, comment: '' });
   const [busy, setBusy] = useState(false);
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -343,7 +350,7 @@ export const InterviewsSection: React.FC<{ applicationId: string; myId: string }
           </button>
         )}
       </div>
-      {scheduling && <InterviewForm applicationId={applicationId} onDone={() => setScheduling(false)} />}
+      {scheduling && <InterviewForm applicationId={applicationId} plan={data.plan} onDone={() => setScheduling(false)} />}
       {data.interviews.length > 0 ? (
         <ul className="space-y-2">
           {data.interviews.map((i) => (
@@ -361,7 +368,7 @@ export const InterviewsSection: React.FC<{ applicationId: string; myId: string }
         </p>
       )}
       {data.can.decide && <DecideBox applicationId={applicationId} data={data} />}
-      {data.can.hire && <HireForm applicationId={applicationId} />}
+      {data.can.hire && <HireForm applicationId={applicationId} probationMonths={data.plan?.probationMonths} />}
       {data.hire && (
         <p className="text-sm text-emerald-900 flex items-center gap-1.5">
           <Lock className="w-4 h-4" /> استخدام از {toPersianDigits(data.hire.startDate ?? '')}، دورهٔ آزمایشی {toPersianDigits(data.hire.probationMonths ?? 0)} ماه
