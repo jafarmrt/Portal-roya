@@ -5,9 +5,13 @@ import type {
   ApplicationStage,
   ApplicationStatus,
   CandidateFileKind,
+  InterviewKind,
+  InterviewRating,
+  InterviewStatus,
   ManagerReview,
   ResumeGrade,
   Screening,
+  Verdict,
 } from '../../../shared/candidates';
 import type { RequestStatus } from '../../../shared/recruitment';
 import { useLive } from './recruitmentStore';
@@ -88,3 +92,63 @@ export function useApplicationDetail(id: string | null) {
 }
 
 export const fileUrl = (id: string, view = false) => `/api/recruitment/files/${encodeURIComponent(id)}${view ? '?view=1' : ''}`;
+
+// ---- Phase 2.2: interviews, results, the final decision and the hire ----
+
+export interface InterviewResultView {
+  id: string;
+  interviewerId: string | null;
+  interviewerName: string;
+  opinion: string;
+  rating: InterviewRating | null;
+  verdict: Verdict | null;
+  updatedAt: string;
+}
+
+export interface InterviewView {
+  id: string;
+  kind: InterviewKind;
+  date: string;
+  time: string;
+  durationMinutes: number;
+  location: string;
+  status: InterviewStatus;
+  interviewers: { id: string; name: string; submitted: boolean }[];
+  results: InterviewResultView[];
+  /** Results this viewer may not read yet (before their own) or at all (the psychologist's). */
+  hiddenResults: number;
+  mine: boolean;
+  canResult: boolean;
+  canEdit: boolean;
+}
+
+export interface ApplicationInterviews {
+  interviews: InterviewView[];
+  decision: { verdict: Verdict; label: string; by: string; at: string | null; comment: string } | null;
+  hire: { startDate: string | null; probationMonths: number | null; degreeVerified: boolean } | null;
+  deciders: { id: string; name: string }[];
+  grade: 1 | 2;
+  can: { schedule: boolean; toDecision: boolean; decide: boolean; hire: boolean };
+}
+
+export interface MyInterview {
+  id: string;
+  applicationId: string;
+  kind: InterviewKind;
+  date: string;
+  time: string;
+  location: string;
+  candidate: string;
+  request: { id: string; number: string; jobTitle: string; department: string };
+  submitted: boolean;
+  due: boolean;
+}
+
+export function useApplicationInterviews(id: string | null) {
+  const load = useCallback(() => api.get<ApplicationInterviews>(`/api/recruitment/applications/${encodeURIComponent(id ?? '')}/interviews`), [id]);
+  return useLive(Boolean(id), load, id);
+}
+
+export function useMyInterviews(enabled: boolean) {
+  return useLive(enabled, () => api.get<MyInterview[]>('/api/recruitment/interviews/mine'));
+}

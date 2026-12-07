@@ -1,3 +1,5 @@
+import type { Grade, RecruitmentSettings } from './recruitment.js';
+
 // «جذب و استخدام», phase 2.1: candidates and their files for an approved staffing request. Shared by the
 // server, which enforces every rule, and the pages, which only show what the server allows.
 
@@ -60,7 +62,14 @@ export type ApplicationAction =
   | 'withdrawn'
   | 'waitlisted'
   | 'reactivated'
-  | 'note';
+  | 'note'
+  | 'interview_scheduled'
+  | 'interview_moved'
+  | 'interview_cancelled'
+  | 'result'
+  | 'to_decision'
+  | 'decided'
+  | 'hired';
 export const APPLICATION_ACTION_LABELS: Record<ApplicationAction, string> = {
   added: 'ثبت متقاضی',
   screened: 'گریدبندی رزومه',
@@ -73,6 +82,13 @@ export const APPLICATION_ACTION_LABELS: Record<ApplicationAction, string> = {
   waitlisted: 'لیست انتظار',
   reactivated: 'بازگشت به جریان',
   note: 'یادداشت',
+  interview_scheduled: 'برنامهٔ مصاحبه',
+  interview_moved: 'تغییر زمان مصاحبه',
+  interview_cancelled: 'لغو مصاحبه',
+  result: 'ثبت نتیجهٔ مصاحبه',
+  to_decision: 'ارسال برای تصمیم نهایی',
+  decided: 'تصمیم نهایی',
+  hired: 'ثبت استخدام',
 };
 
 /** S-HR-001: where a resume came from; the list is editable in the recruitment settings. */
@@ -129,3 +145,53 @@ export function nameFromFileName(fileName: string): string {
     .trim()
     .slice(0, NAME_MAX);
 }
+
+/** Who takes the final decision: the CEO / deputy CEO for grade 1, the HR manager for grade 2 (P-HR-001 5-7). */
+export const decidersOf = (settings: Pick<RecruitmentSettings, 'finalApproverIds' | 'hrApproverIds'>, r: { grade: Grade | null; proposedGrade: Grade }) =>
+  (r.grade ?? r.proposedGrade) === 1 ? settings.finalApproverIds : settings.hrApproverIds;
+
+// ---- Phase 2.2: interviews, their results (F-HR-003), the final decision and the hire ----
+
+/** P-HR-001: HR's first interview, the specialist interview(s), the psychology interview (grade 1), and grade 2's joint interview. */
+export type InterviewKind = 'hr' | 'technical' | 'psych' | 'joint';
+export const INTERVIEW_KINDS: { id: InterviewKind; label: string; hint: string }[] = [
+  { id: 'hr', label: 'مصاحبهٔ منابع انسانی', hint: 'مصاحبهٔ اولیهٔ مدیر منابع انسانی' },
+  { id: 'technical', label: 'مصاحبهٔ تخصصی', hint: 'یک تا چهار مصاحبه‌کنندهٔ تخصصی' },
+  { id: 'psych', label: 'مصاحبهٔ روانشناسی', hint: 'مشاور روانشناسی (ردهٔ ۱)' },
+  { id: 'joint', label: 'مصاحبهٔ مشترک', hint: 'مدیر منابع انسانی و مدیر مستقیم (ردهٔ ۲)' },
+];
+export const interviewKindLabel = (kind: InterviewKind) => INTERVIEW_KINDS.find((k) => k.id === kind)?.label ?? kind;
+/** The stage an interview of this kind puts the candidate in (the F-HR-024 columns). */
+export const stageOfInterview = (kind: InterviewKind): ApplicationStage => (kind === 'hr' ? 'first_interview' : 'second_interview');
+
+export type InterviewStatus = 'scheduled' | 'done' | 'cancelled';
+export const INTERVIEW_STATUS_LABELS: Record<InterviewStatus, string> = { scheduled: 'برنامه‌ریزی شده', done: 'انجام شد', cancelled: 'لغو شد' };
+
+/** F-HR-003: the specialist's overall assessment. */
+export type InterviewRating = 'A' | 'B' | 'C' | 'D';
+export const INTERVIEW_RATINGS: { id: InterviewRating; label: string }[] = [
+  { id: 'A', label: 'A: عالی' },
+  { id: 'B', label: 'B: خوب' },
+  { id: 'C', label: 'C: متوسط' },
+  { id: 'D', label: 'D: ضعیف' },
+];
+
+/** F-HR-003: the opinion of the psychologist (grade 1), of HR (grade 2), and the final decision. */
+export type Verdict = 'approve' | 'reject' | 'waitlist';
+export const VERDICTS: { id: Verdict; label: string }[] = [
+  { id: 'approve', label: 'تأیید' },
+  { id: 'reject', label: 'عدم تأیید' },
+  { id: 'waitlist', label: 'لیست انتظار' },
+];
+export const verdictLabel = (v: Verdict | null | undefined) => VERDICTS.find((x) => x.id === v)?.label ?? '';
+/** The specialist gives an A–D rating; the other interviews end in a verdict (تأیید، عدم تأیید، لیست انتظار). */
+export const givesVerdict = (kind: InterviewKind) => kind !== 'technical';
+
+export const INTERVIEWERS_MAX = 4;
+export const DURATION_MIN = 10;
+export const DURATION_MAX = 240;
+export const OPINION_MAX = 3000;
+export const LOCATION_MAX = 120;
+/** Probation in months (P-HR-001: one to three, extendable in phase 4). */
+export const PROBATION_MIN = 1;
+export const PROBATION_MAX = 3;

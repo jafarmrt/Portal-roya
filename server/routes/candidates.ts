@@ -1,5 +1,5 @@
 import { randomUUID } from 'crypto';
-import { and, asc, desc, eq, gt, inArray, or } from 'drizzle-orm';
+import { and, arrayContains, asc, desc, eq, gt, inArray, ne, or, type SQL } from 'drizzle-orm';
 import { type NextFunction, type Request, type Response, Router } from 'express';
 import fs from 'fs';
 import fsp from 'fs/promises';
@@ -12,6 +12,7 @@ import {
   CANDIDATE_FILE_TYPES,
   type CandidateFileKind,
   contactsInText,
+  decidersOf,
   EMAIL_MAX,
   FILES_PER_BATCH,
   MANUAL_STAGES,
@@ -27,14 +28,14 @@ import {
 import { can, isAdmin, type SessionUser } from '../auth.js';
 import { config } from '../config.js';
 import { db } from '../db/index.js';
-import { applications, candidateFiles, candidates, departmentPages, recruitmentAccessLog, recruitmentEvents, staffingRequests } from '../db/schema.js';
+import { applications, candidateFiles, candidates, departmentPages, interviews, recruitmentAccessLog, recruitmentEvents, staffingRequests } from '../db/schema.js';
 import { broadcastChange } from '../events.js';
 import { currentUser, HttpError, newId, parse, route } from '../http.js';
 import { diskSpace, UPLOAD_RESERVE_BYTES } from '../maintenance.js';
 import { createNotifications } from '../notify.js';
 import { fullName } from '../serializers.js';
 import { extractText } from '../textExtract.js';
-import { type Access, accessOf, reviewDepartments, seesRequest, shorten, titleOf, visibleRequest } from './recruitment.js';
+import { type Access, accessOf, activePeople, reviewDepartments, seesRequest, serialize as serializeRequest, shorten, titleOf, visibleRequest } from './recruitment.js';
 
 // «جذب و استخدام», phase 2.1: the candidates of an approved staffing request, their resume files, HR's
 // screening (P-HR-001 5-3) and the unit manager's review of the accepted resumes. Files live in the
@@ -50,7 +51,7 @@ type CandidateRow = typeof candidates.$inferSelect;
 fs.mkdirSync(config.privateDir, { recursive: true, mode: 0o700 });
 
 /** HR's people for candidates: «مدیریت جذب و استخدام» and «کارشناس جذب». */
-const handles = (viewer: SessionUser) => can(viewer, 'recruitment.manage') || can(viewer, 'recruitment.view');
+export const handles = (viewer: SessionUser) => can(viewer, 'recruitment.manage') || can(viewer, 'recruitment.view');
 
 /** Contact details are for HR and the approvers who see every request; the unit sees names and resumes. */
 const seesContacts = (access: Access) => access.seesAll;
@@ -67,7 +68,7 @@ async function sendersOf(applicationIds: string[]) {
   return map;
 }
 
-async function addEvent(applicationId: string, actor: SessionUser, action: ApplicationAction, extra: { comment?: string; value?: string | null } = {}) {
+export async function addEvent(applicationId: string, actor: SessionUser, action: ApplicationAction, extra: { comment?: string; value?: string | null } = {}) {
   await db.insert(recruitmentEvents).values({
     recordType: RECORD,
     recordId: applicationId,
@@ -137,7 +138,11 @@ function serializeApplication(
     files: extra.files,
     /** Other posts the same person applied for, that the viewer can see. */
     otherApplications: extra.others ?? 0,
-    waitingOnMe: extra.reviewer && a.managerReview === 'pending' && a.status === 'active' && r.status === 'approved',
+    waitingOnMe:
+      a.status === 'active' &&
+      r.status === 'approved' &&
+      ((extra.reviewer && a.managerReview === 'pending') ||
+        (a.stage === 'decision' && !a.finalDecision && decidersOf(access.settings, r).includes(access.viewer.id))),
     createdAt: a.createdAt.toISOString(),
     updatedAt: a.updatedAt.toISOString(),
   };
@@ -151,8 +156,17 @@ async function fileCounts(candidateIds: string[]) {
   return counts;
 }
 
+/** The applications this person interviews in (cancelled interviews aside): they see those candidates too. */
+export async function interviewingIn(viewerId: string) {
+  const rows = await db
+    .select({ applicationId: interviews.applicationId })
+    .from(interviews)
+    .where(and(arrayContains(interviews.interviewerIds, [viewerId]), ne(interviews.status, 'cancelled')));
+  return new Set(rows.map((r) => r.applicationId));
+}
+
 /** The applications this viewer may see, with their candidates and requests. */
-async function visibleApplications(access: Access, where?: ReturnType<typeof eq>) {
+export async function visibleApplications(access: Access, where?: SQL) {
   const rows = await db
     .select({ a: applications, c: candidates, r: staffingRequests })
     .from(applications)
@@ -160,10 +174,11 @@ async function visibleApplications(access: Access, where?: ReturnType<typeof eq>
     .innerJoin(staffingRequests, eq(staffingRequests.id, applications.requestId))
     .where(where)
     .orderBy(desc(applications.createdAt));
-  return rows.filter((row) => seesRequest(access, row.r));
+  const interviewing = await interviewingIn(access.viewer.id);
+  return rows.filter((row) => seesRequest(access, row.r) || interviewing.has(row.a.id));
 }
 
-async function serializeAll(access: Access, rows: Awaited<ReturnType<typeof visibleApplications>>) {
+export async function serializeAll(access: Access, rows: Awaited<ReturnType<typeof visibleApplications>>) {
   const counts = await fileCounts([...new Set(rows.map((row) => row.c.id))]);
   const reviewed = new Set(await reviewDepartments(access));
   const perCandidate = new Map<string, number>();
@@ -178,22 +193,22 @@ async function serializeAll(access: Access, rows: Awaited<ReturnType<typeof visi
 }
 
 /** An application this viewer may read; otherwise «not found». */
-async function visibleApplication(access: Access, id: string) {
+export async function visibleApplication(access: Access, id: string) {
   const [row] = await db
     .select({ a: applications, c: candidates, r: staffingRequests })
     .from(applications)
     .innerJoin(candidates, eq(candidates.id, applications.candidateId))
     .innerJoin(staffingRequests, eq(staffingRequests.id, applications.requestId))
     .where(eq(applications.id, id));
-  if (!row || !seesRequest(access, row.r)) throw new HttpError(404, 'این متقاضی پیدا نشد.');
+  if (!row || !(seesRequest(access, row.r) || (await interviewingIn(access.viewer.id)).has(row.a.id))) throw new HttpError(404, 'این متقاضی پیدا نشد.');
   return row;
 }
 
-function requireHandler(viewer: SessionUser) {
+export function requireHandler(viewer: SessionUser) {
   if (!handles(viewer)) throw new HttpError(403, 'فقط کارشناسان و مدیر جذب این کار را انجام می‌دهند.');
 }
 
-function requireOpenPost(r: RequestRow) {
+export function requireOpenPost(r: RequestRow) {
   if (r.status !== 'approved') throw new HttpError(409, 'این پست باز نیست؛ متقاضیان آن فقط خواندنی‌اند.');
 }
 
@@ -709,6 +724,7 @@ candidatesRouter.post(
     requireOpenPost(r);
     const input = parse(stageSchema, req.body);
     if (a.status !== 'active' || a.managerReview !== 'approved') throw new HttpError(409, 'فقط رزومه‌هایی که مدیر واحد تأیید کرده به مرحلهٔ بعد می‌روند.');
+    if (a.stage === 'decision' || a.stage === 'hired') throw new HttpError(409, 'پرونده در مرحلهٔ تصمیم نهایی است و مرحله‌اش دستی عوض نمی‌شود.');
     const stage = input.stage as (typeof MANUAL_STAGES)[number];
     if (a.stage === stage) throw new HttpError(409, `متقاضی همین حالا در مرحلهٔ «${stageLabel(stage)}» است.`);
     const row = await move(a, { stage });
@@ -751,6 +767,8 @@ candidatesRouter.post(
       // Back into the selection after a rejection at screening, the resume is screened again.
       ...(input.status === 'active' && a.screening === 'rejected' ? { screening: 'pending' as const, stage: 'received' as const } : {}),
       ...(input.status === 'active' && a.managerReview === 'rejected' ? { managerReview: 'none' as const, stage: 'received' as const, screening: 'pending' as const } : {}),
+      // Back after a final «no» or the waiting list, the decision is taken again.
+      ...(input.status === 'active' && a.finalDecision ? { finalDecision: null, decidedById: null, decidedAt: null } : {}),
     });
     await addEvent(a.id, viewer, STATUS_ACTIONS[input.status], { comment: input.comment, value: input.status });
     broadcastChange('recruitment');
@@ -772,5 +790,61 @@ candidatesRouter.get(
       .orderBy(desc(recruitmentAccessLog.createdAt))
       .limit(500);
     res.json(rows.map((row) => ({ id: row.id, actorName: row.actorName, action: row.action, detail: row.detail, createdAt: row.createdAt.toISOString() })));
+  }),
+);
+
+/**
+ * The dashboard card of a unit head or deputy: the open requests of their units (and their own), where each
+ * waits, and for an open post how many candidates are at each step and how many were hired.
+ */
+candidatesRouter.get(
+  '/recruitment/my-posts',
+  route(async (req, res) => {
+    const viewer = currentUser(req);
+    const access = await accessOf(viewer);
+    const units = new Set([...access.headed, ...access.deputyOf]);
+    const rows = await db
+      .select()
+      .from(staffingRequests)
+      .where(inArray(staffingRequests.status, ['pending', 'returned', 'approved']))
+      .orderBy(desc(staffingRequests.createdAt));
+    const mine = rows.filter((r) => units.has(r.department) || r.requesterId === viewer.id);
+    if (mine.length === 0) {
+      res.json([]);
+      return;
+    }
+    const people = await activePeople();
+    const apps = await db
+      .select({ requestId: applications.requestId, stage: applications.stage, status: applications.status, managerReview: applications.managerReview })
+      .from(applications)
+      .where(inArray(applications.requestId, mine.map((r) => r.id)));
+    const reviewed = new Set(await reviewDepartments(access));
+    res.json(
+      mine.map((r) => {
+        const s = serializeRequest(r, access, people);
+        const own = apps.filter((a) => a.requestId === r.id);
+        const active = own.filter((a) => a.status === 'active');
+        return {
+          id: r.id,
+          number: r.number,
+          jobTitle: r.jobTitle,
+          department: r.department,
+          status: r.status,
+          headcount: r.headcount,
+          currentStep: s.currentStep,
+          waitingOn: s.waitingOn,
+          waitingOnMe: s.waitingOnMe,
+          daysWaiting: s.daysWaiting,
+          candidates: {
+            total: own.length,
+            screening: active.filter((a) => a.stage === 'received' || a.stage === 'sent_to_manager' || a.stage === 'contacted').length,
+            interviews: active.filter((a) => a.stage === 'first_interview' || a.stage === 'second_interview').length,
+            decision: active.filter((a) => a.stage === 'decision').length,
+            hired: own.filter((a) => a.status === 'hired').length,
+            reviewsForMe: reviewed.has(r.department) ? active.filter((a) => a.managerReview === 'pending').length : 0,
+          },
+        };
+      }),
+    );
   }),
 );

@@ -23,9 +23,13 @@ import type {
   ApplicationStage,
   ApplicationStatus,
   CandidateFileKind,
+  InterviewKind,
+  InterviewRating,
+  InterviewStatus,
   ManagerReview,
   ResumeGrade,
   Screening,
+  Verdict,
 } from '../../shared/candidates.js';
 import type { RecognitionTutorial } from '../../shared/recognitionTutorial.js';
 import type { MonthlySummary } from '../../shared/reports.js';
@@ -1705,6 +1709,14 @@ export const applications = pgTable(
     managerReviewAt: timestamp('manager_review_at', { withTimezone: true }),
     /** When the application stopped moving (rejected, withdrawn, hired); the 5-year clock starts here. */
     closedAt: timestamp('closed_at', { withTimezone: true }),
+    /** F-HR-003 «نظر نهایی»: grade 1 by the CEO / deputy CEO, grade 2 by the HR manager. */
+    finalDecision: text('final_decision').$type<Verdict>(),
+    decidedById: text('decided_by_id').references(() => employees.id, { onDelete: 'set null' }),
+    decidedAt: timestamp('decided_at', { withTimezone: true }),
+    /** The hire (P-HR-001 5-5): first working day (Jalali), probation in months, the check of the degrees. */
+    hireStartDate: text('hire_start_date'),
+    probationMonths: integer('probation_months'),
+    degreeVerified: boolean('degree_verified').notNull().default(false),
     createdById: text('created_by_id').references(() => employees.id, { onDelete: 'set null' }),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
@@ -1713,6 +1725,56 @@ export const applications = pgTable(
     uniqueIndex('applications_request_candidate_idx').on(t.requestId, t.candidateId),
     index('applications_candidate_idx').on(t.candidateId),
   ],
+);
+
+/**
+ * One interview of a candidate (the F-HR-014 schedule): kind, time, interviewers. Each has a calendar
+ * event that only its interviewers see, so it shows in their calendar and they are reminded the day before.
+ */
+export const interviews = pgTable(
+  'interviews',
+  {
+    id: text('id').primaryKey(),
+    applicationId: text('application_id')
+      .notNull()
+      .references(() => applications.id, { onDelete: 'cascade' }),
+    kind: text('kind').$type<InterviewKind>().notNull(),
+    /** Jalali YYYY/MM/DD and HH:MM. */
+    date: text('date').notNull(),
+    time: text('time').notNull(),
+    durationMinutes: integer('duration_minutes').notNull().default(45),
+    location: text('location').notNull().default(''),
+    interviewerIds: text('interviewer_ids').array().notNull().default([]),
+    status: text('status').$type<InterviewStatus>().notNull().default('scheduled'),
+    calendarEventId: text('calendar_event_id').references(() => calendarEvents.id, { onDelete: 'set null' }),
+    createdById: text('created_by_id').references(() => employees.id, { onDelete: 'set null' }),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index('interviews_application_idx').on(t.applicationId)],
+);
+
+/**
+ * One interviewer's result (F-HR-003): the opinion, and an A–D rating or a verdict. Each interviewer
+ * records their own and sees the others' only after; the psychologist's is for HR's manager and the CEO.
+ */
+export const interviewResults = pgTable(
+  'interview_results',
+  {
+    id: text('id').primaryKey(),
+    interviewId: text('interview_id')
+      .notNull()
+      .references(() => interviews.id, { onDelete: 'cascade' }),
+    interviewerId: text('interviewer_id').references(() => employees.id, { onDelete: 'set null' }),
+    /** The interviewer's name at the time, for the printed form. */
+    interviewerName: text('interviewer_name').notNull(),
+    opinion: text('opinion').notNull(),
+    rating: text('rating').$type<InterviewRating>(),
+    verdict: text('verdict').$type<Verdict>(),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex('interview_results_interviewer_idx').on(t.interviewId, t.interviewerId)],
 );
 
 /**

@@ -19,10 +19,14 @@ import {
   RESUME_GRADES,
   type ResumeGrade,
   stageLabel,
+  type Verdict,
+  verdictLabel,
 } from '../../../shared/candidates';
 import { recruitmentChanged } from './recruitmentStore';
 import { type AccessLogEntry, type ApplicationDetail, fileUrl, useApplicationDetail } from './candidatesStore';
 import { ApplicationStatusPill, formatSize, ReviewPill, ScreeningPill } from './candidateParts';
+import { InterviewsSection } from './InterviewsSection';
+import { usePortal } from '../../context/PortalContext';
 
 async function act(url: string, body: unknown, done: string) {
   try {
@@ -323,6 +327,7 @@ const AccessLog: React.FC<{ candidateId: string }> = ({ candidateId }) => {
 /** One candidate in one post: details, files, what HR or the unit's head can do now, and the history. */
 export const ApplicationModal: React.FC<{ id: string; onClose: () => void }> = ({ id, onClose }) => {
   const { data: detail, error } = useApplicationDetail(id);
+  const { currentUser } = usePortal();
   const [editing, setEditing] = useState(false);
   const [showLog, setShowLog] = useState(false);
   return (
@@ -389,6 +394,8 @@ export const ApplicationModal: React.FC<{ id: string; onClose: () => void }> = (
           {detail.can.review && <ReviewBox detail={detail} />}
           {(detail.can.stage || (detail.can.status && !detail.can.screen)) && <ProgressBox detail={detail} />}
 
+          <InterviewsSection applicationId={detail.id} myId={currentUser?.id ?? ''} />
+
           <Files detail={detail} />
 
           {detail.others.length > 0 && (
@@ -416,6 +423,7 @@ export const ApplicationModal: React.FC<{ id: string; onClose: () => void }> = (
                   <span className="font-bold text-ink">{APPLICATION_ACTION_LABELS[e.action]}</span>
                   {e.action === 'stage' && e.value && <span className="text-ink">: {stageLabel(e.value as (typeof MANUAL_STAGES)[number])}</span>}
                   {e.action === 'screened' && e.value && <span className="text-ink"> (گرید {e.value})</span>}
+                  {e.action === 'decided' && e.value && <span className="text-ink">: {verdictLabel(e.value as Verdict)}</span>}
                   <span className="text-xs text-muted"> · {e.actorName} · {formatDateTime(e.createdAt)}</span>
                   {e.comment && <span className="block text-xs text-muted whitespace-pre-line">«{e.comment}»</span>}
                 </li>

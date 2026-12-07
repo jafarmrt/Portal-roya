@@ -12,11 +12,12 @@ import { RequestStatusPill } from './parts';
 import { RequestFormModal } from './RequestFormModal';
 import { RequestDetailModal } from './RequestDetailModal';
 import { RecruitmentSettingsView } from './RecruitmentSettingsView';
-import { type ApplicationView, useAllApplications } from './candidatesStore';
+import { type ApplicationView, type MyInterview, useAllApplications, useMyInterviews } from './candidatesStore';
+import { interviewKindLabel } from '../../../shared/candidates';
 import { ApplicationStatusPill, ReviewPill, ScreeningPill } from './candidateParts';
 import { ApplicationModal } from './ApplicationModal';
 
-type View = 'waiting' | 'open' | 'approved' | 'all' | 'candidates';
+type View = 'waiting' | 'open' | 'approved' | 'all' | 'candidates' | 'interviews';
 
 const VIEWS: { id: View; label: string; matches: (r: StaffingRequestView) => boolean }[] = [
   { id: 'waiting', label: 'منتظر من', matches: (r) => r.waitingOnMe },
@@ -105,6 +106,41 @@ const CandidatesList: React.FC<{ applications: ApplicationView[] }> = ({ applica
   );
 };
 
+/** The interviews this person takes: results due first, then the coming ones, then the past. */
+const MyInterviewsList: React.FC<{ interviews: MyInterview[] }> = ({ interviews }) => {
+  const [open, setOpen] = useState<string | null>(null);
+  const rank = (i: MyInterview) => (i.due ? 0 : i.submitted ? 2 : 1);
+  const shown = [...interviews].sort((a, b) => rank(a) - rank(b) || `${a.date} ${a.time}`.localeCompare(`${b.date} ${b.time}`));
+  return (
+    <div className="space-y-3" role="tabpanel">
+      {shown.length === 0 ? (
+        <EmptyState icon={<Briefcase />} title="مصاحبه‌ای به شما سپرده نشده است." />
+      ) : (
+        <ul className="divide-y divide-line border border-line rounded-2xl overflow-hidden bg-white">
+          {shown.map((i) => (
+            <li key={i.id}>
+              <button type="button" onClick={() => setOpen(i.applicationId)} className={`w-full text-right px-4 py-3 hover:bg-surface flex flex-wrap items-center gap-2 ${i.due ? 'bg-amber-50' : ''}`}>
+                <span className="text-sm font-bold text-ink">{i.candidate}</span>
+                <span className="text-xs text-muted">
+                  {interviewKindLabel(i.kind)} · {i.request.jobTitle} · {i.request.department}
+                </span>
+                <span className="flex-1" />
+                <span className="text-xs text-muted">
+                  {toPersianDigits(`${i.date} ساعت ${i.time}`)}
+                  {i.location ? ` · ${i.location}` : ''}
+                </span>
+                {i.due && <span className="text-xs font-bold text-amber-800">منتظر نتیجهٔ شما</span>}
+                {i.submitted && <span className="text-xs font-bold text-emerald-800">نتیجه ثبت شد</span>}
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+      {open && <ApplicationModal id={open} onClose={() => setOpen(null)} />}
+    </div>
+  );
+};
+
 /** The requests this person may read, with the ones waiting on them first, and a new request for unit heads. */
 const RequestsView: React.FC = () => {
   const { focusId, setActiveTab, appSettings } = usePortal();
@@ -117,11 +153,24 @@ const RequestsView: React.FC = () => {
   const applications = candidateData?.applications ?? [];
   const waitingCount = requests.filter((r) => r.waitingOnMe).length;
   const reviewsWaiting = applications.filter((a) => a.waitingOnMe).length;
-  const current = view ?? (waitingCount > 0 ? 'waiting' : reviewsWaiting > 0 ? 'candidates' : 'open');
+  const { data: myInterviews } = useMyInterviews(Boolean(summary?.interviews));
+  const interviewsDue = (myInterviews ?? []).filter((i) => i.due).length;
+  const onlyInterviews = data !== null && requests.length === 0 && (myInterviews?.length ?? 0) > 0;
+  const current =
+    view ??
+    (focusId === 'interviews' || onlyInterviews
+      ? 'interviews'
+      : waitingCount > 0
+        ? 'waiting'
+        : reviewsWaiting > 0
+          ? 'candidates'
+          : interviewsDue > 0
+            ? 'interviews'
+            : 'open');
   const shown = requests
     .filter(VIEWS.find((v) => v.id === current)?.matches ?? (() => false))
     .sort((a, b) => Number(b.waitingOnMe) - Number(a.waitingOnMe) || b.createdAt.localeCompare(a.createdAt));
-  const openId = focusId && focusId !== 'settings' ? focusId : null;
+  const openId = focusId && focusId !== 'settings' && focusId !== 'interviews' ? focusId : null;
 
   return (
     <div className="space-y-6">
@@ -170,9 +219,22 @@ const RequestsView: React.FC = () => {
             متقاضیان <span className="opacity-80">({toPersianDigits(applications.length)}{reviewsWaiting > 0 ? `، ${toPersianDigits(reviewsWaiting)} منتظر شما` : ''})</span>
           </button>
         )}
+        {(myInterviews?.length ?? 0) > 0 && (
+          <button
+            type="button"
+            role="tab"
+            aria-selected={current === 'interviews'}
+            onClick={() => setView('interviews')}
+            className={`px-3 py-1.5 rounded-xl text-xs font-bold border ${current === 'interviews' ? 'bg-brand-deep text-white border-brand-deep' : 'bg-white text-ink border-line-strong hover:bg-surface'}`}
+          >
+            مصاحبه‌های من <span className="opacity-80">({toPersianDigits(myInterviews!.length)}{interviewsDue > 0 ? `، ${toPersianDigits(interviewsDue)} منتظر نتیجه` : ''})</span>
+          </button>
+        )}
       </div>
 
-      {current === 'candidates' ? (
+      {current === 'interviews' ? (
+        <MyInterviewsList interviews={myInterviews ?? []} />
+      ) : current === 'candidates' ? (
         <CandidatesList applications={applications} />
       ) : !data ? (
         <p className="text-sm text-muted text-center py-10" role="status">{error ? 'فهرست درخواست‌ها دریافت نشد.' : 'در حال دریافت…'}</p>
