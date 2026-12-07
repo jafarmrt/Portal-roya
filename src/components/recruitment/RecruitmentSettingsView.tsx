@@ -9,6 +9,7 @@ import { api, errorMessage } from '../../lib/api';
 import { APPROVERS_MAX, DEPUTIES_MAX, DEPUTY_TITLE_MAX, type Deputyship, type RecruitmentSettings } from '../../../shared/recruitment';
 import { SOURCE_MAX, SOURCES_MAX } from '../../../shared/candidates';
 import { COMMITTEE_MEMBERS_MAX, COMMITTEES, type Committee, RETENTION_YEARS_MAX, RETENTION_YEARS_MIN } from '../../../shared/hiring';
+import { LINK_DAYS_MAX } from '../../../shared/orgResume';
 import { recruitmentChanged, useRecruitmentSettings, type SettingsView } from './recruitmentStore';
 import { PeoplePicker, useAccountHolders, useNameOf } from './parts';
 
@@ -312,6 +313,44 @@ export const RecruitmentSettingsView: React.FC = () => {
           disabled={readOnly}
           className={`${inputClass} w-32`}
         />
+      </section>
+
+      <section className="bg-white rounded-3xl border border-line p-5 space-y-3">
+        <div>
+          <h2 className="text-base font-black text-ink">لینک رزومهٔ سازمانی برای متقاضی</h2>
+          <p className="text-xs text-muted">
+            متقاضی فرم رزومهٔ سازمانی (F-HR-017) را از خانه و با یک لینک شخصی پر می‌کند. نشانی‌ای را بنویسید که پرتال از اینترنت با آن باز می‌شود؛ اگر خالی بماند، لینک فقط از شبکهٔ داخلی شرکت کار می‌کند.
+          </p>
+        </div>
+        <div className="grid sm:grid-cols-[1fr_auto] gap-3">
+          <div>
+            <label htmlFor="recruitment-public-url" className={labelClass}>آدرس اینترنتی پرتال</label>
+            <input
+              id="recruitment-public-url"
+              type="url"
+              dir="ltr"
+              placeholder="https://portal.example.com"
+              value={draft.publicUrl}
+              onChange={(e) => setDraft({ ...draft, publicUrl: e.target.value })}
+              disabled={readOnly}
+              maxLength={200}
+              className={inputClass}
+            />
+          </div>
+          <div>
+            <label htmlFor="recruitment-link-days" className={labelClass}>اعتبار لینک (روز)</label>
+            <input
+              id="recruitment-link-days"
+              type="number"
+              min={1}
+              max={LINK_DAYS_MAX}
+              value={draft.linkDays}
+              onChange={(e) => setDraft({ ...draft, linkDays: Math.min(LINK_DAYS_MAX, Math.max(1, Number(e.target.value) || 1)) })}
+              disabled={readOnly}
+              className={`${inputClass} w-32`}
+            />
+          </div>
+        </div>
       </section>
 
       <section className="bg-white rounded-3xl border border-line p-5 space-y-3">

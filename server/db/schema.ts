@@ -19,6 +19,7 @@ import type { KudosEmoji } from '../../shared/kudos.js';
 import type { RecognitionPreference, RecognitionValue, StoredRecognitionRules } from '../../shared/recognition.js';
 import type { ApprovalStep, EventAction, Grade, RecruitmentSettings, RequestOrigin, RequestStatus } from '../../shared/recruitment.js';
 import type { CandidateDecision, CommitteeId, HiringPlanData, MinutesStatus, PlanAction, PlanStatus } from '../../shared/hiring.js';
+import type { LinkStatus, ResumeGeneral, ResumePrivate } from '../../shared/orgResume.js';
 import type {
   ApplicationAction,
   ApplicationStage,
@@ -1799,6 +1800,8 @@ export const candidateFiles = pgTable(
     /** The file's name in the private folder (a random id). */
     storedName: text('stored_name').notNull().unique(),
     uploadedById: text('uploaded_by_id').references(() => employees.id, { onDelete: 'set null' }),
+    /** The candidate's personal link it came through, when the candidate sent it themselves. */
+    linkId: text('link_id'),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [index('candidate_files_candidate_idx').on(t.candidateId)],
@@ -1881,4 +1884,54 @@ export const committeeMeetings = pgTable(
     updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [index('committee_meetings_committee_idx').on(t.committee, t.date)],
+);
+
+/**
+ * A candidate's organizational resume (F-HR-017, shared/orgResume.ts), entered by HR or filled in by the
+ * candidate through their personal link. `general` is read by whoever sees the candidate; `private`
+ * (identity, family, money, health, criminal record, references, pay) only by HR and the CEO.
+ */
+export const candidateProfiles = pgTable('candidate_profiles', {
+  candidateId: text('candidate_id')
+    .primaryKey()
+    .references(() => candidates.id, { onDelete: 'cascade' }),
+  general: jsonb('general').$type<ResumeGeneral>().notNull(),
+  private: jsonb('private').$type<ResumePrivate>().notNull(),
+  /** When the candidate accepted the consent text, and sent the form through their link. */
+  consentAt: timestamp('consent_at', { withTimezone: true }),
+  submittedAt: timestamp('submitted_at', { withTimezone: true }),
+  formCode: text('form_code').notNull(),
+  formRevision: text('form_revision').notNull(),
+  updatedById: text('updated_by_id').references(() => employees.id, { onDelete: 'set null' }),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+});
+
+/**
+ * A candidate's one-time personal link to their resume form. Only the token's SHA-256 is kept, so the
+ * database never holds a working link; the link stops working when sent, revoked or expired.
+ */
+export const candidateLinks = pgTable(
+  'candidate_links',
+  {
+    id: text('id').primaryKey(),
+    candidateId: text('candidate_id')
+      .notNull()
+      .references(() => candidates.id, { onDelete: 'cascade' }),
+    /** The post it was sent for, shown on the form. */
+    applicationId: text('application_id').references(() => applications.id, { onDelete: 'set null' }),
+    tokenHash: text('token_hash').notNull().unique(),
+    status: text('status').$type<LinkStatus>().notNull().default('active'),
+    expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+    lastOpenedAt: timestamp('last_opened_at', { withTimezone: true }),
+    submittedAt: timestamp('submitted_at', { withTimezone: true }),
+    /**
+     * What the candidate has typed so far through this link. It becomes the resume only when they send it,
+     * so a half-filled form never overwrites what HR entered, and a link opened by the wrong person shows
+     * nothing but an empty form.
+     */
+    draft: jsonb('draft').$type<{ general: ResumeGeneral; private: ResumePrivate }>(),
+    createdById: text('created_by_id').references(() => employees.id, { onDelete: 'set null' }),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index('candidate_links_candidate_idx').on(t.candidateId)],
 );

@@ -69,7 +69,10 @@ export type ApplicationAction =
   | 'result'
   | 'to_decision'
   | 'decided'
-  | 'hired';
+  | 'hired'
+  | 'link_sent'
+  | 'link_revoked'
+  | 'resume_received';
 export const APPLICATION_ACTION_LABELS: Record<ApplicationAction, string> = {
   added: 'ثبت متقاضی',
   screened: 'گریدبندی رزومه',
@@ -89,6 +92,9 @@ export const APPLICATION_ACTION_LABELS: Record<ApplicationAction, string> = {
   to_decision: 'ارسال برای تصمیم نهایی',
   decided: 'تصمیم نهایی',
   hired: 'ثبت استخدام',
+  link_sent: 'ارسال لینک رزومهٔ سازمانی',
+  link_revoked: 'باطل کردن لینک رزومه',
+  resume_received: 'دریافت رزومهٔ سازمانی از متقاضی',
 };
 
 /** S-HR-001: where a resume came from; the list is editable in the recruitment settings. */

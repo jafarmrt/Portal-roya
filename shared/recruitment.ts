@@ -3,6 +3,7 @@
 
 import { DEFAULT_SOURCES } from './candidates.js';
 import { type Committee, type CommitteeId, emptyCommittee, RETENTION_YEARS_DEFAULT, RETENTION_YEARS_MAX, RETENTION_YEARS_MIN } from './hiring.js';
+import { LINK_DAYS_DEFAULT, LINK_DAYS_MAX } from './orgResume.js';
 import { toPersianDigits } from './jalali.js';
 
 /** The official form this request is the electronic copy of; kept on every request for quality audits. */
@@ -91,6 +92,10 @@ export interface RecruitmentSettings {
   committees: Record<CommitteeId, Committee>;
   /** Years a candidate's personal data is kept after their last application closed. */
   retentionYears: number;
+  /** The portal's address on the internet, for candidates' personal links (APP_URL is the office one). */
+  publicUrl: string;
+  /** Days a new personal link stays good. */
+  linkDays: number;
 }
 
 export const DEFAULT_RECRUITMENT_SETTINGS: RecruitmentSettings = {
@@ -101,6 +106,8 @@ export const DEFAULT_RECRUITMENT_SETTINGS: RecruitmentSettings = {
   sources: DEFAULT_SOURCES,
   committees: { technical: emptyCommittee(), high: emptyCommittee() },
   retentionYears: RETENTION_YEARS_DEFAULT,
+  publicUrl: '',
+  linkDays: LINK_DAYS_DEFAULT,
 };
 
 const committeeOf = (stored: Partial<Committee> | undefined): Committee => ({
@@ -122,6 +129,8 @@ export function recruitmentSettings(stored: Partial<RecruitmentSettings> | null 
       typeof stored?.retentionYears === 'number' && stored.retentionYears >= RETENTION_YEARS_MIN && stored.retentionYears <= RETENTION_YEARS_MAX
         ? stored.retentionYears
         : RETENTION_YEARS_DEFAULT,
+    publicUrl: typeof stored?.publicUrl === 'string' ? stored.publicUrl : '',
+    linkDays: typeof stored?.linkDays === 'number' && stored.linkDays >= 1 && stored.linkDays <= LINK_DAYS_MAX ? stored.linkDays : LINK_DAYS_DEFAULT,
   };
 }
 

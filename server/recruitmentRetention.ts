@@ -1,10 +1,11 @@
-import { and, eq, inArray, isNull } from 'drizzle-orm';
+import { and, eq, inArray, isNotNull, isNull, lt } from 'drizzle-orm';
 import fsp from 'fs/promises';
 import path from 'path';
 import { PURGED_NAME } from '../shared/hiring.js';
+import { LINK_DAYS_MAX } from '../shared/orgResume.js';
 import { config } from './config.js';
 import { db } from './db/index.js';
-import { applications, candidateFiles, candidates, interviewResults, interviews, recruitmentAccessLog } from './db/schema.js';
+import { applications, candidateFiles, candidateLinks, candidateProfiles, candidates, interviewResults, interviews, recruitmentAccessLog, recruitmentEvents } from './db/schema.js';
 import { loadRecruitmentSettings } from './routes/recruitment.js';
 
 // P-HR-001: a candidate's personal data is kept for a set number of years (five by default) after their
@@ -40,7 +41,14 @@ export async function purgeExpiredCandidates(now = new Date()) {
       if (sessions.length > 0) {
         await db.update(interviewResults).set({ opinion: '' }).where(inArray(interviewResults.interviewId, sessions.map((s) => s.id)));
       }
+      // The candidate's own entry in the timeline («resume received») carries their name.
+      await db
+        .update(recruitmentEvents)
+        .set({ actorName: PURGED_NAME })
+        .where(and(eq(recruitmentEvents.recordType, 'application'), inArray(recruitmentEvents.recordId, apps.map((a) => a.id)), isNull(recruitmentEvents.actorId)));
     }
+    await db.delete(candidateProfiles).where(eq(candidateProfiles.candidateId, id));
+    await db.delete(candidateLinks).where(eq(candidateLinks.candidateId, id));
     await db.update(recruitmentAccessLog).set({ candidateName: PURGED_NAME }).where(eq(recruitmentAccessLog.candidateId, id));
     await db
       .update(candidates)
@@ -48,4 +56,18 @@ export async function purgeExpiredCandidates(now = new Date()) {
       .where(and(eq(candidates.id, id), isNull(candidates.purgedAt)));
   }
   return expired.length;
+}
+
+/**
+ * A form the candidate began but never sent stays with its link for a while after the link ran out, so a
+ * new link can pick it up; after that it is dropped.
+ */
+export async function clearStaleDrafts(now = new Date()) {
+  const cutoff = new Date(now.getTime() - LINK_DAYS_MAX * 24 * 3600 * 1000);
+  const cleared = await db
+    .update(candidateLinks)
+    .set({ draft: null })
+    .where(and(isNotNull(candidateLinks.draft), lt(candidateLinks.expiresAt, cutoff)))
+    .returning({ id: candidateLinks.id });
+  return cleared.length;
 }
