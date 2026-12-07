@@ -367,7 +367,8 @@ export const Navigation: React.FC<NavigationProps> = ({ isMobileNavOpen, onClose
       });
 
   const openReports = useOpenReports(Boolean(currentUser) && can('recognition.manage'));
-  const adminItems: NavItem[] = [];
+  // «جذب و استخدام» is managers' work, so it sits with the management pages (alone, it shows as its own button).
+  const adminItems: NavItem[] = [...shown(recruitmentItem)];
   if (can('users.manage')) adminItems.push({ id: 'people', label: 'مدیریت کارکنان', icon: <UserCog className="w-4 h-4" /> });
   if (can('reports.view')) adminItems.push({ id: 'reports', label: 'گزارش‌ها', icon: <BarChart2 className="w-4 h-4" /> });
   if (isAdmin || can('settings.manage')) adminItems.push({ id: 'admin', label: 'تنظیمات', icon: <Settings className="w-4 h-4" /> });
@@ -399,7 +400,6 @@ export const Navigation: React.FC<NavigationProps> = ({ isMobileNavOpen, onClose
     { kind: 'item', item: calendar },
     ...shown(todosItem).map((item): NavEntry => ({ kind: 'item', item })),
     ...shown(tasksItem).map((item): NavEntry => ({ kind: 'item', item })),
-    ...shown(recruitmentItem).map((item): NavEntry => ({ kind: 'item', item })),
     ...shown(thanksItem).map((item): NavEntry => ({ kind: 'item', item })),
     ...shown(suggestions).map((item): NavEntry => ({ kind: 'item', item })),
     ...shown(eventFirst ? [] : eventItem).map((item): NavEntry => ({ kind: 'item', item })),
@@ -430,7 +430,7 @@ export const Navigation: React.FC<NavigationProps> = ({ isMobileNavOpen, onClose
 
   // The phone drawer has room for everything, with management pages under their own heading.
   const mobileSections: { title?: string; items: NavItem[] }[] = [
-    { items: shown([dashboard, ...(eventFirst ? eventItem : []), systems, newsItem, pollsItem, documents, guides, ...colleagueItems, training, calendar, ...todosItem, ...tasksItem, ...recruitmentItem, ...thanksItem, ...suggestions, ...(eventFirst ? [] : eventItem)]) },
+    { items: shown([dashboard, ...(eventFirst ? eventItem : []), systems, newsItem, pollsItem, documents, guides, ...colleagueItems, training, calendar, ...todosItem, ...tasksItem, ...thanksItem, ...suggestions, ...(eventFirst ? [] : eventItem)]) },
     ...(adminItems.length > 0 ? [{ title: 'مدیریت', items: adminItems }] : []),
   ];
 
