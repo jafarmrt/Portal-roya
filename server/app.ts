@@ -31,6 +31,7 @@ import { tasksRouter } from './routes/tasks.js';
 import { recruitmentRouter } from './routes/recruitment.js';
 import { candidatesRouter } from './routes/candidates.js';
 import { interviewsRouter } from './routes/interviews.js';
+import { hiringRouter } from './routes/hiring.js';
 import { kudosRouter } from './routes/kudos.js';
 import { recognitionRouter } from './routes/recognition.js';
 import { reactionsRouter } from './routes/reactions.js';
@@ -115,6 +116,7 @@ export function createApp() {
   api.use(recruitmentRouter);
   api.use(candidatesRouter);
   api.use(interviewsRouter);
+  api.use(hiringRouter);
   api.use(kudosRouter);
   api.use(recognitionRouter);
   api.use(reactionsRouter);

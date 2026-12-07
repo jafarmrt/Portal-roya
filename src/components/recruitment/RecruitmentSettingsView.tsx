@@ -8,6 +8,7 @@ import { inputClass, labelClass, primaryButtonClass, secondaryButtonClass } from
 import { api, errorMessage } from '../../lib/api';
 import { APPROVERS_MAX, DEPUTIES_MAX, DEPUTY_TITLE_MAX, type Deputyship, type RecruitmentSettings } from '../../../shared/recruitment';
 import { SOURCE_MAX, SOURCES_MAX } from '../../../shared/candidates';
+import { COMMITTEE_MEMBERS_MAX, COMMITTEES, type Committee, RETENTION_YEARS_MAX, RETENTION_YEARS_MIN } from '../../../shared/hiring';
 import { recruitmentChanged, useRecruitmentSettings, type SettingsView } from './recruitmentStore';
 import { PeoplePicker, useAccountHolders, useNameOf } from './parts';
 
@@ -73,6 +74,38 @@ const DeputyEditor: React.FC<{
           <Trash2 className="w-4 h-4" /> حذف این معاونت
         </button>
       )}
+    </div>
+  );
+};
+
+/** A committee: its chair (who approves the minutes), its secretary (who writes them) and members. */
+const CommitteeEditor: React.FC<{ label: string; value: Committee; disabled: boolean; onChange: (c: Committee) => void }> = ({ label, value, disabled, onChange }) => {
+  const id = useId();
+  const people = useAccountHolders();
+  const select = (key: 'chairId' | 'secretaryId', title: string) => (
+    <div>
+      <label htmlFor={`${id}-${key}`} className={labelClass}>{title}</label>
+      <SearchableSelect id={`${id}-${key}`} value={value[key] ?? ''} onChange={(e) => onChange({ ...value, [key]: e.target.value || null })} className={inputClass} disabled={disabled}>
+        <option value="">تعیین نشده</option>
+        {people.map((p) => (
+          <option key={p.id} value={p.id}>
+            {p.firstName} {p.lastName} ({p.position || p.department})
+          </option>
+        ))}
+      </SearchableSelect>
+    </div>
+  );
+  return (
+    <div className="p-4 rounded-2xl border border-line bg-white space-y-3">
+      <h3 className="text-sm font-black text-ink">{label}</h3>
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        {select('chairId', 'رئیس (تأیید صورتجلسه)')}
+        {select('secretaryId', 'دبیر (نوشتن صورتجلسه)')}
+      </div>
+      <div>
+        <span className={labelClass}>اعضا</span>
+        <PeoplePicker value={value.memberIds} onChange={(memberIds) => onChange({ ...value, memberIds })} max={COMMITTEE_MEMBERS_MAX} label={`اعضای ${label}`} disabled={disabled} />
+      </div>
     </div>
   );
 };
@@ -240,6 +273,44 @@ export const RecruitmentSettingsView: React.FC = () => {
           onBlur={() => setDraft({ ...draft, sources: [...new Set(draft.sources.map((line) => line.trim()).filter(Boolean))] })}
           disabled={readOnly}
           className={inputClass}
+        />
+      </section>
+
+      <section className="bg-white rounded-3xl border border-line p-5 space-y-3">
+        <div>
+          <h2 className="text-base font-black text-ink">کمیته‌های منابع انسانی</h2>
+          <p className="text-xs text-muted">
+            رئیس کمیتهٔ فنی طرح‌ریزی مسیر جذب (F-HR-011) را پیش از مدیرعامل تأیید می‌کند. اعضای کمیته‌ها همهٔ پست‌ها را می‌بینند و صورتجلسه می‌نویسند؛ رئیس هر کمیته صورتجلسه را تأیید می‌کند.
+          </p>
+        </div>
+        {COMMITTEES.map((c) => (
+          <CommitteeEditor
+            key={c.id}
+            label={c.label}
+            value={draft.committees[c.id]}
+            disabled={readOnly}
+            onChange={(next) => setDraft({ ...draft, committees: { ...draft.committees, [c.id]: next } })}
+          />
+        ))}
+      </section>
+
+      <section className="bg-white rounded-3xl border border-line p-5 space-y-3">
+        <div>
+          <h2 className="text-base font-black text-ink">نگهداری اطلاعات متقاضیان</h2>
+          <p className="text-xs text-muted">
+            چند سال بعد از بسته شدن آخرین پروندهٔ یک متقاضی، نام، تماس، فایل‌ها و یادداشت مصاحبه‌کننده‌هایش خودکار پاک شود. گرید، علت رد و آمار برای ممیزی می‌ماند. پروندهٔ استخدام‌شده‌ها پاک نمی‌شود.
+          </p>
+        </div>
+        <label htmlFor="recruitment-retention" className={labelClass}>مدت نگهداری (سال)</label>
+        <input
+          id="recruitment-retention"
+          type="number"
+          min={RETENTION_YEARS_MIN}
+          max={RETENTION_YEARS_MAX}
+          value={draft.retentionYears}
+          onChange={(e) => setDraft({ ...draft, retentionYears: Math.min(RETENTION_YEARS_MAX, Math.max(RETENTION_YEARS_MIN, Number(e.target.value) || RETENTION_YEARS_MIN)) })}
+          disabled={readOnly}
+          className={`${inputClass} w-32`}
         />
       </section>
 

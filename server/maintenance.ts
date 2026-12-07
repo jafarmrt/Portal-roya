@@ -15,6 +15,7 @@ import { pruneNotices } from './routes/notices.js';
 import { archiveOldTodos } from './routes/todos.js';
 import { buildInfo } from './version.js';
 import { ADMIN_ROLE_ID } from '../shared/permissions.js';
+import { purgeExpiredCandidates } from './recruitmentRetention.js';
 
 // Housekeeping for a server with little disk: nightly backups, removal of uploads nothing uses
 // any more, and a warning to admins before the disk fills up.
@@ -231,6 +232,7 @@ export async function runNightlyMaintenance(now = new Date()) {
     await pruneReactions().catch((err) => console.error('Reaction cleanup failed:', err));
     await pruneNotices(now).catch((err) => console.error('Notice cleanup failed:', err));
     await archiveOldTodos(now).catch((err) => console.error('To-do archiving failed:', err));
+    await purgeExpiredCandidates(now).catch((err) => console.error('Candidate retention failed:', err));
   }
   try {
     await backupDatabase(config.backupDir, now);
