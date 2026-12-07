@@ -17,6 +17,7 @@ import type { AuditAction, AuditEntity } from '../../shared/audit.js';
 import type { FeatureLaunch, FeatureState } from '../../shared/features.js';
 import type { KudosEmoji } from '../../shared/kudos.js';
 import type { RecognitionPreference, RecognitionValue, StoredRecognitionRules } from '../../shared/recognition.js';
+import type { ApprovalStep, EventAction, Grade, RecruitmentSettings, RequestOrigin, RequestStatus } from '../../shared/recruitment.js';
 import type { RecognitionTutorial } from '../../shared/recognitionTutorial.js';
 import type { MonthlySummary } from '../../shared/reports.js';
 import type { EntryKind, EventPhase, EventStatus, EventTheme, Format, IdeaKind, QuizState, RankBy, ScheduleItem, Scoring, ScreenState, StagePolicy, TieRule, WishStatus } from '../../shared/specialEvents.js';
@@ -812,6 +813,8 @@ export const settings = pgTable('settings', {
   recognitionValues: jsonb('recognition_values').$type<RecognitionValue[]>().notNull().default([]),
   /** Fairness flags the programme's owner has looked at («دیدم») (phase 2, 2.6). */
   recognitionFlagsSeen: jsonb('recognition_flags_seen').$type<string[]>().notNull().default([]),
+  /** «جذب و استخدام»: deputyships and the approvers of each step ({} = the defaults, see shared/recruitment.ts). */
+  recruitment: jsonb('recruitment').$type<Partial<RecruitmentSettings>>().notNull().default({}),
 });
 
 /** Who created, changed or deleted what in the portal's content, accounts and settings, for the admin. */
@@ -1578,3 +1581,72 @@ export const rahkaranSyncs = pgTable('rahkaran_syncs', {
   /** How many rows the view had, and what the run did (server/rahkaran.ts `SyncCounts`). */
   counts: jsonb('counts').$type<Record<string, number>>().notNull().default({}),
 });
+
+/**
+ * «درخواست نیرو» (F-HR-010): a unit asks for staff, and the request goes through its approval chain
+ * (shared/recruitment.ts). A request is never deleted; it ends rejected, cancelled or, once filled, closed.
+ */
+export const staffingRequests = pgTable(
+  'staffing_requests',
+  {
+    id: text('id').primaryKey(),
+    /** «۱۴۰۵/۰۱۲», unique; also the «شماره فرم طرح‌ریزی» of the later recruitment forms. */
+    number: text('number').notNull().unique(),
+    department: text('department').notNull(),
+    requesterId: text('requester_id').references(() => employees.id, { onDelete: 'set null' }),
+    /** The requester's name at the time, so the printed form reads the same later. */
+    requesterName: text('requester_name').notNull(),
+    /** The day the request was first sent (Jalali), the «تاریخ درخواست» of the form. */
+    requestDate: text('request_date').notNull(),
+    jobTitle: text('job_title').notNull(),
+    headcount: integer('headcount').notNull(),
+    /** «توضیحات»: what is wanted beyond the job's description (experience, skills, education). */
+    jobNotes: text('job_notes').notNull().default(''),
+    /** «علت درخواست نیرو». */
+    reason: text('reason').notNull(),
+    origin: text('origin').$type<RequestOrigin>().notNull().default('unit'),
+    proposedGrade: integer('proposed_grade').$type<Grade>().notNull(),
+    /** The grade HR settled on (null until the HR step approves). */
+    grade: integer('grade').$type<Grade>(),
+    status: text('status').$type<RequestStatus>().notNull().default('pending'),
+    /** The steps fixed when the request was (last) sent, and the one it waits on now. */
+    steps: text('steps').array().$type<ApprovalStep[]>().notNull().default([]),
+    stepIndex: integer('step_index').notNull().default(0),
+    /** Who already approved the current step, where every approver must (the final step set to «همه»). */
+    stepApprovedBy: text('step_approved_by').array().notNull().default([]),
+    /** When the current step began, for reminders and «منتظر از». */
+    stepSince: timestamp('step_since', { withTimezone: true }).notNull().defaultNow(),
+    /** The last reminder about the current step. */
+    remindedAt: timestamp('reminded_at', { withTimezone: true }),
+    formCode: text('form_code').notNull(),
+    formRevision: text('form_revision').notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index('staffing_requests_status_idx').on(t.status), index('staffing_requests_department_idx').on(t.department)],
+);
+
+/**
+ * What happened on a recruitment record, in order: every submission, approval (the electronic signature),
+ * rejection, return and closing. Rows are only ever added; a correction is a new row.
+ */
+export const recruitmentEvents = pgTable(
+  'recruitment_events',
+  {
+    id: serial('id').primaryKey(),
+    /** 'staffing_request' for now; the later recruitment forms add their own kinds. */
+    recordType: text('record_type').notNull(),
+    recordId: text('record_id').notNull(),
+    step: text('step').$type<ApprovalStep>(),
+    action: text('action').$type<EventAction>().notNull(),
+    actorId: text('actor_id').references(() => employees.id, { onDelete: 'set null' }),
+    /** The actor's name and position at the time. */
+    actorName: text('actor_name').notNull(),
+    actorPosition: text('actor_position').notNull().default(''),
+    comment: text('comment').notNull().default(''),
+    /** The grade HR set with its approval. */
+    grade: integer('grade').$type<Grade>(),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index('recruitment_events_record_idx').on(t.recordType, t.recordId)],
+);

@@ -1,0 +1,233 @@
+import React, { useEffect, useId, useState } from 'react';
+import toast from 'react-hot-toast';
+import { AlertTriangle, ArrowRight, Plus, Save, Settings2, Trash2 } from 'lucide-react';
+import { usePortal } from '../../context/PortalContext';
+import { PageHeader } from '../common/PageHeader';
+import { SearchableSelect } from '../common/SearchableSelect';
+import { inputClass, labelClass, primaryButtonClass, secondaryButtonClass } from '../common/Modal';
+import { api, errorMessage } from '../../lib/api';
+import { APPROVERS_MAX, DEPUTIES_MAX, DEPUTY_TITLE_MAX, type Deputyship, type RecruitmentSettings } from '../../../shared/recruitment';
+import { recruitmentChanged, useRecruitmentSettings, type SettingsView } from './recruitmentStore';
+import { PeoplePicker, useAccountHolders, useNameOf } from './parts';
+
+const newDeputyship = (): Deputyship => ({ id: `dep-${Date.now().toString(36)}`, title: '', personId: null, departments: [] });
+
+/** One deputyship: its name, its deputy and the units under it (a unit is under one deputyship at most). */
+const DeputyEditor: React.FC<{
+  deputy: Deputyship;
+  departments: string[];
+  takenElsewhere: Map<string, string>;
+  disabled: boolean;
+  onChange: (d: Deputyship) => void;
+  onRemove: () => void;
+}> = ({ deputy, departments, takenElsewhere, disabled, onChange, onRemove }) => {
+  const id = useId();
+  const people = useAccountHolders();
+  return (
+    <div className="p-4 rounded-2xl border border-line bg-white space-y-3">
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        <div>
+          <label htmlFor={`${id}-title`} className={labelClass}>نام معاونت</label>
+          <input id={`${id}-title`} value={deputy.title} onChange={(e) => onChange({ ...deputy, title: e.target.value })} maxLength={DEPUTY_TITLE_MAX} className={inputClass} disabled={disabled} />
+        </div>
+        <div>
+          <label htmlFor={`${id}-person`} className={labelClass}>معاون</label>
+          <SearchableSelect id={`${id}-person`} value={deputy.personId ?? ''} onChange={(e) => onChange({ ...deputy, personId: e.target.value || null })} className={inputClass} disabled={disabled}>
+            <option value="">تعیین نشده (این مرحله رد می‌شود)</option>
+            {people.map((p) => (
+              <option key={p.id} value={p.id}>
+                {p.firstName} {p.lastName} ({p.position || p.department})
+              </option>
+            ))}
+          </SearchableSelect>
+        </div>
+      </div>
+      <fieldset>
+        <legend className={labelClass}>واحدهای زیر نظر این معاونت</legend>
+        <div className="flex flex-wrap gap-2">
+          {departments.map((d) => {
+            const other = takenElsewhere.get(d);
+            const checked = deputy.departments.includes(d);
+            return (
+              <label
+                key={d}
+                title={other ? `زیر «${other}» است` : undefined}
+                className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border text-xs cursor-pointer ${checked ? 'border-red-600 bg-brand-soft font-bold' : 'border-line-strong'} ${other ? 'opacity-50 cursor-not-allowed' : ''}`}
+              >
+                <input
+                  type="checkbox"
+                  checked={checked}
+                  disabled={disabled || Boolean(other)}
+                  onChange={(e) => onChange({ ...deputy, departments: e.target.checked ? [...deputy.departments, d] : deputy.departments.filter((x) => x !== d) })}
+                  className="accent-red-700"
+                />
+                {d}
+              </label>
+            );
+          })}
+        </div>
+      </fieldset>
+      {!disabled && (
+        <button type="button" onClick={onRemove} className={`${secondaryButtonClass} text-red-800`}>
+          <Trash2 className="w-4 h-4" /> حذف این معاونت
+        </button>
+      )}
+    </div>
+  );
+};
+
+/** Each unit with its head (set on the unit's page) and its deputyship, so a missing head shows at once. */
+const UnitTable: React.FC<{ settings: RecruitmentSettings; departments: string[] }> = ({ settings, departments }) => {
+  const { departmentPages, setActiveTab } = usePortal();
+  const nameOf = useNameOf();
+  return (
+    <div className="overflow-x-auto">
+      <table className="w-full text-sm">
+        <thead>
+          <tr className="text-right text-xs text-muted border-b border-line">
+            <th className="py-2 font-bold">واحد</th>
+            <th className="py-2 font-bold">مسئول واحد (درخواست‌دهنده)</th>
+            <th className="py-2 font-bold">معاونت</th>
+          </tr>
+        </thead>
+        <tbody>
+          {departments.map((d) => {
+            const head = departmentPages.find((p) => p.department === d)?.headId ?? null;
+            const deputy = settings.deputies.find((x) => x.departments.includes(d));
+            return (
+              <tr key={d} className="border-b border-line last:border-0">
+                <td className="py-2 font-bold text-ink">
+                  <button type="button" onClick={() => setActiveTab('departments', d)} className="hover:underline">{d}</button>
+                </td>
+                <td className="py-2">{head ? nameOf(head) : <span className="text-amber-800 text-xs font-bold">تعیین نشده</span>}</td>
+                <td className="py-2 text-ink-soft">{deputy ? `${deputy.title || 'بی‌نام'}${deputy.personId ? ` (${nameOf(deputy.personId)})` : ' (بدون معاون)'}` : '—'}</td>
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+      <p className="text-xs text-muted mt-2">مسئول هر واحد در صفحهٔ همان واحد یا در «مدیریت کارکنان» تعیین می‌شود. واحدی که مسئول ندارد فقط با مدیر جذب درخواست نیرو می‌فرستد.</p>
+    </div>
+  );
+};
+
+/** «تنظیمات جذب»: deputyships, the HR manager(s) and the final approvers with their rule. */
+export const RecruitmentSettingsView: React.FC = () => {
+  const { setActiveTab } = usePortal();
+  const { data, error } = useRecruitmentSettings(true);
+  const [draft, setDraft] = useState<RecruitmentSettings | null>(null);
+  const [saving, setSaving] = useState(false);
+  useEffect(() => {
+    if (data) setDraft(data.settings);
+  }, [data]);
+
+  const back = (
+    <button type="button" onClick={() => setActiveTab('recruitment')} className={secondaryButtonClass}>
+      <ArrowRight className="w-4 h-4" /> درخواست‌ها
+    </button>
+  );
+  if (!data || !draft) {
+    return (
+      <div className="space-y-6">
+        <PageHeader icon={<Settings2 />} title="تنظیمات جذب">{back}</PageHeader>
+        <p className="text-sm text-muted text-center py-10" role="status">{error ? 'تنظیمات جذب در دسترس نیست.' : 'در حال دریافت…'}</p>
+      </div>
+    );
+  }
+  const readOnly = !data.canManage;
+  const taken = (index: number) => {
+    const map = new Map<string, string>();
+    draft.deputies.forEach((d, i) => i !== index && d.departments.forEach((dep) => map.set(dep, d.title || 'معاونت دیگر')));
+    return map;
+  };
+  const save = async () => {
+    setSaving(true);
+    try {
+      const saved = await api.put<SettingsView>('/api/recruitment/settings', draft);
+      setDraft(saved.settings);
+      toast.success('تنظیمات جذب ذخیره شد.');
+      recruitmentChanged();
+    } catch (err) {
+      toast.error(errorMessage(err));
+    } finally {
+      setSaving(false);
+    }
+  };
+  const missing = [draft.hrApproverIds.length === 0 && 'مدیر منابع انسانی', draft.finalApproverIds.length === 0 && 'تأیید نهایی'].filter(Boolean);
+
+  return (
+    <div className="space-y-6">
+      <PageHeader icon={<Settings2 />} title="تنظیمات جذب" description="چه کسی در هر مرحلهٔ درخواست نیرو تأیید می‌کند. تغییرها روی درخواست‌های در جریان هم اثر دارد.">
+        {back}
+        {!readOnly && (
+          <button type="button" onClick={save} disabled={saving} className={primaryButtonClass}>
+            <Save className="w-4 h-4" /> ذخیره
+          </button>
+        )}
+      </PageHeader>
+
+      {missing.length > 0 && (
+        <p role="alert" className="flex items-center gap-2 p-3 rounded-xl bg-amber-50 text-amber-900 text-sm font-bold">
+          <AlertTriangle className="w-4 h-4 shrink-0" /> تا {missing.join(' و ')} تعیین نشود، درخواست نیرو فرستاده نمی‌شود.
+        </p>
+      )}
+
+      <section className="bg-white rounded-3xl border border-line p-5 space-y-4">
+        <div>
+          <h2 className="text-base font-black text-ink">معاونت‌ها</h2>
+          <p className="text-xs text-muted">درخواست واحدهای زیر نظر یک معاونت، بعد از مسئول واحد، نزد معاون می‌رود. واحدهای دیگر این مرحله را ندارند.</p>
+        </div>
+        {draft.deputies.map((d, i) => (
+          <DeputyEditor
+            key={d.id}
+            deputy={d}
+            departments={data.departments}
+            takenElsewhere={taken(i)}
+            disabled={readOnly}
+            onChange={(next) => setDraft({ ...draft, deputies: draft.deputies.map((x, j) => (j === i ? next : x)) })}
+            onRemove={() => setDraft({ ...draft, deputies: draft.deputies.filter((_, j) => j !== i) })}
+          />
+        ))}
+        {!readOnly && draft.deputies.length < DEPUTIES_MAX && (
+          <button type="button" onClick={() => setDraft({ ...draft, deputies: [...draft.deputies, newDeputyship()] })} className={secondaryButtonClass}>
+            <Plus className="w-4 h-4" /> معاونت دیگر
+          </button>
+        )}
+      </section>
+
+      <section className="bg-white rounded-3xl border border-line p-5 space-y-3">
+        <div>
+          <h2 className="text-base font-black text-ink">مدیر منابع انسانی</h2>
+          <p className="text-xs text-muted">نیاز اعلام‌شده را بررسی می‌کند و ردهٔ شغل را اصلاح و قطعی می‌کند. اگر چند نفر باشند، تأیید یکی کافی است.</p>
+        </div>
+        <PeoplePicker value={draft.hrApproverIds} onChange={(ids) => setDraft({ ...draft, hrApproverIds: ids })} max={APPROVERS_MAX} label="مدیر منابع انسانی" disabled={readOnly} />
+      </section>
+
+      <section className="bg-white rounded-3xl border border-line p-5 space-y-3">
+        <div>
+          <h2 className="text-base font-black text-ink">تأیید نهایی: مدیرعامل و قائم‌مقام</h2>
+          <p className="text-xs text-muted">آخرین مرحلهٔ هر درخواست.</p>
+        </div>
+        <PeoplePicker value={draft.finalApproverIds} onChange={(ids) => setDraft({ ...draft, finalApproverIds: ids })} max={APPROVERS_MAX} label="تأییدکنندگان نهایی" disabled={readOnly} />
+        <fieldset>
+          <legend className={labelClass}>اگر بیش از یک نفر باشند</legend>
+          <div className="flex flex-wrap gap-4 text-sm">
+            <label className="flex items-center gap-1.5 cursor-pointer">
+              <input type="radio" name="final-rule" checked={draft.finalRule === 'any'} onChange={() => setDraft({ ...draft, finalRule: 'any' })} disabled={readOnly} className="accent-red-700" />
+              تأیید یکی کافی است
+            </label>
+            <label className="flex items-center gap-1.5 cursor-pointer">
+              <input type="radio" name="final-rule" checked={draft.finalRule === 'all'} onChange={() => setDraft({ ...draft, finalRule: 'all' })} disabled={readOnly} className="accent-red-700" />
+              همه باید تأیید کنند
+            </label>
+          </div>
+        </fieldset>
+      </section>
+
+      <section className="bg-white rounded-3xl border border-line p-5 space-y-3">
+        <h2 className="text-base font-black text-ink">واحدها و مسئولانشان</h2>
+        <UnitTable settings={draft} departments={data.departments} />
+      </section>
+    </div>
+  );
+};

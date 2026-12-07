@@ -3,6 +3,7 @@ import { usePortal } from '../../context/PortalContext';
 import { timeAgo, toPersianDigits } from '../../lib/jalali';
 import {
   Bell,
+  Briefcase,
   Sunrise,
   MessageSquareText,
   CheckCircle2,
@@ -73,6 +74,8 @@ export const NotificationsInbox: React.FC = () => {
         return <ServerCog className="w-4 h-4 text-amber-700" />;
       case 'task':
         return <ClipboardList className="w-4 h-4 text-violet-700" />;
+      case 'recruitment':
+        return <Briefcase className="w-4 h-4 text-brand-strong" />;
       case 'todo':
         return <NotebookPen className="w-4 h-4 text-teal-700" />;
       case 'dayStart':

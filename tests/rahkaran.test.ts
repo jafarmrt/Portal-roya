@@ -304,7 +304,9 @@ describe('Rahkaran sync', () => {
 
   it('runs on its own once a day from the sync hour, and again an hour after a failure', async () => {
     sqlServer.rows = [row({})];
-    const day = (h: number, m = 0) => new Date(2026, 11, 2, h, m);
+    // Runs are recorded with the real clock, so the scheduler's clock has to be on the same day.
+    const today = new Date();
+    const day = (h: number, m = 0) => new Date(today.getFullYear(), today.getMonth(), today.getDate(), h, m);
     expect(await processRahkaranSync(day(3, 59))).toBe(false);
     expect(await processRahkaranSync(day(4))).toBe(true);
     expect(await processRahkaranSync(day(4, 1))).toBe(false);

@@ -65,6 +65,13 @@ const FEATURE_ROUTES: {
     emptyReads: { '/special_events/current': { event: null, canManage: false }, '/event_badges': {} },
   },
   { key: 'pushNotifications', pattern: /^\/push(\/|$)/, emptyReads: {} },
+  // Who approves what can be set before the part is switched on.
+  {
+    key: 'recruitment',
+    pattern: /^\/recruitment(\/|$)/,
+    emptyReads: { '/recruitment/summary': { canSee: false, canManage: false, canCreate: false, waiting: 0 } },
+    owner: { permission: 'recruitment.manage', pattern: /^\/recruitment\/settings$/ },
+  },
   // Its settings (/settings/recognition) stay in reach, so they can be written before it is switched on.
   // The reports and «برگرداندن» are the owner's even when they are not in the preview's pilot group, and so
   // is the tutorial's progress, for the owner's own tour of «برنامهٔ سپاس».

@@ -7,7 +7,7 @@ const COMMON_TABS = [
   'dashboard', 'news', 'polls', 'colleagues', 'orgchart', 'departments', 'departments/فروش', 'search', 'documents', 'guides', 'training', 'calendar', 'systems',
 ];
 const TABS: Record<Role, string[]> = {
-  admin: [...COMMON_TABS, 'notifications', 'todos', 'tasks', 'thanks', 'event', 'suggestions', 'suggestions/management', 'suggestions/hr', 'reports', 'people', 'admin', 'admin/general', 'admin/access', 'admin/features', 'admin/lists', 'admin/server', 'audit', 'day-admin'],
+  admin: [...COMMON_TABS, 'notifications', 'todos', 'tasks', 'thanks', 'event', 'suggestions', 'suggestions/management', 'suggestions/hr', 'reports', 'people', 'admin', 'admin/general', 'admin/access', 'admin/features', 'admin/lists', 'admin/server', 'audit', 'day-admin', 'recruitment', 'recruitment/settings'],
   employee: [...COMMON_TABS, 'notifications', 'todos', 'thanks', 'suggestions', 'suggestions/mine', 'suggestions/track'],
   guest: [...COMMON_TABS, 'notifications'],
 };

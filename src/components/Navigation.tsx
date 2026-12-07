@@ -32,11 +32,13 @@ import {
   Ellipsis,
   HandHeart,
   Sunrise,
+  Briefcase,
 } from 'lucide-react';
 import { useOpenReports } from './thanks/ownerStore';
 import { useThanks } from './thanks/thanksStore';
 import { unreadTotal, useSuggestionSummary } from '../lib/suggestionSummary';
 import { tabLabelBadge, tabOn } from '../lib/features';
+import { useRecruitmentSummary } from './recruitment/recruitmentStore';
 
 interface NavigationProps {
   isMobileNavOpen: boolean;
@@ -51,6 +53,8 @@ interface NavItem {
   badgeColor?: string;
   /** On narrower desktop screens only the icon is shown, so the bar stays on one line. */
   compact?: boolean;
+  /** The badge only labels the page («جدید»، «پیش‌نمایش»); nothing in it waits for this person. */
+  labelOnly?: boolean;
 }
 
 /** A section of a desktop drop-down; only the «بیشتر» menu gives its sections a title. */
@@ -94,8 +98,8 @@ const EntryFace: React.FC<{ entry: NavEntry; activeTab: ActiveTab; open?: boolea
   }
   const items = groupItems(entry);
   const active = entry.more ? undefined : items.find((i) => i.id === activeTab);
-  // A closed group still shows that something inside it waits for this person.
-  const groupBadge = items.find((i) => i.badge !== undefined);
+  // A closed group still shows that something inside it waits for this person (not a page's «جدید» label).
+  const groupBadge = items.find((i) => i.badge !== undefined && !i.labelOnly);
   return (
     <>
       {active?.icon ?? entry.icon}
@@ -132,7 +136,7 @@ const NavGroup: React.FC<{ entry: NavGroupEntry; activeTab: ActiveTab; onSelect:
 
   const items = groupItems(entry);
   const active = items.some((i) => i.id === activeTab);
-  const waiting = entry.more && items.some((i) => i.badge !== undefined);
+  const waiting = entry.more && items.some((i) => i.badge !== undefined && !i.labelOnly);
   const menuId = `nav-group-${entry.id}`;
   return (
     <div ref={ref} className="relative shrink-0">
@@ -291,6 +295,19 @@ export const Navigation: React.FC<NavigationProps> = ({ isMobileNavOpen, onClose
         badgeColor: 'bg-amber-400 text-amber-950',
         compact: true
       }];
+  // «جذب و استخدام»: only for managers and the people of a request; what waits on them shows as a number.
+  const recruitment = useRecruitmentSummary();
+  const recruitmentItem: NavItem[] =
+    isGuest || !(recruitment?.canSee || recruitment?.canManage)
+      ? []
+      : [{
+          id: 'recruitment',
+          label: 'جذب و استخدام',
+          icon: <Briefcase className="w-4 h-4" />,
+          badge: recruitment.waiting > 0 ? `${toPersianDigits(recruitment.waiting)} منتظر` : undefined,
+          badgeColor: 'bg-amber-400 text-amber-950',
+          compact: true
+        }];
   // «سپاس»: the colleague's wallet and recognitions; sealed ones waiting for them show as a number.
   const sealedThanks = isGuest ? 0 : (thanksWallet?.received.sealed ?? 0);
   const thanksItem: NavItem[] = isGuest
@@ -347,12 +364,13 @@ export const Navigation: React.FC<NavigationProps> = ({ isMobileNavOpen, onClose
         const mark = tabLabelBadge(appSettings, item.id);
         if (!mark || item.badge) return item;
         return mark === 'new'
-          ? { ...item, badge: 'جدید', badgeColor: 'bg-emerald-300 text-emerald-950' }
-          : { ...item, badge: 'پیش‌نمایش', badgeColor: 'bg-white/25 text-white' };
+          ? { ...item, badge: 'جدید', badgeColor: 'bg-emerald-300 text-emerald-950', labelOnly: true }
+          : { ...item, badge: 'پیش‌نمایش', badgeColor: 'bg-white/25 text-white', labelOnly: true };
       });
 
   const openReports = useOpenReports(Boolean(currentUser) && can('recognition.manage'));
-  const adminItems: NavItem[] = [];
+  // «جذب و استخدام» is managers' work, so it sits with the management pages (alone, it shows as its own button).
+  const adminItems: NavItem[] = [...shown(recruitmentItem)];
   if (can('users.manage')) adminItems.push({ id: 'people', label: 'مدیریت کارکنان', icon: <UserCog className="w-4 h-4" /> });
   if (can('reports.view')) adminItems.push({ id: 'reports', label: 'گزارش‌ها', icon: <BarChart2 className="w-4 h-4" /> });
   if (isAdmin || can('settings.manage')) adminItems.push({ id: 'admin', label: 'تنظیمات', icon: <Settings className="w-4 h-4" /> });

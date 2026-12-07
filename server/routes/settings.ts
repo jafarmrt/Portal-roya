@@ -64,6 +64,8 @@ export function publicSettings(row: typeof settings.$inferSelect, viewer: Sessio
     recognitionValues: _recognitionValues,
     // The owner's fairness flags set aside: theirs, not every page's.
     recognitionFlagsSeen: _recognitionFlagsSeen,
+    // Who approves recruitment requests is read by those who work on them (GET /recruitment/settings).
+    recruitment: _recruitment,
     ...rest
   } = row;
   const banner = rest.banner && new Date(rest.banner.expiresAt) > new Date() ? rest.banner : null;
@@ -384,6 +386,7 @@ const FEATURE_RESOURCES: Record<FeatureKey, ResourceName[]> = {
   firstWeek: [],
   pushNotifications: [],
   recognition: ['recognition', 'notifications'],
+  recruitment: ['recruitment', 'notifications'],
 };
 
 function broadcastFeatures(keys: FeatureKey[]) {
