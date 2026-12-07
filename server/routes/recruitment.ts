@@ -1,4 +1,4 @@
-import { and, asc, eq, inArray, isNotNull, like, sql } from 'drizzle-orm';
+import { and, arrayContains, asc, eq, inArray, isNotNull, isNull, like, ne, sql } from 'drizzle-orm';
 import { Router } from 'express';
 import { z } from 'zod';
 import { toJalali, toPersianDigits } from '../../shared/jalali.js';
@@ -33,7 +33,7 @@ import { audit } from '../audit.js';
 import { can, type SessionUser } from '../auth.js';
 import { isDayOff } from '../dayWeek.js';
 import { db } from '../db/index.js';
-import { applications, departmentPages, employees, recruitmentEvents, settings, staffingRequests } from '../db/schema.js';
+import { applications, departmentPages, employees, interviewResults, interviews, recruitmentEvents, settings, staffingRequests } from '../db/schema.js';
 import { broadcastChange } from '../events.js';
 import { HttpError, currentUser, newId, parse, route } from '../http.js';
 import { createNotifications } from '../notify.js';
@@ -117,6 +117,42 @@ async function reviewsWaiting(access: Access) {
   return row?.count ?? 0;
 }
 
+/** Candidates waiting on this person's final decision (grade 1: the final approvers, grade 2: the HR manager). */
+async function decisionsWaiting(access: Access) {
+  const me = access.viewer.id;
+  const final = access.settings.finalApproverIds.includes(me);
+  const hr = access.settings.hrApproverIds.includes(me);
+  if (!final && !hr) return 0;
+  const rows = await db
+    .select({ grade: staffingRequests.grade, proposedGrade: staffingRequests.proposedGrade })
+    .from(applications)
+    .innerJoin(staffingRequests, eq(staffingRequests.id, applications.requestId))
+    .where(and(eq(applications.stage, 'decision'), eq(applications.status, 'active'), isNull(applications.finalDecision), eq(staffingRequests.status, 'approved')));
+  return rows.filter((r) => ((r.grade ?? r.proposedGrade) === 1 ? final : hr)).length;
+}
+
+/** This person's interviews: how many there are, and how many results are due from them (from the interview's day). */
+async function interviewsOf(viewerId: string) {
+  const rows = await db
+    .select({ id: interviews.id, date: interviews.date, finalDecision: applications.finalDecision, stage: applications.stage, requestStatus: staffingRequests.status })
+    .from(interviews)
+    .innerJoin(applications, eq(applications.id, interviews.applicationId))
+    .innerJoin(staffingRequests, eq(staffingRequests.id, applications.requestId))
+    .where(and(arrayContains(interviews.interviewerIds, [viewerId]), ne(interviews.status, 'cancelled')));
+  if (rows.length === 0) return { count: 0, due: 0 };
+  const done = new Set(
+    (
+      await db
+        .select({ interviewId: interviewResults.interviewId })
+        .from(interviewResults)
+        .where(and(eq(interviewResults.interviewerId, viewerId), inArray(interviewResults.interviewId, rows.map((r) => r.id))))
+    ).map((r) => r.interviewId),
+  );
+  const today = toJalali(new Date());
+  const due = rows.filter((r) => !done.has(r.id) && r.date <= today && !r.finalDecision && r.stage !== 'hired' && r.requestStatus === 'approved').length;
+  return { count: rows.length, due };
+}
+
 /** The units this person may ask staff for: their own (as head or deputy), or any unit for recruitment's managers. */
 async function requestableDepartments(access: Access) {
   if (access.manage) return (await ensureSettings()).departments;
@@ -171,7 +207,7 @@ export const person = (people: People, id: string | null) => {
   return p ? { id: p.id, name: fullName(p) } : null;
 };
 
-function serialize(r: RequestRow, access: Access, people: People, now = new Date()) {
+export function serialize(r: RequestRow, access: Access, people: People, now = new Date()) {
   const step = currentStep(r);
   const waiting = waitingOn(access.settings, people, r);
   return {
@@ -405,13 +441,16 @@ recruitmentRouter.get(
     const departments = await requestableDepartments(access);
     const people = await activePeople();
     const open = await db.select().from(staffingRequests).where(inArray(staffingRequests.status, OPEN_STATUSES));
-    const waiting = open.filter((r) => waitingOn(access.settings, people, r).includes(viewer.id)).length + (await reviewsWaiting(access));
-    let canSee = access.seesAll || access.headed.length > 0 || access.deputyOf.length > 0 || waiting > 0;
+    const mine = await interviewsOf(viewer.id);
+    const waiting =
+      open.filter((r) => waitingOn(access.settings, people, r).includes(viewer.id)).length + (await reviewsWaiting(access)) + (await decisionsWaiting(access)) + mine.due;
+    // Interviewers (a specialist, the psychologist from outside) see the candidates they interview.
+    let canSee = access.seesAll || access.headed.length > 0 || access.deputyOf.length > 0 || waiting > 0 || mine.count > 0;
     if (!canSee) {
       const [own] = await db.select({ id: staffingRequests.id }).from(staffingRequests).where(eq(staffingRequests.requesterId, viewer.id)).limit(1);
       canSee = Boolean(own);
     }
-    res.json({ canSee, canManage: access.manage, canCreate: departments.length > 0, waiting });
+    res.json({ canSee, canManage: access.manage, canCreate: departments.length > 0, waiting, interviews: mine.count });
   }),
 );
 

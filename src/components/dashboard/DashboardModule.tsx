@@ -17,6 +17,7 @@ import { DashboardLayoutModal } from './DashboardLayoutModal';
 import { dashboardOrder, DASHBOARD_LAYOUT, type DashboardCardKey } from '../../../shared/dashboard';
 import { MobileFold } from './MobileFold';
 import { MyTasksCard } from './MyTasksCard';
+import { MyPostsCard } from '../recruitment/MyPostsCard';
 import { PersonalTodosCard } from './PersonalTodosCard';
 import { OnlineColleaguesCard } from '../online/OnlineColleaguesCard';
 import { ThanksCard } from '../thanks/ThanksCard';
@@ -338,6 +339,13 @@ export const DashboardModule: React.FC = () => {
           {on('myTasks') && !isGuest && (
             <div style={place('myTasks')}>
               <MyTasksCard />
+            </div>
+          )}
+
+          {/* «درخواست‌های نیروی من»: a unit head's open staffing requests, only while there are some */}
+          {!isGuest && (
+            <div style={place('myTasks')}>
+              <MyPostsCard />
             </div>
           )}
 

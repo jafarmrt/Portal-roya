@@ -9,6 +9,8 @@ export interface RecruitmentSummary {
   canCreate: boolean;
   /** Requests waiting on this person: approvals, and their own requests returned for correction. */
   waiting: number;
+  /** Interviews this person takes (as a specialist, the psychologist, …). */
+  interviews: number;
 }
 
 export interface NamedPerson {

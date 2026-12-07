@@ -421,6 +421,13 @@
       "when": 1796642071137,
       "tag": "0059_candidates",
       "breakpoints": true
+    },
+    {
+      "idx": 60,
+      "version": "7",
+      "when": 1796645116955,
+      "tag": "0060_interviews",
+      "breakpoints": true
     }
   ]
 }
