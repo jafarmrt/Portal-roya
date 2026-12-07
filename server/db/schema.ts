@@ -21,6 +21,7 @@ import type { ApprovalStep, EventAction, Grade, RecruitmentSettings, RequestOrig
 import type { CandidateDecision, CommitteeId, HiringPlanData, MinutesStatus, PlanAction, PlanStatus } from '../../shared/hiring.js';
 import type { LinkStatus, ResumeGeneral, ResumePrivate } from '../../shared/orgResume.js';
 import type { OnboardingAction, Phase, PlanStatus as OnboardingStatus, Responsible } from '../../shared/onboarding.js';
+import type { ContractType, Outcome, ReviewerRole, ReviewStatus, Score } from '../../shared/probation.js';
 import type {
   ApplicationAction,
   ApplicationStage,
@@ -1978,6 +1979,10 @@ export const onboardingPlans = pgTable(
     approvedAt: timestamp('approved_at', { withTimezone: true }),
     /** When HR was told the probation ends in a week. */
     endReminderAt: timestamp('end_reminder_at', { withTimezone: true }),
+    /** Phase 4: the probation review (F-HR-005) of the current round; a round per extension. */
+    reviewStatus: text('review_status').$type<ReviewStatus>().notNull().default('none'),
+    reviewRound: integer('review_round').notNull().default(1),
+    reviewOpenedAt: timestamp('review_opened_at', { withTimezone: true }),
     formCode: text('form_code').notNull(),
     formRevision: text('form_revision').notNull(),
     createdById: text('created_by_id').references(() => employees.id, { onDelete: 'set null' }),
@@ -2032,4 +2037,49 @@ export const onboardingConcerns = pgTable(
     answeredAt: timestamp('answered_at', { withTimezone: true }),
   },
   (t) => [index('onboarding_concerns_plan_idx').on(t.planId)],
+);
+
+/** Phase 4: one reviewer's F-HR-005 for a round of a colleague's probation; one per role and round. */
+export const probationReviews = pgTable(
+  'probation_reviews',
+  {
+    id: text('id').primaryKey(),
+    planId: text('plan_id')
+      .notNull()
+      .references(() => onboardingPlans.id, { onDelete: 'cascade' }),
+    round: integer('round').notNull(),
+    role: text('role').$type<ReviewerRole>().notNull(),
+    reviewerId: text('reviewer_id').references(() => employees.id, { onDelete: 'set null' }),
+    reviewerName: text('reviewer_name').notNull(),
+    scores: jsonb('scores').$type<Record<string, Score>>().notNull().default({}),
+    /** F-HR-005's «سوابق کاری»: related and unrelated work, as written. */
+    workRelated: text('work_related').notNull().default(''),
+    workUnrelated: text('work_unrelated').notNull().default(''),
+    recommendation: text('recommendation').$type<Outcome>().notNull(),
+    comment: text('comment').notNull().default(''),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex('probation_reviews_round_role_idx').on(t.planId, t.round, t.role)],
+);
+
+/** Phase 4: the CEO's decision at the end of a round: hire, extend or end. */
+export const probationDecisions = pgTable(
+  'probation_decisions',
+  {
+    id: text('id').primaryKey(),
+    planId: text('plan_id')
+      .notNull()
+      .references(() => onboardingPlans.id, { onDelete: 'cascade' }),
+    round: integer('round').notNull(),
+    outcome: text('outcome').$type<Outcome>().notNull(),
+    extendMonths: integer('extend_months'),
+    contractType: text('contract_type').$type<ContractType>(),
+    contractMonths: integer('contract_months'),
+    comment: text('comment').notNull().default(''),
+    decidedById: text('decided_by_id').references(() => employees.id, { onDelete: 'set null' }),
+    decidedByName: text('decided_by_name').notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex('probation_decisions_round_idx').on(t.planId, t.round)],
 );

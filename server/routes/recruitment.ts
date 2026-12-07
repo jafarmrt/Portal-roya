@@ -41,6 +41,7 @@ import { applications, committeeMeetings, departmentPages, employees, hiringPlan
 import { broadcastChange } from '../events.js';
 import { HttpError, currentUser, newId, parse, route } from '../http.js';
 import { createNotifications } from '../notify.js';
+import { reviewsFor } from '../probationOpen.js';
 import { fullName } from '../serializers.js';
 import { ensureSettings } from '../settings.js';
 
@@ -511,6 +512,7 @@ recruitmentRouter.get(
     const people = await activePeople();
     const open = await db.select().from(staffingRequests).where(inArray(staffingRequests.status, OPEN_STATUSES));
     const mine = await interviewsOf(viewer.id);
+    const reviews = await reviewsFor(viewer.id, access.settings);
     const waiting =
       open.filter((r) => waitingOn(access.settings, people, r).includes(viewer.id)).length +
       (await reviewsWaiting(access)) +
@@ -518,7 +520,8 @@ recruitmentRouter.get(
       mine.due +
       (await plansWaiting(access, people)) +
       (await minutesWaiting(access)) +
-      (await onboardingWaiting(access));
+      (await onboardingWaiting(access)) +
+      reviews.waiting;
     // Interviewers (a specialist, the psychologist from outside) see the candidates they interview.
     let canSee = access.seesAll || access.committees.length > 0 || access.headed.length > 0 || access.deputyOf.length > 0 || waiting > 0 || mine.count > 0;
     if (!canSee) {
@@ -536,7 +539,7 @@ recruitmentRouter.get(
       // The F-HR-024 tracker: everyone who reads posts beyond their own requests.
       tracker: access.seesAll || access.committees.length > 0 || access.headed.length > 0 || access.deputyOf.length > 0,
       // Phase 3: the onboarding plans, for HR, the CEO and the units' heads and deputies.
-      onboarding: access.seesAll || access.headed.length > 0 || access.deputyOf.length > 0,
+      onboarding: access.seesAll || access.headed.length > 0 || access.deputyOf.length > 0 || reviews.planIds.length > 0,
     });
   }),
 );

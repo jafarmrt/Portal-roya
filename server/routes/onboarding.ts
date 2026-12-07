@@ -23,6 +23,7 @@ import {
   type TemplateItem,
 } from '../../shared/onboarding.js';
 import { PROBATION_MAX, PROBATION_MIN } from '../../shared/candidates.js';
+import { REVIEWABLE } from '../../shared/probation.js';
 import { type Grade, REMIND_HOUR } from '../../shared/recruitment.js';
 import type { SessionUser } from '../auth.js';
 import { db } from '../db/index.js';
@@ -31,6 +32,7 @@ import { broadcastChange } from '../events.js';
 import { approvedPlan } from '../hiringPlan.js';
 import { currentUser, HttpError, newId, parse, route } from '../http.js';
 import { createNotifications } from '../notify.js';
+import { openReview, reviewersOf, reviewsFor, rolesOf } from '../probationOpen.js';
 import { fullName } from '../serializers.js';
 import { handles, requireHandler } from './candidates.js';
 import { type Access, accessOf, activePeople, loadRecruitmentSettings, type People, person, shorten } from './recruitment.js';
@@ -84,8 +86,10 @@ async function visiblePlan(access: Access, id: string) {
     .from(onboardingItems)
     .where(and(eq(onboardingItems.planId, p.id), eq(onboardingItems.assigneeId, access.viewer.id)))
     .limit(1);
-  if (!mine || p.status !== 'active') throw new HttpError(404, 'این برنامه پیدا نشد.');
-  return p;
+  if (mine && p.status === 'active') return p;
+  // A reviewer of the probation (phase 4) sees the plan while the review runs.
+  if (!p.renewal && (p.reviewStatus === 'open' || p.reviewStatus === 'ceo') && rolesOf(await reviewersOf(p, access.settings), access.viewer.id).length > 0) return p;
+  throw new HttpError(404, 'این برنامه پیدا نشد.');
 }
 
 /** Who an item of the template falls to in this plan. */
@@ -190,6 +194,7 @@ function summarize(access: Access, p: PlanRow, items: ItemRow[], people: People)
     status: p.status,
     progress: progressOf(items),
     waitingOnMe: waitingOnMe(access, p, items),
+    reviewStatus: p.renewal ? null : p.reviewStatus,
     updatedAt: p.updatedAt.toISOString(),
   };
 }
@@ -208,7 +213,8 @@ onboardingRouter.get(
   route(async (req, res) => {
     const access = await accessOf(currentUser(req));
     const all = await db.select().from(onboardingPlans).orderBy(desc(onboardingPlans.createdAt));
-    const plans = all.filter((p) => readsPlan(access, p));
+    const reviewing = new Set((await reviewsFor(access.viewer.id, access.settings)).planIds);
+    const plans = all.filter((p) => readsPlan(access, p) || reviewing.has(p.id));
     const items = await itemsOf(plans.map((p) => p.id));
     const people = await activePeople();
     res.json({ plans: plans.map((p) => summarize(access, p, items.get(p.id) ?? [], people)), canCreate: handles(access.viewer) });
@@ -287,6 +293,8 @@ onboardingRouter.get(
       approvedBy: p.approvedByName ? { name: p.approvedByName, at: p.approvedAt?.toISOString() ?? null } : null,
       formCode: p.formCode,
       formRevision: p.formRevision,
+      // Phase 4: where the probation review stands; none for a renewal.
+      review: p.renewal ? null : { status: p.reviewStatus, round: p.reviewRound },
       ids: { employeeId: p.employeeId, ownerId: p.ownerId, buddyId: p.buddyId, followUpId: p.followUpId },
       items: items
         .filter((i) => full || i.assigneeId === me)
@@ -767,7 +775,8 @@ export async function processOnboardingReminders(now = new Date()) {
       { email: true },
     );
   }
-  const { hrApproverIds } = await loadRecruitmentSettings();
+  const settings = await loadRecruitmentSettings();
+  const { hrApproverIds } = settings;
   const ending = await db
     .select()
     .from(onboardingPlans)
@@ -793,6 +802,15 @@ export async function processOnboardingReminders(now = new Date()) {
       },
       { email: true },
     );
+  }
+  // Phase 4: a week before the probation ends, its review (F-HR-005) opens to the reviewers.
+  const reviewing = await db
+    .select()
+    .from(onboardingPlans)
+    .where(and(inArray(onboardingPlans.status, REVIEWABLE), eq(onboardingPlans.renewal, false), eq(onboardingPlans.reviewStatus, 'none')));
+  for (const p of reviewing) {
+    if (addDaysJalali(p.probationEnd, -7) > today) continue;
+    await openReview(p, settings, now);
   }
   return reminded;
 }

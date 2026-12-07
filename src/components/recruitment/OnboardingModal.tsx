@@ -28,7 +28,8 @@ import {
   RESPONSIBLES,
 } from '../../../shared/onboarding';
 import { recruitmentChanged } from './recruitmentStore';
-import { type OnboardingDetail, type OnboardingItemView, useOnboardingPlan } from './onboardingStore';
+import { type OnboardingDetail, type OnboardingItemView, useOnboardingPlan, useProbationReview } from './onboardingStore';
+import { ProbationSection, ReviewSheet } from './ProbationSection';
 import { PersonSelect } from './HiringPlanPanel';
 import { PeoplePicker } from './parts';
 
@@ -369,7 +370,7 @@ const Decision: React.FC<{ plan: OnboardingDetail }> = ({ plan }) => {
 
 // ---- Printed forms ----
 
-type Sheet = 'plan' | 'documents' | 'intro';
+type Sheet = 'plan' | 'documents' | 'intro' | 'review';
 
 const PlanSheet: React.FC<{ plan: OnboardingDetail }> = ({ plan }) => (
   <div className="sheet-page staff-form">
@@ -468,6 +469,9 @@ const IntroSheet: React.FC<{ plan: OnboardingDetail }> = ({ plan }) => (
 
 export const OnboardingModal: React.FC<{ id: string; onClose: () => void }> = ({ id, onClose }) => {
   const { data: plan, error } = useOnboardingPlan(id);
+  // Phase 4: HR and the CEO read the review from the start; a reviewer once it opens.
+  const reviewReadable = Boolean(plan?.review) && (plan?.can.full || plan?.review?.status !== 'none');
+  const { data: review } = useProbationReview(reviewReadable ? id : null);
   const [editing, setEditing] = useState(false);
   const [sheet, setSheet] = useState<Sheet>('plan');
   const print = (s: Sheet) => {
@@ -590,6 +594,7 @@ export const OnboardingModal: React.FC<{ id: string; onClose: () => void }> = ({
               </ul>
             </section>
           ))}
+          <ProbationSection plan={plan} view={review} onPrint={() => print('review')} />
           <Concerns plan={plan} />
           {plan.events.length > 0 && (
             <section>
@@ -610,7 +615,17 @@ export const OnboardingModal: React.FC<{ id: string; onClose: () => void }> = ({
         </div>
       )}
       {plan?.can.full && (
-        <PrintPortal>{sheet === 'plan' ? <PlanSheet plan={plan} /> : sheet === 'documents' ? <DocumentsSheet plan={plan} /> : <IntroSheet plan={plan} />}</PrintPortal>
+        <PrintPortal>
+          {sheet === 'review' && review ? (
+            <ReviewSheet plan={plan} view={review} />
+          ) : sheet === 'documents' ? (
+            <DocumentsSheet plan={plan} />
+          ) : sheet === 'intro' ? (
+            <IntroSheet plan={plan} />
+          ) : (
+            <PlanSheet plan={plan} />
+          )}
+        </PrintPortal>
       )}
     </Modal>
   );

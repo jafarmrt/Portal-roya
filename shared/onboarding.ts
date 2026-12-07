@@ -104,7 +104,12 @@ export type OnboardingAction =
   | 'concern_answered'
   | 'finished'
   | 'cancelled'
-  | 'reopened';
+  | 'reopened'
+  | 'review_opened'
+  | 'review_written'
+  | 'review_sent'
+  | 'review_reopened'
+  | 'review_decided';
 export const ONBOARDING_ACTION_LABELS: Record<OnboardingAction, string> = {
   created: 'ساخت برنامه',
   submitted: 'ارسال برای تأیید',
@@ -117,6 +122,11 @@ export const ONBOARDING_ACTION_LABELS: Record<OnboardingAction, string> = {
   finished: 'پایان برنامه',
   cancelled: 'لغو برنامه',
   reopened: 'بازگشایی برای اصلاح',
+  review_opened: 'شروع ارزیابی دورهٔ آزمایشی',
+  review_written: 'ثبت ارزیابی',
+  review_sent: 'ارسال نتیجهٔ ارزیابی برای مدیرعامل',
+  review_reopened: 'بازگشت ارزیابی برای تکمیل',
+  review_decided: 'تصمیم مدیرعامل دربارهٔ دورهٔ آزمایشی',
 };
 
 export const ITEMS_MAX = 60;
