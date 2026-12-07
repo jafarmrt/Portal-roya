@@ -523,7 +523,7 @@ export interface CalendarRsvpRow {
   respondedAt: string | null;
 }
 
-export type NotificationType = 'birthday' | 'poll' | 'announcement' | 'training' | 'calendar' | 'profile' | 'welcome' | 'document' | 'system' | 'suggestion' | 'todo' | 'kudos' | 'notice' | 'task' | 'event' | 'recognition' | 'dayStart';
+export type NotificationType = 'birthday' | 'poll' | 'announcement' | 'training' | 'calendar' | 'profile' | 'welcome' | 'document' | 'system' | 'suggestion' | 'todo' | 'kudos' | 'notice' | 'task' | 'event' | 'recognition' | 'dayStart' | 'recruitment';
 
 export interface NotificationItem {
   id: string;
@@ -693,7 +693,8 @@ export type ActiveTab =
   | 'thanks'
   | 'thanks-admin'
   | 'day-admin'
-  | 'event';
+  | 'event'
+  | 'recruitment';
 
 export interface SearchResultItem {
   id: string;

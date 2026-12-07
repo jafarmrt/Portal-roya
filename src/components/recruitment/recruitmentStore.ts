@@ -1,0 +1,137 @@
+import { useCallback, useEffect, useState } from 'react';
+import { RECRUITMENT_EVENT, usePortal } from '../../context/PortalContext';
+import { api } from '../../lib/api';
+import type { ApprovalStep, EventAction, FinalRule, Grade, RecruitmentSettings, RequestOrigin, RequestStatus } from '../../../shared/recruitment';
+
+export interface RecruitmentSummary {
+  canSee: boolean;
+  canManage: boolean;
+  canCreate: boolean;
+  /** Requests waiting on this person: approvals, and their own requests returned for correction. */
+  waiting: number;
+}
+
+export interface NamedPerson {
+  id: string;
+  name: string;
+}
+
+export interface RequestStepView {
+  step: ApprovalStep;
+  state: 'done' | 'current' | 'later';
+  approvers: NamedPerson[];
+  rule: FinalRule;
+  approvedBy: string[];
+}
+
+export interface StaffingRequestView {
+  id: string;
+  number: string;
+  department: string;
+  requester: { id: string | null; name: string };
+  requestDate: string;
+  jobTitle: string;
+  headcount: number;
+  jobNotes: string;
+  reason: string;
+  origin: RequestOrigin;
+  proposedGrade: Grade;
+  grade: Grade | null;
+  status: RequestStatus;
+  steps: RequestStepView[];
+  currentStep: ApprovalStep | null;
+  stepSince: string;
+  waitingOn: NamedPerson[];
+  waitingOnMe: boolean;
+  stuck: boolean;
+  daysWaiting: number;
+  formCode: string;
+  formRevision: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface RequestEventView {
+  id: number;
+  step: ApprovalStep | null;
+  action: EventAction;
+  actorId: string | null;
+  actorName: string;
+  actorPosition: string;
+  comment: string;
+  grade: Grade | null;
+  at: string;
+}
+
+export interface StaffingRequestDetail extends StaffingRequestView {
+  events: RequestEventView[];
+  can: { decide: boolean; setGrade: boolean; edit: boolean; cancel: boolean; close: boolean };
+}
+
+export interface RequestList {
+  requests: StaffingRequestView[];
+  /** Units this person may ask staff for. */
+  departments: string[];
+  canManage: boolean;
+}
+
+export interface SettingsView {
+  settings: RecruitmentSettings;
+  departments: string[];
+  canManage: boolean;
+}
+
+/** Tells the menu badge and the open lists that something changed here (the server also signals other pages). */
+export const recruitmentChanged = () => window.dispatchEvent(new Event(RECRUITMENT_EVENT));
+
+/** Runs `load` now and again whenever this part changes, here or on another page. */
+function useLive<T>(enabled: boolean, load: () => Promise<T>, extra?: unknown) {
+  const [data, setData] = useState<T | null>(null);
+  const [error, setError] = useState(false);
+  useEffect(() => {
+    if (!enabled) {
+      setData(null);
+      return;
+    }
+    let alive = true;
+    const run = () =>
+      load()
+        .then((d) => {
+          if (!alive) return;
+          setData(d);
+          setError(false);
+        })
+        .catch(() => alive && setError(true));
+    void run();
+    window.addEventListener(RECRUITMENT_EVENT, run);
+    return () => {
+      alive = false;
+      window.removeEventListener(RECRUITMENT_EVENT, run);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [enabled, extra]);
+  return { data, error };
+}
+
+/** Whether this person sees «جذب و استخدام» and what waits on them; only managers and the people of a request do. */
+export function useRecruitmentSummary(): RecruitmentSummary | null {
+  const { currentUser, featureOn, notifications } = usePortal();
+  const enabled = Boolean(currentUser) && featureOn('recruitment');
+  // A notification of this part means something changed for this person.
+  const latest = notifications.find((n) => n.type === 'recruitment')?.id;
+  return useLive(enabled, () => api.get<RecruitmentSummary>('/api/recruitment/summary'), `${currentUser?.id}:${latest}`).data;
+}
+
+export function useRequestList(enabled: boolean) {
+  return useLive(enabled, () => api.get<RequestList>('/api/recruitment/requests'));
+}
+
+export function useRecruitmentSettings(enabled: boolean) {
+  return useLive(enabled, () => api.get<SettingsView>('/api/recruitment/settings'));
+}
+
+/** One request with its history and what this person may do with it. */
+export function useRequestDetail(id: string | null) {
+  const load = useCallback(() => api.get<StaffingRequestDetail>(`/api/recruitment/requests/${encodeURIComponent(id ?? '')}`), [id]);
+  return useLive(Boolean(id), load, id);
+}

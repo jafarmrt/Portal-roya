@@ -66,6 +66,8 @@ export const PRESENCE_EVENT = 'portal:presence';
 export const KUDOS_EVENT = 'portal:kudos';
 /** Fired on window when something of «سپاس» changed for this person or on the wall (src/components/thanks). */
 export const THANKS_EVENT = 'portal:thanks';
+/** «جذب و استخدام» changed somewhere: its summary (menu badge) and open lists load again. */
+export const RECRUITMENT_EVENT = 'portal:recruitment';
 /** Pages spread their refetches after a live signal over this long, so they do not all ask at once. */
 const LIVE_SPREAD_MS = 800;
 // Inside or outside the company is checked again this often while the page is open (see below).
@@ -363,7 +365,7 @@ const PortalContext = createContext<PortalContextType | undefined>(undefined);
 
 const VALID_TABS: ActiveTab[] = [
   'dashboard', 'polls', 'colleagues', 'orgchart', 'departments', 'search', 'news', 'documents', 'guides',
-  'training', 'calendar', 'notifications', 'systems', 'reports', 'people', 'admin', 'audit', 'suggestions', 'todos', 'tasks', 'thanks', 'thanks-admin', 'day-admin', 'event',
+  'training', 'calendar', 'notifications', 'systems', 'reports', 'people', 'admin', 'audit', 'suggestions', 'todos', 'tasks', 'thanks', 'thanks-admin', 'day-admin', 'event', 'recruitment',
 ];
 
 /** Ids in the address are encoded, since a department's page is named by the department. */
@@ -712,6 +714,8 @@ export const PortalProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         if (resource === 'presence') window.dispatchEvent(new Event(PRESENCE_EVENT));
         // «سپاس» keeps its own wallet and lists.
         if (resource === 'recognition') window.dispatchEvent(new Event(THANKS_EVENT));
+        // «جذب و استخدام» keeps its own lists (src/components/recruitment/recruitmentStore.ts).
+        if (resource === 'recruitment') window.dispatchEvent(new Event(RECRUITMENT_EVENT));
         if (resource in loaders) refreshSoon(resource as Resource);
       } catch {
         // Ignore malformed events.

@@ -246,6 +246,19 @@ export const FEATURES = [
     intro:
       'از امروز در پرتال بخش «سپاس» را می‌بینید. اول هر ماه سهمیه‌ای «سکهٔ سپاس» می‌گیرید که فقط می‌توانید همراه یک پیام تشکر به همکارانتان ببخشید: بنویسید چه کاری کرد و چه اثری داشت. سکه‌هایی که نبخشید آخر ماه می‌سوزد و سکه‌هایی که می‌گیرید برای همیشه مال خودتان است.',
   },
+  {
+    // Starts in preview: the administrator and the pilot group try it first. Even when on, only managers
+    // and the people of a request see it (server/routes/recruitment.ts).
+    key: 'recruitment',
+    label: 'جذب و استخدام',
+    hint: 'درخواست نیرو (F-HR-010) با گردش تأیید الکترونیکی: مسئول واحد، معاونت (برای واحدهای زیر نظر یک معاونت)، مدیر منابع انسانی و مدیرعامل یا قائم‌مقام. فقط مدیران و کسانی که در یک درخواست نقش دارند این بخش را می‌بینند. معاونت‌ها و تأییدکننده‌ها در «تنظیمات جذب» تعیین می‌شوند.',
+    tabs: ['recruitment'],
+    cards: [],
+    notificationTypes: ['recruitment'],
+    defaultState: 'preview',
+    intro:
+      'از امروز درخواست نیروی هر واحد در پرتال ثبت می‌شود. مسئول واحد فرم درخواست نیرو را در بخش «جذب و استخدام» پر می‌کند و درخواست با تأیید الکترونیکی به معاونت، مدیر منابع انسانی و مدیرعامل می‌رسد. هر کس هر وقت نوبتش شد اعلان می‌گیرد و وضعیت درخواست همیشه معلوم است.',
+  },
 ] as const satisfies readonly FeatureInfo[];
 
 export type FeatureKey = (typeof FEATURES)[number]['key'];
