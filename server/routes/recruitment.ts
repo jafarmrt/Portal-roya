@@ -31,6 +31,7 @@ import {
 } from '../../shared/recruitment.js';
 import { SOURCE_MAX, SOURCES_MAX } from '../../shared/candidates.js';
 import { COMMITTEE_MEMBERS_MAX, COMMITTEES, type CommitteeId, RETENTION_YEARS_MAX, RETENTION_YEARS_MIN } from '../../shared/hiring.js';
+import { LINK_DAYS_MAX } from '../../shared/orgResume.js';
 import { audit } from '../audit.js';
 import { can, type SessionUser } from '../auth.js';
 import { isDayOff } from '../dayWeek.js';
@@ -471,6 +472,8 @@ const settingsSchema = z.object({
     )
     .optional(),
   retentionYears: z.number().int().min(RETENTION_YEARS_MIN).max(RETENTION_YEARS_MAX).optional(),
+  publicUrl: z.union([z.literal(''), z.string().trim().url('آدرس اینترنتی پرتال را کامل بنویسید، مثل https://portal.example.com').max(200).refine((u) => /^https?:\/\//.test(u), 'آدرس باید با https:// شروع شود.')]).optional(),
+  linkDays: z.number().int().min(1).max(LINK_DAYS_MAX).optional(),
 });
 
 /** Whether the person sees «جذب و استخدام» at all, what waits on them and what they may start. */
@@ -799,6 +802,8 @@ recruitmentRouter.put(
       sources: input.sources?.length ? [...new Set(input.sources)] : previous.sources,
       committees,
       retentionYears: input.retentionYears ?? previous.retentionYears,
+      publicUrl: input.publicUrl !== undefined ? input.publicUrl.replace(/\/+$/, '') : previous.publicUrl,
+      linkDays: input.linkDays ?? previous.linkDays,
     };
     await db.update(settings).set({ recruitment: next }).where(eq(settings.id, 'global'));
     const names = (ids: string[]) => ids.map((id) => fullName(people.get(id)!)).join('، ') || 'هیچ‌کس';
@@ -813,6 +818,7 @@ recruitmentRouter.put(
         `منابع رزومه: ${next.sources.join('، ')}`,
         ...COMMITTEES.map((c) => `${c.label}: رئیس ${next.committees[c.id].chairId ? fullName(people.get(next.committees[c.id].chairId!)!) : 'تعیین نشده'}، دبیر ${next.committees[c.id].secretaryId ? fullName(people.get(next.committees[c.id].secretaryId!)!) : 'تعیین نشده'}، اعضا ${names(next.committees[c.id].memberIds)}`),
         `نگهداری اطلاعات متقاضیان: ${next.retentionYears} سال`,
+        `آدرس اینترنتی برای لینک متقاضی: ${next.publicUrl || 'تعیین نشده'} (اعتبار ${next.linkDays} روز)`,
       ].join(' | '),
     });
     broadcastChange('recruitment');

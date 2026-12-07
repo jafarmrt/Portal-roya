@@ -435,6 +435,13 @@
       "when": 1796656096903,
       "tag": "0061_hiring_plans",
       "breakpoints": true
+    },
+    {
+      "idx": 62,
+      "version": "7",
+      "when": 1796658225429,
+      "tag": "0062_candidate_links",
+      "breakpoints": true
     }
   ]
 }

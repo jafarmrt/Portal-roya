@@ -32,6 +32,8 @@ import { recruitmentRouter } from './routes/recruitment.js';
 import { candidatesRouter } from './routes/candidates.js';
 import { interviewsRouter } from './routes/interviews.js';
 import { hiringRouter } from './routes/hiring.js';
+import { applyRouter } from './routes/apply.js';
+import { profilesRouter } from './routes/profiles.js';
 import { kudosRouter } from './routes/kudos.js';
 import { recognitionRouter } from './routes/recognition.js';
 import { reactionsRouter } from './routes/reactions.js';
@@ -87,6 +89,8 @@ export function createApp() {
   api.get('/version/changelog', (_req, res) => res.json(changelog().slice(0, 15)));
   // The big screen of a special event has no account; it reads the event it was paired with (see the router).
   api.use(eventScreenRouter);
+  // A job candidate opens their resume form through the personal link HR sent them (see the router).
+  api.use(applyRouter);
 
   // Everything below requires a signed-in user who has replaced their temporary password,
   // except the read-only endpoints that visitors may open while guest access is enabled.
@@ -117,6 +121,7 @@ export function createApp() {
   api.use(candidatesRouter);
   api.use(interviewsRouter);
   api.use(hiringRouter);
+  api.use(profilesRouter);
   api.use(kudosRouter);
   api.use(recognitionRouter);
   api.use(reactionsRouter);

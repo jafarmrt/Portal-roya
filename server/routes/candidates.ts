@@ -1,20 +1,16 @@
-import { randomUUID } from 'crypto';
 import { and, arrayContains, asc, desc, eq, gt, inArray, ne, or, type SQL } from 'drizzle-orm';
-import { type NextFunction, type Request, type Response, Router } from 'express';
+import { Router } from 'express';
 import fs from 'fs';
 import fsp from 'fs/promises';
-import multer from 'multer';
 import path from 'path';
 import { z } from 'zod';
 import {
   type ApplicationAction,
   type ApplicationStatus,
   CANDIDATE_FILE_TYPES,
-  type CandidateFileKind,
   contactsInText,
   decidersOf,
   EMAIL_MAX,
-  FILES_PER_BATCH,
   MANUAL_STAGES,
   MOBILE_MAX,
   NAME_MAX,
@@ -31,10 +27,10 @@ import { db } from '../db/index.js';
 import { applications, candidateFiles, candidates, departmentPages, interviews, recruitmentAccessLog, recruitmentEvents, staffingRequests } from '../db/schema.js';
 import { broadcastChange } from '../events.js';
 import { currentUser, HttpError, newId, parse, route } from '../http.js';
-import { diskSpace, UPLOAD_RESERVE_BYTES } from '../maintenance.js';
 import { createNotifications } from '../notify.js';
 import { fullName } from '../serializers.js';
 import { extractText } from '../textExtract.js';
+import { checkRoom, fileName, receiveFiles, sniff, storeFile } from '../candidateFiles.js';
 import { type Access, accessOf, activePeople, reviewDepartments, seesRequest, serialize as serializeRequest, shorten, titleOf, visibleRequest } from './recruitment.js';
 
 // «جذب و استخدام», phase 2.1: the candidates of an approved staffing request, their resume files, HR's
@@ -313,58 +309,6 @@ candidatesRouter.post(
 
 // ---- Files ----
 
-/** The type of a file by its first bytes; a renamed program or page never passes as a resume. */
-function sniff(buffer: Buffer, name: string): string | null {
-  const ext = path.extname(name).toLowerCase();
-  if (buffer.subarray(0, 5).toString('latin1') === '%PDF-') return 'application/pdf';
-  if (buffer.subarray(0, 8).equals(Buffer.from([0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1])) && ext === '.doc') return 'application/msword';
-  if (buffer.subarray(0, 4).equals(Buffer.from([0x50, 0x4b, 0x03, 0x04])) && ext === '.docx') {
-    return 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
-  }
-  if (buffer.subarray(0, 3).equals(Buffer.from([0xff, 0xd8, 0xff]))) return 'image/jpeg';
-  if (buffer.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))) return 'image/png';
-  return null;
-}
-
-const upload = multer({
-  storage: multer.memoryStorage(),
-  limits: { fileSize: config.maxUploadMb * 1024 * 1024, files: FILES_PER_BATCH },
-});
-
-function receiveFiles(req: Request, res: Response, next: NextFunction) {
-  upload.array('files', FILES_PER_BATCH)(req, res, (err: unknown) => {
-    if (err instanceof multer.MulterError && err.code === 'LIMIT_FILE_SIZE') next(new HttpError(400, `حجم هر فایل نباید بیشتر از ${config.maxUploadMb} مگابایت باشد.`));
-    else if (err instanceof multer.MulterError && err.code === 'LIMIT_FILE_COUNT') next(new HttpError(400, `هر بار حداکثر ${FILES_PER_BATCH} فایل.`));
-    else next(err);
-  });
-}
-
-const checkRoom = route(async (_req, _res, next) => {
-  const disk = await diskSpace(config.privateDir);
-  if (disk && disk.free < UPLOAD_RESERVE_BYTES + config.maxUploadMb * 1024 * 1024 * 2) {
-    throw new HttpError(507, 'فضای دیسک سرور پرتال تقریباً پر است و فعلاً فایلی بارگذاری نمی‌شود. به ادمین پرتال اطلاع دهید.');
-  }
-  next();
-});
-
-/** Multer reads multipart file names as latin1; this restores UTF-8 so Persian names survive. */
-const fileName = (file: Express.Multer.File) => Buffer.from(file.originalname, 'latin1').toString('utf8').slice(0, 200);
-
-async function storeFile(viewer: SessionUser, candidateId: string, kind: CandidateFileKind, name: string, mimeType: string, buffer: Buffer) {
-  const storedName = randomUUID();
-  await fsp.writeFile(path.join(config.privateDir, storedName), buffer, { mode: 0o600 });
-  try {
-    const [row] = await db
-      .insert(candidateFiles)
-      .values({ id: newId('cfile'), candidateId, kind, name, mimeType, size: buffer.length, storedName, uploadedById: viewer.id })
-      .returning();
-    return row;
-  } catch (err) {
-    await fsp.unlink(path.join(config.privateDir, storedName)).catch(() => undefined);
-    throw err;
-  }
-}
-
 /** Reads the resume's text for a mobile number and e-mail; a scan or an old .doc gives none, which is fine. */
 async function contactsOf(buffer: Buffer, mimeType: string, name: string) {
   if (!mimeType.startsWith('application/')) return { mobile: '', email: '' };
@@ -408,7 +352,7 @@ candidatesRouter.post(
       }
       const contacts = await contactsOf(file.buffer, mimeType, name);
       const result = await addApplication(viewer, r, { fullName: nameFromFileName(name) || 'متقاضی بی‌نام', ...contacts, source });
-      await storeFile(viewer, result.candidate.id, 'resume', name, mimeType, file.buffer);
+      await storeFile(viewer.id, result.candidate.id, 'resume', name, mimeType, file.buffer);
       if (result.duplicate) {
         skipped.push({ name, reason: `${result.candidate.fullName} قبلاً برای همین پست ثبت شده بود؛ فایل به پروندهٔ او اضافه شد.` });
         continue;
@@ -442,7 +386,7 @@ candidatesRouter.post(
       const name = fileName(file);
       const mimeType = sniff(file.buffer, name);
       if (!mimeType) throw new HttpError(400, `نوع فایل «${name}» مجاز نیست؛ فقط PDF، Word و عکس JPG یا PNG.`);
-      stored.push(await storeFile(viewer, candidate.id, kind, name, mimeType, file.buffer));
+      stored.push(await storeFile(viewer.id, candidate.id, kind, name, mimeType, file.buffer));
     }
     broadcastChange('recruitment');
     res.status(201).json(stored.map(serializeFile));
@@ -455,6 +399,8 @@ const serializeFile = (f: typeof candidateFiles.$inferSelect) => ({
   name: f.name,
   mimeType: f.mimeType,
   size: f.size,
+  /** Sent by the candidate through their personal link, not uploaded by HR. */
+  fromCandidate: Boolean(f.linkId),
   createdAt: f.createdAt.toISOString(),
 });
 

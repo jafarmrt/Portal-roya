@@ -20,11 +20,11 @@ function escapeHtml(text: string) {
   return text.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
 }
 
-export async function sendMail(to: string[], subject: string, body: string, link?: string) {
+export async function sendMail(to: string[], subject: string, body: string, link?: string, linkText = 'مشاهده در پرتال') {
   if (!transporter || !config.smtp || to.length === 0) return;
   const html = `<div dir="rtl" style="font-family:Tahoma,sans-serif;line-height:1.9">
     <p>${escapeHtml(body).replace(/\n/g, '<br>')}</p>
-    ${link ? `<p><a href="${escapeHtml(link)}">مشاهده در پرتال</a></p>` : ''}
+    ${link ? `<p><a href="${escapeHtml(link)}">${escapeHtml(linkText)}</a></p>` : ''}
   </div>`;
   try {
     // BCC keeps recipient addresses private from each other.

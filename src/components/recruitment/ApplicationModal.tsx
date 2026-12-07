@@ -26,6 +26,7 @@ import { recruitmentChanged } from './recruitmentStore';
 import { type AccessLogEntry, type ApplicationDetail, fileUrl, useApplicationDetail } from './candidatesStore';
 import { ApplicationStatusPill, formatSize, ReviewPill, ScreeningPill } from './candidateParts';
 import { InterviewsSection } from './InterviewsSection';
+import { OrgResumeSection } from './OrgResumeSection';
 import { usePortal } from '../../context/PortalContext';
 
 async function act(url: string, body: unknown, done: string) {
@@ -266,6 +267,7 @@ const Files: React.FC<{ detail: ApplicationDetail }> = ({ detail }) => {
               <span className="font-bold text-ink break-all">{f.name}</span>
               <span className="text-xs text-faint">
                 {FILE_KIND_LABELS[f.kind]} · {formatSize(f.size)}
+                {f.fromCandidate && ' · فرستادهٔ متقاضی'}
               </span>
               <span className="flex-1" />
               {viewable(f.mimeType) && (
@@ -395,6 +397,8 @@ export const ApplicationModal: React.FC<{ id: string; onClose: () => void }> = (
           {(detail.can.stage || (detail.can.status && !detail.can.screen)) && <ProgressBox detail={detail} />}
 
           <InterviewsSection applicationId={detail.id} myId={currentUser?.id ?? ''} />
+
+          <OrgResumeSection detail={detail} />
 
           <Files detail={detail} />
 

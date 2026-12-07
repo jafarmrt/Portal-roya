@@ -199,8 +199,8 @@ export const LINK_DAYS_DEFAULT = 7;
 export const LINK_DAYS_MAX = 30;
 
 /** The consent the candidate gives with their resume; the time they gave it is kept. */
-export const CONSENT_TEXT =
-  'اطلاعاتی که در این فرم می‌نویسم درست است. می‌پذیرم که شرکت رویا طرح داخلی این اطلاعات و فایل‌های پیوست را فقط برای جذب و استخدام به کار ببرد و تا پنج سال پس از پایان بررسی پرونده‌ام نگه دارد و سپس پاک کند.';
+export const consentText = (years: number) =>
+  `اطلاعاتی که در این فرم می‌نویسم درست است. می‌پذیرم که شرکت این اطلاعات و فایل‌های پیوست را فقط برای جذب و استخدام به کار ببرد و تا ${years.toLocaleString('fa-IR')} سال پس از پایان بررسی پرونده‌ام نگه دارد و سپس پاک کند.`;
 
 export type LinkStatus = 'active' | 'submitted' | 'revoked';
 export const LINK_STATUS_LABELS: Record<LinkStatus, string> = { active: 'فعال', submitted: 'رزومه فرستاده شد', revoked: 'باطل شد' };

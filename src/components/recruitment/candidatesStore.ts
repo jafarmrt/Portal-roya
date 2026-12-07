@@ -1,4 +1,5 @@
 import { useCallback } from 'react';
+import type { ResumeGeneral, ResumePrivate } from '../../../shared/orgResume';
 import { api } from '../../lib/api';
 import type {
   ApplicationAction,
@@ -42,6 +43,8 @@ export interface CandidateFileView {
   name: string;
   mimeType: string;
   size: number;
+  /** Sent by the candidate through their personal link. */
+  fromCandidate: boolean;
   createdAt: string;
 }
 
@@ -153,4 +156,34 @@ export function useApplicationInterviews(id: string | null) {
 
 export function useMyInterviews(enabled: boolean) {
   return useLive(enabled, () => api.get<MyInterview[]>('/api/recruitment/interviews/mine'));
+}
+
+// ---- Phase 2-ب: the organizational resume (F-HR-017) and the candidate's personal link ----
+
+export interface CandidateLinkView {
+  id: string;
+  status: 'active' | 'submitted' | 'revoked' | 'expired';
+  expiresAt: string;
+  lastOpenedAt: string | null;
+  submittedAt: string | null;
+  createdAt: string;
+}
+
+export interface CandidateProfileResponse {
+  exists: boolean;
+  general: ResumeGeneral;
+  /** Null for those who may not read it. */
+  private: ResumePrivate | null;
+  consentAt: string | null;
+  submittedAt: string | null;
+  formCode: string;
+  formRevision: string;
+  updatedAt: string | null;
+  links: CandidateLinkView[];
+  can: { edit: boolean; link: boolean; private: boolean };
+}
+
+export function useCandidateProfile(candidateId: string | null) {
+  const load = useCallback(() => api.get<CandidateProfileResponse>(`/api/recruitment/candidates/${encodeURIComponent(candidateId ?? '')}/profile`), [candidateId]);
+  return useLive(Boolean(candidateId), load, candidateId);
 }
