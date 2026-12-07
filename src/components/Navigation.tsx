@@ -53,6 +53,8 @@ interface NavItem {
   badgeColor?: string;
   /** On narrower desktop screens only the icon is shown, so the bar stays on one line. */
   compact?: boolean;
+  /** The badge only labels the page («جدید»، «پیش‌نمایش»); nothing in it waits for this person. */
+  labelOnly?: boolean;
 }
 
 /** A section of a desktop drop-down; only the «بیشتر» menu gives its sections a title. */
@@ -96,8 +98,8 @@ const EntryFace: React.FC<{ entry: NavEntry; activeTab: ActiveTab; open?: boolea
   }
   const items = groupItems(entry);
   const active = entry.more ? undefined : items.find((i) => i.id === activeTab);
-  // A closed group still shows that something inside it waits for this person.
-  const groupBadge = items.find((i) => i.badge !== undefined);
+  // A closed group still shows that something inside it waits for this person (not a page's «جدید» label).
+  const groupBadge = items.find((i) => i.badge !== undefined && !i.labelOnly);
   return (
     <>
       {active?.icon ?? entry.icon}
@@ -134,7 +136,7 @@ const NavGroup: React.FC<{ entry: NavGroupEntry; activeTab: ActiveTab; onSelect:
 
   const items = groupItems(entry);
   const active = items.some((i) => i.id === activeTab);
-  const waiting = entry.more && items.some((i) => i.badge !== undefined);
+  const waiting = entry.more && items.some((i) => i.badge !== undefined && !i.labelOnly);
   const menuId = `nav-group-${entry.id}`;
   return (
     <div ref={ref} className="relative shrink-0">
@@ -362,8 +364,8 @@ export const Navigation: React.FC<NavigationProps> = ({ isMobileNavOpen, onClose
         const mark = tabLabelBadge(appSettings, item.id);
         if (!mark || item.badge) return item;
         return mark === 'new'
-          ? { ...item, badge: 'جدید', badgeColor: 'bg-emerald-300 text-emerald-950' }
-          : { ...item, badge: 'پیش‌نمایش', badgeColor: 'bg-white/25 text-white' };
+          ? { ...item, badge: 'جدید', badgeColor: 'bg-emerald-300 text-emerald-950', labelOnly: true }
+          : { ...item, badge: 'پیش‌نمایش', badgeColor: 'bg-white/25 text-white', labelOnly: true };
       });
 
   const openReports = useOpenReports(Boolean(currentUser) && can('recognition.manage'));
