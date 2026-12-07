@@ -20,6 +20,7 @@ import type { RecognitionPreference, RecognitionValue, StoredRecognitionRules } 
 import type { ApprovalStep, EventAction, Grade, RecruitmentSettings, RequestOrigin, RequestStatus } from '../../shared/recruitment.js';
 import type { CandidateDecision, CommitteeId, HiringPlanData, MinutesStatus, PlanAction, PlanStatus } from '../../shared/hiring.js';
 import type { LinkStatus, ResumeGeneral, ResumePrivate } from '../../shared/orgResume.js';
+import type { OnboardingAction, Phase, PlanStatus as OnboardingStatus, Responsible } from '../../shared/onboarding.js';
 import type {
   ApplicationAction,
   ApplicationStage,
@@ -1653,7 +1654,7 @@ export const recruitmentEvents = pgTable(
     recordType: text('record_type').notNull(),
     recordId: text('record_id').notNull(),
     step: text('step').$type<ApprovalStep>(),
-    action: text('action').$type<EventAction | ApplicationAction | PlanAction>().notNull(),
+    action: text('action').$type<EventAction | ApplicationAction | PlanAction | OnboardingAction>().notNull(),
     actorId: text('actor_id').references(() => employees.id, { onDelete: 'set null' }),
     /** The actor's name and position at the time. */
     actorName: text('actor_name').notNull(),
@@ -1934,4 +1935,101 @@ export const candidateLinks = pgTable(
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [index('candidate_links_candidate_idx').on(t.candidateId)],
+);
+
+/**
+ * «جذب و استخدام», phase 3: the onboarding plan (W-HR-007, F-HR-033) of a new colleague, made when HR
+ * records the hire (or for a colleague already at work who needs it again). Dates are Jalali.
+ */
+export const onboardingPlans = pgTable(
+  'onboarding_plans',
+  {
+    id: text('id').primaryKey(),
+    /** The hire it was made for; none for a renewed onboarding of a colleague already at work. */
+    applicationId: text('application_id').references(() => applications.id, { onDelete: 'set null' }),
+    /** The colleague's portal account, once it exists: they confirm items and raise concerns. */
+    employeeId: text('employee_id').references(() => employees.id, { onDelete: 'set null' }),
+    personName: text('person_name').notNull(),
+    department: text('department').notNull(),
+    jobTitle: text('job_title').notNull(),
+    grade: integer('grade').$type<Grade>().notNull().default(2),
+    renewal: boolean('renewal').notNull().default(false),
+    startDate: text('start_date').notNull(),
+    probationMonths: integer('probation_months').notNull(),
+    /** Months added by the CEO's extensions (phase 4). */
+    extendedMonths: integer('extended_months').notNull().default(0),
+    probationEnd: text('probation_end').notNull(),
+    /** «متولی جامعه‌پذیری» (the unit's manager by default), the buddy, and HR's follow-up person. */
+    ownerId: text('owner_id').references(() => employees.id, { onDelete: 'set null' }),
+    buddyId: text('buddy_id').references(() => employees.id, { onDelete: 'set null' }),
+    followUpId: text('follow_up_id').references(() => employees.id, { onDelete: 'set null' }),
+    /** The planning meeting of HR with the unit's head and deputy. */
+    meetingDate: text('meeting_date').notNull().default(''),
+    attendeeIds: text('attendee_ids').array().notNull().default(sql`'{}'::text[]`),
+    guests: text('guests').notNull().default(''),
+    /** F-HR-002: which documents were received, and by when they are due. */
+    documents: jsonb('documents').$type<Record<string, boolean>>().notNull().default({}),
+    documentsDue: text('documents_due').notNull().default(''),
+    status: text('status').$type<OnboardingStatus>().notNull().default('draft'),
+    returnNote: text('return_note').notNull().default(''),
+    submittedAt: timestamp('submitted_at', { withTimezone: true }),
+    approvedById: text('approved_by_id').references(() => employees.id, { onDelete: 'set null' }),
+    approvedByName: text('approved_by_name').notNull().default(''),
+    approvedAt: timestamp('approved_at', { withTimezone: true }),
+    /** When HR was told the probation ends in a week. */
+    endReminderAt: timestamp('end_reminder_at', { withTimezone: true }),
+    formCode: text('form_code').notNull(),
+    formRevision: text('form_revision').notNull(),
+    createdById: text('created_by_id').references(() => employees.id, { onDelete: 'set null' }),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index('onboarding_plans_employee_idx').on(t.employeeId), uniqueIndex('onboarding_plans_application_idx').on(t.applicationId)],
+);
+
+/** One item of a plan: done by its person, then confirmed by the colleague. */
+export const onboardingItems = pgTable(
+  'onboarding_items',
+  {
+    id: text('id').primaryKey(),
+    planId: text('plan_id')
+      .notNull()
+      .references(() => onboardingPlans.id, { onDelete: 'cascade' }),
+    position: integer('position').notNull().default(0),
+    title: text('title').notNull(),
+    details: text('details').notNull().default(''),
+    phase: text('phase').$type<Phase>().notNull(),
+    responsible: text('responsible').$type<Responsible>().notNull().default('hr'),
+    assigneeId: text('assignee_id').references(() => employees.id, { onDelete: 'set null' }),
+    dueDate: text('due_date').notNull(),
+    note: text('note').notNull().default(''),
+    doneAt: timestamp('done_at', { withTimezone: true }),
+    doneById: text('done_by_id').references(() => employees.id, { onDelete: 'set null' }),
+    doneByName: text('done_by_name').notNull().default(''),
+    confirmedAt: timestamp('confirmed_at', { withTimezone: true }),
+    confirmedById: text('confirmed_by_id').references(() => employees.id, { onDelete: 'set null' }),
+    confirmedByName: text('confirmed_by_name').notNull().default(''),
+    remindedAt: timestamp('reminded_at', { withTimezone: true }),
+  },
+  (t) => [index('onboarding_items_plan_idx').on(t.planId), index('onboarding_items_assignee_idx').on(t.assigneeId)],
+);
+
+/** A concern the new colleague raises during onboarding (W-HR-007 5-3), and HR's answer. */
+export const onboardingConcerns = pgTable(
+  'onboarding_concerns',
+  {
+    id: text('id').primaryKey(),
+    planId: text('plan_id')
+      .notNull()
+      .references(() => onboardingPlans.id, { onDelete: 'cascade' }),
+    text: text('text').notNull(),
+    createdById: text('created_by_id').references(() => employees.id, { onDelete: 'set null' }),
+    createdByName: text('created_by_name').notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    answer: text('answer').notNull().default(''),
+    answeredById: text('answered_by_id').references(() => employees.id, { onDelete: 'set null' }),
+    answeredByName: text('answered_by_name').notNull().default(''),
+    answeredAt: timestamp('answered_at', { withTimezone: true }),
+  },
+  (t) => [index('onboarding_concerns_plan_idx').on(t.planId)],
 );

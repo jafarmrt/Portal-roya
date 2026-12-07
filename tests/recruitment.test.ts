@@ -80,7 +80,7 @@ describe('«جذب و استخدام»: the staffing request (F-HR-010)', () => 
   afterAll(() => pool.end());
 
   it('starts in preview, and its settings are reachable by its manager before it is shown to them', async () => {
-    expect((await salesHead.agent.get('/api/recruitment/summary').expect(200)).body).toEqual({ canSee: false, canManage: false, canCreate: false, waiting: 0, interviews: 0, committees: false, tracker: false });
+    expect((await salesHead.agent.get('/api/recruitment/summary').expect(200)).body).toEqual({ canSee: false, canManage: false, canCreate: false, waiting: 0, interviews: 0, committees: false, tracker: false, onboarding: false });
     await salesHead.agent.post('/api/recruitment/requests').send(request(SALES)).expect(404);
     expect((await hr.agent.get('/api/recruitment/settings').expect(200)).body.settings.finalRule).toBe('any');
     const everyone = [salesHead, designHead, deputy, hr, ceo, deputyCeo, expert, colleague].map((p) => p.id);

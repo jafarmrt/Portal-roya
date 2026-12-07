@@ -4,6 +4,7 @@
 import { DEFAULT_SOURCES } from './candidates.js';
 import { type Committee, type CommitteeId, emptyCommittee, RETENTION_YEARS_DEFAULT, RETENTION_YEARS_MAX, RETENTION_YEARS_MIN } from './hiring.js';
 import { LINK_DAYS_DEFAULT, LINK_DAYS_MAX } from './orgResume.js';
+import { DEFAULT_TEMPLATE, isPhase, RESPONSIBLES, type TemplateItem } from './onboarding.js';
 import { toPersianDigits } from './jalali.js';
 
 /** The official form this request is the electronic copy of; kept on every request for quality audits. */
@@ -96,6 +97,10 @@ export interface RecruitmentSettings {
   publicUrl: string;
   /** Days a new personal link stays good. */
   linkDays: number;
+  /** Phase 3: who prepares a new colleague's computer, phone and accounts («انفورماتیک»). */
+  itPersonId: string | null;
+  /** Phase 3: the onboarding items every new plan starts from (F-HR-033). */
+  onboardingTemplate: TemplateItem[];
 }
 
 export const DEFAULT_RECRUITMENT_SETTINGS: RecruitmentSettings = {
@@ -108,6 +113,8 @@ export const DEFAULT_RECRUITMENT_SETTINGS: RecruitmentSettings = {
   retentionYears: RETENTION_YEARS_DEFAULT,
   publicUrl: '',
   linkDays: LINK_DAYS_DEFAULT,
+  itPersonId: null,
+  onboardingTemplate: DEFAULT_TEMPLATE,
 };
 
 const committeeOf = (stored: Partial<Committee> | undefined): Committee => ({
@@ -131,6 +138,10 @@ export function recruitmentSettings(stored: Partial<RecruitmentSettings> | null 
         : RETENTION_YEARS_DEFAULT,
     publicUrl: typeof stored?.publicUrl === 'string' ? stored.publicUrl : '',
     linkDays: typeof stored?.linkDays === 'number' && stored.linkDays >= 1 && stored.linkDays <= LINK_DAYS_MAX ? stored.linkDays : LINK_DAYS_DEFAULT,
+    itPersonId: typeof stored?.itPersonId === 'string' ? stored.itPersonId : null,
+    onboardingTemplate: Array.isArray(stored?.onboardingTemplate)
+      ? stored.onboardingTemplate.filter((t) => t && typeof t.title === 'string' && isPhase(t.phase) && RESPONSIBLES.some((r) => r.id === t.responsible))
+      : DEFAULT_TEMPLATE,
   };
 }
 

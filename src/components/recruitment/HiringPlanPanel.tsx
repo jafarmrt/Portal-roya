@@ -48,7 +48,7 @@ const Stage: React.FC<{ n: number; title: string; children: React.ReactNode }> =
   </fieldset>
 );
 
-const PersonSelect: React.FC<{ id: string; value: string | null; onChange: (v: string | null) => void; empty: string }> = ({ id, value, onChange, empty }) => {
+export const PersonSelect: React.FC<{ id: string; value: string | null; onChange: (v: string | null) => void; empty: string }> = ({ id, value, onChange, empty }) => {
   const people = useAccountHolders();
   return (
     <SearchableSelect id={id} value={value ?? ''} onChange={(e) => onChange(e.target.value || null)} className={inputClass}>

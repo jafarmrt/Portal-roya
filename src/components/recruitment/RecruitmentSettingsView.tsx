@@ -10,6 +10,8 @@ import { APPROVERS_MAX, DEPUTIES_MAX, DEPUTY_TITLE_MAX, type Deputyship, type Re
 import { SOURCE_MAX, SOURCES_MAX } from '../../../shared/candidates';
 import { COMMITTEE_MEMBERS_MAX, COMMITTEES, type Committee, RETENTION_YEARS_MAX, RETENTION_YEARS_MIN } from '../../../shared/hiring';
 import { LINK_DAYS_MAX } from '../../../shared/orgResume';
+import { DEFAULT_TEMPLATE, ITEM_DETAILS_MAX, ITEM_TITLE_MAX, ITEMS_MAX, type Phase, PHASES, type Responsible, RESPONSIBLES, type TemplateItem } from '../../../shared/onboarding';
+import { PersonSelect } from './HiringPlanPanel';
 import { recruitmentChanged, useRecruitmentSettings, type SettingsView } from './recruitmentStore';
 import { PeoplePicker, useAccountHolders, useNameOf } from './parts';
 
@@ -74,6 +76,64 @@ const DeputyEditor: React.FC<{
         <button type="button" onClick={onRemove} className={`${secondaryButtonClass} text-red-800`}>
           <Trash2 className="w-4 h-4" /> حذف این معاونت
         </button>
+      )}
+    </div>
+  );
+};
+
+/** The onboarding template (F-HR-033): the items every new plan starts from. */
+const TemplateEditor: React.FC<{ value: TemplateItem[]; disabled: boolean; onChange: (v: TemplateItem[]) => void }> = ({ value, disabled, onChange }) => {
+  const id = useId();
+  const set = (i: number, next: Partial<TemplateItem>) => onChange(value.map((t, j) => (j === i ? { ...t, ...next } : t)));
+  return (
+    <div className="space-y-2">
+      <ul className="space-y-2">
+        {value.map((t, i) => (
+          <li key={i} className="p-3 rounded-xl border border-line grid sm:grid-cols-6 gap-2">
+            <div className="sm:col-span-3">
+              <label htmlFor={`${id}-t${i}`} className={labelClass}>عنوان</label>
+              <input id={`${id}-t${i}`} value={t.title} maxLength={ITEM_TITLE_MAX} onChange={(e) => set(i, { title: e.target.value })} disabled={disabled} className={inputClass} />
+            </div>
+            <div>
+              <label htmlFor={`${id}-p${i}`} className={labelClass}>زمان</label>
+              <select id={`${id}-p${i}`} value={t.phase} onChange={(e) => set(i, { phase: e.target.value as Phase })} disabled={disabled} className={inputClass}>
+                {PHASES.map((p) => (
+                  <option key={p.id} value={p.id}>{p.label}</option>
+                ))}
+              </select>
+            </div>
+            <div className="sm:col-span-2">
+              <label htmlFor={`${id}-r${i}`} className={labelClass}>متولی</label>
+              <select id={`${id}-r${i}`} value={t.responsible} onChange={(e) => set(i, { responsible: e.target.value as Responsible })} disabled={disabled} className={inputClass}>
+                {RESPONSIBLES.map((r) => (
+                  <option key={r.id} value={r.id}>{r.label}</option>
+                ))}
+              </select>
+            </div>
+            <div className="sm:col-span-4">
+              <label htmlFor={`${id}-d${i}`} className={labelClass}>شرح</label>
+              <input id={`${id}-d${i}`} value={t.details} maxLength={ITEM_DETAILS_MAX} onChange={(e) => set(i, { details: e.target.value })} disabled={disabled} className={inputClass} />
+            </div>
+            <label className="sm:col-span-1 flex items-center gap-1.5 text-xs self-end pb-2">
+              <input type="checkbox" checked={Boolean(t.gradeOneOnly)} onChange={(e) => set(i, { gradeOneOnly: e.target.checked })} disabled={disabled} /> فقط ردهٔ ۱
+            </label>
+            {!disabled && (
+              <button type="button" onClick={() => onChange(value.filter((_, j) => j !== i))} aria-label={`حذف ${t.title}`} className="sm:col-span-1 self-end pb-2 flex items-center gap-1 text-xs font-bold text-red-800 hover:underline">
+                <Trash2 className="w-3.5 h-3.5" /> حذف
+              </button>
+            )}
+          </li>
+        ))}
+      </ul>
+      {!disabled && value.length < ITEMS_MAX && (
+        <div className="flex gap-3">
+          <button type="button" onClick={() => onChange([...value, { title: '', details: '', phase: 'W1', responsible: 'hr' }])} className="flex items-center gap-1 text-sm font-bold text-brand-strong hover:underline">
+            <Plus className="w-4 h-4" /> افزودن آیتم
+          </button>
+          <button type="button" onClick={() => onChange(DEFAULT_TEMPLATE)} className="text-xs font-bold text-muted hover:underline">
+            بازگرداندن به الگوی F-HR-033
+          </button>
+        </div>
       )}
     </div>
   );
@@ -351,6 +411,20 @@ export const RecruitmentSettingsView: React.FC = () => {
             />
           </div>
         </div>
+      </section>
+
+      <section className="bg-white rounded-3xl border border-line p-5 space-y-3">
+        <div>
+          <h2 className="text-base font-black text-ink">جامعه‌پذیری (W-HR-007)</h2>
+          <p className="text-xs text-muted">
+            با ثبت هر استخدام، پیش‌نویس برنامهٔ جامعه‌پذیری از این الگو ساخته می‌شود. منابع انسانی هر برنامه را جدا اصلاح می‌کند و مدیرعامل تأیید می‌کند. کارهای «انفورماتیک» به همکاری که اینجا انتخاب می‌کنید می‌رسد.
+          </p>
+        </div>
+        <div className="max-w-sm">
+          <label htmlFor="recruitment-it" className={labelClass}>مسئول انفورماتیک</label>
+          <PersonSelect id="recruitment-it" value={draft.itPersonId} onChange={(v) => setDraft({ ...draft, itPersonId: v })} empty="تعیین نشده" />
+        </div>
+        <TemplateEditor value={draft.onboardingTemplate} disabled={readOnly} onChange={(v) => setDraft({ ...draft, onboardingTemplate: v })} />
       </section>
 
       <section className="bg-white rounded-3xl border border-line p-5 space-y-3">

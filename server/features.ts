@@ -69,7 +69,10 @@ const FEATURE_ROUTES: {
   {
     key: 'recruitment',
     pattern: /^\/recruitment(\/|$)/,
-    emptyReads: { '/recruitment/summary': { canSee: false, canManage: false, canCreate: false, waiting: 0, interviews: 0, committees: false, tracker: false } },
+    emptyReads: {
+      '/recruitment/summary': { canSee: false, canManage: false, canCreate: false, waiting: 0, interviews: 0, committees: false, tracker: false, onboarding: false },
+      '/recruitment/onboarding/mine': { plan: null, tasks: [] },
+    },
     owner: { permission: 'recruitment.manage', pattern: /^\/recruitment\/settings$/ },
   },
   // Its settings (/settings/recognition) stay in reach, so they can be written before it is switched on.

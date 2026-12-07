@@ -15,6 +15,8 @@ export interface RecruitmentSummary {
   committees: boolean;
   /** Whether this person sees the F-HR-024 tracker. */
   tracker: boolean;
+  /** Whether this person sees the onboarding plans (phase 3). */
+  onboarding: boolean;
 }
 
 export interface NamedPerson {
