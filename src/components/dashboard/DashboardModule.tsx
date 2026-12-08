@@ -19,6 +19,7 @@ import { MobileFold } from './MobileFold';
 import { MyTasksCard } from './MyTasksCard';
 import { MyPostsCard } from '../recruitment/MyPostsCard';
 import { MyOnboardingCard } from '../recruitment/MyOnboardingCard';
+import { HrDashboardCard } from '../hr/HrDashboardCard';
 import { PersonalTodosCard } from './PersonalTodosCard';
 import { OnlineColleaguesCard } from '../online/OnlineColleaguesCard';
 import { ThanksCard } from '../thanks/ThanksCard';
@@ -347,6 +348,13 @@ export const DashboardModule: React.FC = () => {
           {on('myTasks') && !isGuest && (
             <div style={place('myTasks')}>
               <MyTasksCard />
+            </div>
+          )}
+
+          {/* «اداری و منابع انسانی»: requests waiting on this person, their own on the way, and the two forms */}
+          {!isGuest && (
+            <div style={place('myTasks')}>
+              <HrDashboardCard />
             </div>
           )}
 

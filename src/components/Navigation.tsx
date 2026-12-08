@@ -33,12 +33,14 @@ import {
   HandHeart,
   Sunrise,
   Briefcase,
+  FileSignature,
 } from 'lucide-react';
 import { useOpenReports } from './thanks/ownerStore';
 import { useThanks } from './thanks/thanksStore';
 import { unreadTotal, useSuggestionSummary } from '../lib/suggestionSummary';
 import { tabLabelBadge, tabOn } from '../lib/features';
 import { useRecruitmentSummary } from './recruitment/recruitmentStore';
+import { useHrSummary } from './hr/hrStore';
 
 interface NavigationProps {
   isMobileNavOpen: boolean;
@@ -308,6 +310,18 @@ export const Navigation: React.FC<NavigationProps> = ({ isMobileNavOpen, onClose
           badgeColor: 'bg-amber-400 text-amber-950',
           compact: true
         }];
+  // «اداری و منابع انسانی»: every signed-in colleague sends requests here; what waits on them shows as a number.
+  const hr = useHrSummary();
+  const hrItem: NavItem[] =
+    isGuest || !hr
+      ? []
+      : [{
+          id: 'hr',
+          label: 'اداری و منابع انسانی',
+          icon: <FileSignature className="w-4 h-4" />,
+          badge: hr.waiting > 0 ? `${toPersianDigits(hr.waiting)} منتظر` : undefined,
+          badgeColor: 'bg-amber-400 text-amber-950'
+        }];
   // «سپاس»: the colleague's wallet and recognitions; sealed ones waiting for them show as a number.
   const sealedThanks = isGuest ? 0 : (thanksWallet?.received.sealed ?? 0);
   const thanksItem: NavItem[] = isGuest
@@ -396,6 +410,8 @@ export const Navigation: React.FC<NavigationProps> = ({ isMobileNavOpen, onClose
     ...shown(eventFirst ? eventItem : []).map((item): NavEntry => ({ kind: 'item', item })),
     { kind: 'item', item: newsItem },
     ...shown([pollsItem]).map((item): NavEntry => ({ kind: 'item', item })),
+    // Requests are daily work, so «اداری و منابع انسانی» comes before the reading pages.
+    ...shown(hrItem).map((item): NavEntry => ({ kind: 'item', item })),
     ...groupOrItem('library', 'اسناد و راهنماها', <Library className="w-4 h-4" />, shown([documents, guides])),
     ...groupOrItem('colleagues', 'همکاران', <Contact className="w-4 h-4" />, shown(colleagueItems)),
     ...shown([training]).map((item): NavEntry => ({ kind: 'item', item })),
@@ -432,7 +448,7 @@ export const Navigation: React.FC<NavigationProps> = ({ isMobileNavOpen, onClose
 
   // The phone drawer has room for everything, with management pages under their own heading.
   const mobileSections: { title?: string; items: NavItem[] }[] = [
-    { items: shown([dashboard, ...(eventFirst ? eventItem : []), systems, newsItem, pollsItem, documents, guides, ...colleagueItems, training, calendar, ...todosItem, ...tasksItem, ...thanksItem, ...suggestions, ...(eventFirst ? [] : eventItem)]) },
+    { items: shown([dashboard, ...(eventFirst ? eventItem : []), systems, newsItem, pollsItem, documents, guides, ...colleagueItems, training, calendar, ...hrItem, ...todosItem, ...tasksItem, ...thanksItem, ...suggestions, ...(eventFirst ? [] : eventItem)]) },
     ...(adminItems.length > 0 ? [{ title: 'مدیریت', items: adminItems }] : []),
   ];
 

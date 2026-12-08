@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { usePortal } from '../../context/PortalContext';
-import { Search, Users, ExternalLink, Newspaper, Calendar, GraduationCap, Vote, PhoneCall, ArrowRight, X, FolderOpen, LifeBuoy, Building2 } from 'lucide-react';
+import { Search, Users, ExternalLink, Newspaper, Calendar, GraduationCap, Vote, PhoneCall, ArrowRight, X, FolderOpen, LifeBuoy, Building2, Banknote, Plane, FileSignature } from 'lucide-react';
+import { HR_FORM_IDS, HR_FORMS } from '../../../shared/hrServices';
 import { matches } from '../../lib/search';
 import { tabOn } from '../../lib/features';
 
@@ -17,7 +18,9 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({ isOpen, onClose 
     setActiveTab,
     documents,
     guides,
-    systemHref
+    systemHref,
+    isGuest,
+    featureOn
   } = usePortal();
 
   const [query, setQuery] = useState('');
@@ -139,6 +142,23 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({ isOpen, onClose 
         }))
     : [];
 
+  // The forms of «اداری و منابع انسانی»: «مساعده» or «مأموریت» opens the form itself.
+  const hrOn = !isGuest && featureOn('hrServices') && tabOn(appSettings, 'hr');
+  const formResults = cleanQ && hrOn
+    ? HR_FORM_IDS.filter(f => hit(HR_FORMS[f].label, HR_FORMS[f].title, HR_FORMS[f].code, ...HR_FORMS[f].keywords))
+        .map(f => ({
+          id: `form-${f}`,
+          type: 'فرم' as const,
+          title: `درخواست ${HR_FORMS[f].label}`,
+          subtitle: `${HR_FORMS[f].code} · اداری و منابع انسانی`,
+          icon: f === 'advance' ? <Banknote className="w-4 h-4 text-emerald-700" /> : <Plane className="w-4 h-4 text-emerald-700" />,
+          action: () => {
+            setActiveTab('hr', `new-${f}`);
+            onClose();
+          }
+        }))
+    : [];
+
   const navigationResults = [
     { id: 'nav-dashboard', type: 'ناوبری' as const, title: 'داشبورد اصلی', subtitle: 'مشاهده صفحه اصلی و رویدادهای روز', icon: <ArrowRight className="w-4 h-4 text-zinc-500" />, action: () => { setActiveTab('dashboard'); onClose(); } },
     { id: 'nav-systems', type: 'ناوبری' as const, title: 'سامانه‌های سازمانی', subtitle: 'اتوماسیون، حضور غیاب، منابع انسانی', icon: <ExternalLink className="w-4 h-4 text-zinc-500" />, action: () => { setActiveTab('systems'); onClose(); } },
@@ -150,10 +170,11 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({ isOpen, onClose 
     { id: 'nav-departments', type: 'ناوبری' as const, title: 'واحدهای سازمان', subtitle: 'مسئول هر واحد و کارهایی که انجام می‌دهد', icon: <Building2 className="w-4 h-4 text-zinc-500" />, action: () => { setActiveTab('departments'); onClose(); } },
     { id: 'nav-orgchart', type: 'ناوبری' as const, title: 'چارت سازمانی', subtitle: 'ساختار واحدها و مدیران', icon: <Users className="w-4 h-4 text-zinc-500" />, action: () => { setActiveTab('orgchart'); onClose(); } },
     { id: 'nav-polls', type: 'ناوبری' as const, title: 'نظرسنجی‌ها', subtitle: 'مشارکت در تصمیم‌گیری‌ها', icon: <Vote className="w-4 h-4 text-zinc-500" />, action: () => { setActiveTab('polls'); onClose(); } },
+    ...(hrOn ? [{ id: 'nav-hr', type: 'ناوبری' as const, title: 'اداری و منابع انسانی', subtitle: 'مساعده، مأموریت و پیگیری درخواست‌ها', icon: <FileSignature className="w-4 h-4 text-zinc-500" />, action: () => { setActiveTab('hr'); onClose(); } }] : []),
   ].filter(item => tabOn(appSettings, item.id.replace(/^nav-/, '')))
     .filter(item => cleanQ ? hit(item.title, item.subtitle) : true).slice(0, cleanQ ? 3 : 4);
 
-  const allResults = [...colleagueResults, ...systemResults, ...newsResults, ...documentResults, ...guideResults, ...navigationResults];
+  const allResults = [...formResults, ...colleagueResults, ...systemResults, ...newsResults, ...documentResults, ...guideResults, ...navigationResults];
 
   const handleKeyDown = (e: React.KeyboardEvent) => {
     if (e.key === 'ArrowDown') {

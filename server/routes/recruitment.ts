@@ -44,6 +44,8 @@ import { createNotifications } from '../notify.js';
 import { reviewsFor } from '../probationOpen.js';
 import { fullName } from '../serializers.js';
 import { ensureSettings } from '../settings.js';
+import { saveOrgStructure } from '../orgStructure.js';
+import { orgStructure } from '../../shared/hrServices.js';
 
 // «جذب و استخدام», phase 1: the staffing request (F-HR-010). Only managers and the people of a request
 // see this part: unit heads (their own units), deputies (the units under them), the approvers named in
@@ -55,9 +57,15 @@ export const recruitmentRouter = Router();
 const RECORD = 'staffing_request';
 type RequestRow = typeof staffingRequests.$inferSelect;
 
+/**
+ * The recruitment settings. The deputyships, the HR manager and the CEO come from the organisation's
+ * structure (server/orgStructure.ts), which «اداری و منابع انسانی» shares.
+ */
 export async function loadRecruitmentSettings(): Promise<RecruitmentSettings> {
-  const [row] = await db.select({ recruitment: settings.recruitment }).from(settings).where(eq(settings.id, 'global'));
-  return recruitmentSettings(row?.recruitment);
+  const [row] = await db.select({ recruitment: settings.recruitment, org: settings.orgStructure }).from(settings).where(eq(settings.id, 'global'));
+  const own = recruitmentSettings(row?.recruitment);
+  const org = orgStructure(row?.org, row?.recruitment);
+  return { ...own, deputies: org.deputies, hrApproverIds: org.hrManagerIds, finalApproverIds: org.ceoIds };
 }
 
 /** What one person may do in this part, worked out once per request. */
@@ -843,6 +851,8 @@ recruitmentRouter.put(
         : previous.onboardingTemplate,
     };
     await db.update(settings).set({ recruitment: next }).where(eq(settings.id, 'global'));
+    await saveOrgStructure({ deputies: next.deputies, hrManagerIds: next.hrApproverIds, ceoIds: next.finalApproverIds });
+    broadcastChange('hr');
     const names = (ids: string[]) => ids.map((id) => fullName(people.get(id)!)).join('، ') || 'هیچ‌کس';
     await audit(viewer, {
       action: 'update',

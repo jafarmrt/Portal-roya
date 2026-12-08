@@ -259,6 +259,19 @@ export const FEATURES = [
     intro:
       'از امروز درخواست نیروی هر واحد در پرتال ثبت می‌شود. مسئول واحد فرم درخواست نیرو را در بخش «جذب و استخدام» پر می‌کند و درخواست با تأیید الکترونیکی به معاونت، مدیر منابع انسانی و مدیرعامل می‌رسد. هر کس هر وقت نوبتش شد اعلان می‌گیرد و وضعیت درخواست همیشه معلوم است.',
   },
+  {
+    // Starts in preview: the administrator and the pilot group try it first. Everyone who sees it can send
+    // its forms; what waits on approvers comes from the organisation's structure (server/routes/hr.ts).
+    key: 'hrServices',
+    label: 'اداری و منابع انسانی',
+    hint: 'فرم‌های اداری با تأیید الکترونیکی: مساعدهٔ حقوق (F-FI-006) با فهرست مساعده برای مالی (F-FI-007)، و مأموریت برون‌شهری با مساعدهٔ مأموریت (F-HR-009). هر کس درخواست‌های خودش را دنبال می‌کند و تأییدکننده‌ها کارتابل دارند. تأییدکننده‌ها در «ساختار سازمانی» تعیین می‌شوند.',
+    tabs: ['hr'],
+    cards: [],
+    notificationTypes: ['hr'],
+    defaultState: 'preview',
+    intro:
+      'از امروز فرم‌های اداری مثل مساعدهٔ حقوق و مأموریت برون‌شهری را در بخش «اداری و منابع انسانی» پر می‌کنید. پیش از ارسال می‌بینید درخواستتان از دست چه کسانی می‌گذرد و بعد از آن همیشه معلوم است الان نزد کیست. تأییدکننده‌ها هم با اعلان خبردار می‌شوند و از کارتابل یا گوشی تأیید می‌کنند.',
+  },
 ] as const satisfies readonly FeatureInfo[];
 
 export type FeatureKey = (typeof FEATURES)[number]['key'];

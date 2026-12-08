@@ -75,6 +75,30 @@ const FEATURE_ROUTES: {
     },
     owner: { permission: 'recruitment.manage', pattern: /^\/recruitment\/settings$/ },
   },
+  // Who approves what (the organisation's structure) can be set before the part is switched on.
+  {
+    key: 'hrServices',
+    pattern: /^\/hr(\/|$)/,
+    emptyReads: {
+      '/hr/summary': {
+        canManage: false,
+        canPrepareList: false,
+        seesLists: false,
+        approver: false,
+        waiting: 0,
+        items: [],
+        forms: { advance: { blocked: null }, mission: { blocked: null } },
+        fileFor: [],
+        listDays: [],
+        nextListDate: '',
+        pool: 0,
+        attendanceUrl: '',
+        mine: [],
+        hidden: true,
+      },
+    },
+    owner: { permission: 'hr.manage', pattern: /^\/hr\/settings$/ },
+  },
   // Its settings (/settings/recognition) stay in reach, so they can be written before it is switched on.
   // The reports and «برگرداندن» are the owner's even when they are not in the preview's pilot group, and so
   // is the tutorial's progress, for the owner's own tour of «برنامهٔ سپاس».

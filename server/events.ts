@@ -26,7 +26,8 @@ export type ResourceName =
   | 'notices'
   | 'recognition'
   | 'presence'
-  | 'recruitment';
+  | 'recruitment'
+  | 'hr';
 
 interface Client {
   userId: string;

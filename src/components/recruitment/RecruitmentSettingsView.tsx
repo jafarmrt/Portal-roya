@@ -15,10 +15,10 @@ import { PersonSelect } from './HiringPlanPanel';
 import { recruitmentChanged, useRecruitmentSettings, type SettingsView } from './recruitmentStore';
 import { PeoplePicker, useAccountHolders, useNameOf } from './parts';
 
-const newDeputyship = (): Deputyship => ({ id: `dep-${Date.now().toString(36)}`, title: '', personId: null, departments: [] });
+export const newDeputyship = (): Deputyship => ({ id: `dep-${Date.now().toString(36)}`, title: '', personId: null, departments: [] });
 
 /** One deputyship: its name, its deputy and the units under it (a unit is under one deputyship at most). */
-const DeputyEditor: React.FC<{
+export const DeputyEditor: React.FC<{
   deputy: Deputyship;
   departments: string[];
   takenElsewhere: Map<string, string>;
@@ -172,7 +172,7 @@ const CommitteeEditor: React.FC<{ label: string; value: Committee; disabled: boo
 };
 
 /** Each unit with its head (set on the unit's page) and its deputyship, so a missing head shows at once. */
-const UnitTable: React.FC<{ settings: RecruitmentSettings; departments: string[] }> = ({ settings, departments }) => {
+export const UnitTable: React.FC<{ settings: Pick<RecruitmentSettings, 'deputies'>; departments: string[]; note?: string }> = ({ settings, departments, note }) => {
   const { departmentPages, setActiveTab } = usePortal();
   const nameOf = useNameOf();
   return (
@@ -181,7 +181,7 @@ const UnitTable: React.FC<{ settings: RecruitmentSettings; departments: string[]
         <thead>
           <tr className="text-right text-xs text-muted border-b border-line">
             <th className="py-2 font-bold">واحد</th>
-            <th className="py-2 font-bold">مسئول واحد (درخواست‌دهنده)</th>
+            <th className="py-2 font-bold">مسئول واحد</th>
             <th className="py-2 font-bold">معاونت</th>
           </tr>
         </thead>
@@ -201,7 +201,7 @@ const UnitTable: React.FC<{ settings: RecruitmentSettings; departments: string[]
           })}
         </tbody>
       </table>
-      <p className="text-xs text-muted mt-2">مسئول هر واحد در صفحهٔ همان واحد یا در «مدیریت کارکنان» تعیین می‌شود. واحدی که مسئول ندارد فقط با مدیر جذب درخواست نیرو می‌فرستد.</p>
+      <p className="text-xs text-muted mt-2">{note ?? 'مسئول هر واحد در صفحهٔ همان واحد یا در «مدیریت کارکنان» تعیین می‌شود. واحدی که مسئول ندارد فقط با مدیر جذب درخواست نیرو می‌فرستد.'}</p>
     </div>
   );
 };
@@ -253,7 +253,7 @@ export const RecruitmentSettingsView: React.FC = () => {
 
   return (
     <div className="space-y-6">
-      <PageHeader icon={<Settings2 />} title="تنظیمات جذب" description="چه کسی در هر مرحلهٔ درخواست نیرو تأیید می‌کند. تغییرها روی درخواست‌های در جریان هم اثر دارد.">
+      <PageHeader icon={<Settings2 />} title="تنظیمات جذب" description="چه کسی در هر مرحلهٔ درخواست نیرو تأیید می‌کند. تغییرها روی درخواست‌های در جریان هم اثر دارد. معاونت‌ها، مدیر منابع انسانی و مدیرعامل همان «ساختار سازمانی» بخش اداری و منابع انسانی است و تغییر در یکی، در دیگری هم دیده می‌شود.">
         {back}
         {!readOnly && (
           <button type="button" onClick={save} disabled={saving} className={primaryButtonClass}>
