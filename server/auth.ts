@@ -159,6 +159,7 @@ const GUEST_READABLE = [
   /^\/documents\/[^/]+\/versions$/,
   /^\/guides$/,
   /^\/department_pages$/,
+  /^\/orgchart$/,
   /^\/search$/,
   /^\/employees$/,
   /^\/new_colleagues$/,
