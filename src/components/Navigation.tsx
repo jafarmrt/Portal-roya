@@ -55,6 +55,8 @@ interface NavItem {
   badgeColor?: string;
   /** On narrower desktop screens only the icon is shown, so the bar stays on one line. */
   compact?: boolean;
+  /** A shorter name for the desktop bar; menus, the phone drawer and screen readers keep `label`. */
+  barLabel?: string;
   /** The badge only labels the page («جدید»، «پیش‌نمایش»); nothing in it waits for this person. */
   labelOnly?: boolean;
 }
@@ -93,7 +95,7 @@ const EntryFace: React.FC<{ entry: NavEntry; activeTab: ActiveTab; open?: boolea
     return (
       <>
         {item.icon}
-        <span className={item.compact ? 'hidden xl:inline' : undefined}>{item.label}</span>
+        <span className={item.compact ? 'hidden xl:inline' : undefined}>{item.barLabel ?? item.label}</span>
         <Badge item={item} className="text-xs px-1.5 py-0.2" />
       </>
     );
@@ -318,6 +320,7 @@ export const Navigation: React.FC<NavigationProps> = ({ isMobileNavOpen, onClose
       : [{
           id: 'hr',
           label: 'اداری و منابع انسانی',
+          barLabel: 'اداری',
           icon: <FileSignature className="w-4 h-4" />,
           badge: hr.waiting > 0 ? `${toPersianDigits(hr.waiting)} منتظر` : undefined,
           badgeColor: 'bg-amber-400 text-amber-950'
@@ -469,8 +472,8 @@ export const Navigation: React.FC<NavigationProps> = ({ isMobileNavOpen, onClose
                   key={item.id}
                   onClick={() => setActiveTab(item.id)}
                   aria-current={isActive ? 'page' : undefined}
-                  aria-label={item.compact ? item.label : undefined}
-                  title={item.compact ? item.label : undefined}
+                  aria-label={item.compact || item.barLabel ? item.label : undefined}
+                  title={item.compact || item.barLabel ? item.label : undefined}
                   className={`${desktopButtonClass(isActive)} shrink-0`}
                 >
                   <EntryFace entry={entry} activeTab={activeTab} />

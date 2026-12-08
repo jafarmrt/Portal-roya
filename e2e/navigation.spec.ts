@@ -34,7 +34,8 @@ test.describe('desktop menu of an administrator', () => {
 
   test('has no «بیشتر» when everything fits', async ({ page }) => {
     // The bar is as wide as the page content; here it is widened to show that it then holds every page.
-    await page.setViewportSize({ width: 1920, height: 800 });
+    // (An administrator's bar, with «اداری» and two pages marked «پیش‌نمایش», needs a bit more than 1920px.)
+    await page.setViewportSize({ width: 2400, height: 800 });
     await page.goto('/#dashboard');
     await expect(mainMenu(page).getByRole('button', { name: /بیشتر/ })).toBeVisible();
     await page.evaluate(() => document.querySelector('nav[aria-label="منوی اصلی"] .max-w-7xl')?.classList.replace('max-w-7xl', 'max-w-none'));
