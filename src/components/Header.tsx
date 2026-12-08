@@ -233,9 +233,11 @@ export const Header: React.FC<HeaderProps> = ({ onToggleMobileNav, isMobileNavOp
                           <div className="flex items-center gap-2">
                             <Bell className="w-4 h-4 text-brand-strong" />
                             <span className="font-bold text-sm text-ink-strong">اعلان‌های من</span>
-                            <span className="text-xs bg-surface text-brand-strong px-2 py-0.5 rounded-full font-bold">
-                              {toPersianDigits(userNotifications.length)}
-                            </span>
+                            {unreadCount > 0 && (
+                              <span className="text-xs bg-surface text-brand-strong px-2 py-0.5 rounded-full font-bold">
+                                {toPersianDigits(unreadCount > 99 ? '99+' : unreadCount)} نخوانده
+                              </span>
+                            )}
                           </div>
                           {unreadCount > 0 && (
                             <button
