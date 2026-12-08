@@ -1,0 +1,1298 @@
+import { and, asc, desc, eq, inArray, isNotNull, isNull, like, or, sql } from 'drizzle-orm';
+import { Router } from 'express';
+import { z } from 'zod';
+import { isValidJalaliDate, toJalali, toPersianDigits } from '../../shared/jalali.js';
+import {
+  AMOUNT_MAX,
+  AMOUNT_STEPS,
+  type AdvanceData,
+  type BatchStatus,
+  BULK_FORMS,
+  COMMENT_MAX,
+  batchLabel,
+  formatRial,
+  HR_DECISIONS,
+  HR_FORMS,
+  HR_STEP_SIGNERS,
+  type HrAction,
+  hrChain,
+  type HrFormId,
+  hrNumber,
+  type HrSettings,
+  hrSettings,
+  type HrStatus,
+  type HrStep,
+  inProbation,
+  isApprovalStep,
+  isListDay,
+  JALALI_MONTH_RE,
+  LIST_DAY_MAX,
+  LIST_DAYS_MAX,
+  MAX_PER_MONTH_LIMIT,
+  MISSION_COSTS_MAX,
+  type MissionData,
+  missionTotal,
+  MONEY_STEPS,
+  nextListDay,
+  NOTE_MAX,
+  ORG_ROLE_MAX,
+  ORG_ROLES,
+  type OrgStructure,
+  PROBATION_MONTHS_MAX,
+  REFERENCE_MAX,
+  REMIND_AFTER_WORKDAYS,
+  REMIND_HOUR,
+  SHORT_MAX,
+} from '../../shared/hrServices.js';
+import { DEPUTIES_MAX, DEPUTY_TITLE_MAX } from '../../shared/recruitment.js';
+import { audit } from '../audit.js';
+import { can, type SessionUser } from '../auth.js';
+import { isDayOff } from '../dayWeek.js';
+import { db } from '../db/index.js';
+import { departmentPages, employees, hrBatches, hrEvents, hrRequests, settings } from '../db/schema.js';
+import { broadcastChange } from '../events.js';
+import { HttpError, currentUser, newId, parse, route } from '../http.js';
+import { createNotifications } from '../notify.js';
+import { loadOrgStructure, saveOrgStructure } from '../orgStructure.js';
+import { fullName } from '../serializers.js';
+import { ensureSettings } from '../settings.js';
+import { activePeople, type People, person, shorten, workdaysBetween } from './recruitment.js';
+
+// «اداری و منابع انسانی»: the forms colleagues send, their approval chains, and the advance list HR sends
+// to finance. Everyone who sees the part may send its forms; a request is read only by the people it is
+// for, the people of its chain and HR. Every rule is checked here; the pages only show what these answers allow.
+
+export const hrRouter = Router();
+
+type RequestRow = typeof hrRequests.$inferSelect;
+type BatchRow = typeof hrBatches.$inferSelect;
+
+export async function loadHrSettings(): Promise<HrSettings & { lastListReminder?: string }> {
+  const [row] = await db.select({ hr: settings.hrServices }).from(settings).where(eq(settings.id, 'global'));
+  return { ...hrSettings(row?.hr), lastListReminder: row?.hr?.lastListReminder };
+}
+
+/** What one person may do in this part, worked out once per request. */
+interface Access {
+  viewer: SessionUser;
+  org: OrgStructure;
+  hr: HrSettings;
+  people: People;
+  /** Each unit's head (the «مسئول واحد» of its page), if they can still sign in. */
+  heads: Map<string, string>;
+  /** «مدیریت اداری و منابع انسانی». */
+  manage: boolean;
+  hrManager: boolean;
+  financeManager: boolean;
+  payer: boolean;
+  /** Reads every request: HR's managers and the holders of «مدیریت اداری و منابع انسانی». */
+  seesAll: boolean;
+  /** Units the person heads, and units under their deputyships. */
+  headed: string[];
+  deputyOf: string[];
+}
+
+async function accessOf(viewer: SessionUser): Promise<Access> {
+  const [org, hr, people, pages] = await Promise.all([
+    loadOrgStructure(),
+    loadHrSettings(),
+    activePeople(),
+    db.select({ department: departmentPages.department, headId: departmentPages.headId }).from(departmentPages).where(isNotNull(departmentPages.headId)),
+  ]);
+  const heads = new Map(pages.filter((p) => p.headId && people.has(p.headId)).map((p) => [p.department, p.headId!]));
+  const manage = can(viewer, 'hr.manage');
+  const hrManager = org.hrManagerIds.includes(viewer.id);
+  return {
+    viewer,
+    org,
+    hr,
+    people,
+    heads,
+    manage,
+    hrManager,
+    financeManager: org.financeManagerIds.includes(viewer.id),
+    payer: org.paymentIds.includes(viewer.id),
+    seesAll: manage || hrManager,
+    headed: [...heads.entries()].filter(([, id]) => id === viewer.id).map(([d]) => d),
+    deputyOf: org.deputies.filter((d) => d.personId === viewer.id).flatMap((d) => d.departments),
+  };
+}
+
+/** Whoever the settings name for a step of this request, if they can still sign in. */
+function approversOf(access: Access, r: Pick<RequestRow, 'department' | 'subjectId' | 'requesterId'>, step: HrStep): string[] {
+  const { org } = access;
+  const ids =
+    step === 'unitHead'
+      ? [access.heads.get(r.department)]
+      : step === 'deputy'
+        ? [org.deputies.find((d) => d.personId && d.departments.includes(r.department))?.personId]
+        : step === 'hr'
+          ? org.hrManagerIds
+          : step === 'finance'
+            ? org.financeManagerIds
+            : step === 'payment'
+              ? org.paymentIds
+              : // A colleague without a portal account cannot confirm; whoever sent the mission for them does.
+                [r.subjectId && access.people.has(r.subjectId) ? r.subjectId : r.requesterId];
+  return [...new Set(ids.filter((id): id is string => Boolean(id) && access.people.has(id!)))];
+}
+
+/** Who signs a step: nobody approves a request they sent or that is for them. */
+function signersOf(access: Access, r: Pick<RequestRow, 'department' | 'subjectId' | 'requesterId'>, step: HrStep) {
+  const approvers = approversOf(access, r, step);
+  return isApprovalStep(step) ? approvers.filter((id) => id !== r.requesterId && id !== r.subjectId) : approvers;
+}
+
+/** An approval step whose only approvers are the requester or the person it is for passes on to the next one. */
+function passesItself(access: Access, r: Pick<RequestRow, 'department' | 'subjectId' | 'requesterId'>, step: HrStep) {
+  if (!isApprovalStep(step)) return false;
+  const approvers = approversOf(access, r, step);
+  return approvers.length > 0 && signersOf(access, r, step).length === 0;
+}
+
+const currentStep = (r: Pick<RequestRow, 'status' | 'steps' | 'stepIndex'>): HrStep | null => (r.status === 'pending' ? (r.steps[r.stepIndex] ?? null) : null);
+
+/** Who the request waits on now: the signers of its step, or its requester when it came back for correction. */
+function waitingOn(access: Access, r: RequestRow): string[] {
+  if (r.status === 'returned') return r.requesterId && access.people.has(r.requesterId) ? [r.requesterId] : [];
+  const step = currentStep(r);
+  return step ? signersOf(access, r, step) : [];
+}
+
+/** A money step of a request with no money is passed over. */
+const skipped = (r: Pick<RequestRow, 'amount'>, step: HrStep) => MONEY_STEPS.includes(step) && r.amount <= 0;
+
+const isMine = (access: Access, r: Pick<RequestRow, 'requesterId' | 'subjectId'>) => r.requesterId === access.viewer.id || r.subjectId === access.viewer.id;
+
+/**
+ * Whether the viewer reads a request: the people it is for, HR, whoever its chain reached (unit head,
+ * deputy, finance), finance for the advances in a list, and anyone who once acted on it.
+ */
+function sees(access: Access, r: RequestRow, acted: Set<string>) {
+  if (access.seesAll || isMine(access, r) || acted.has(r.id)) return true;
+  const me = access.viewer.id;
+  // The steps it got to: all of them once it is through, up to the one it stopped at otherwise.
+  const reached = r.status === 'approved' || r.status === 'done' ? r.steps : r.steps.slice(0, r.stepIndex + 1);
+  if (reached.some((step) => step !== 'receipt' && approversOf(access, r, step).includes(me))) return true;
+  return Boolean(r.batchId) && (access.financeManager || access.payer);
+}
+
+async function actedOn(viewerId: string) {
+  const rows = await db
+    .selectDistinct({ id: hrEvents.recordId })
+    .from(hrEvents)
+    .where(and(eq(hrEvents.recordType, 'request'), eq(hrEvents.actorId, viewerId)));
+  return new Set(rows.map((r) => r.id));
+}
+
+const daysSince = (from: Date, now = new Date()) => Math.max(0, Math.floor((now.getTime() - from.getTime()) / 86_400_000));
+
+function serialize(r: RequestRow, access: Access, batches: Map<string, BatchRow>, now = new Date()) {
+  const step = currentStep(r);
+  const waiting = waitingOn(access, r);
+  const batch = r.batchId ? batches.get(r.batchId) : undefined;
+  const finished = r.status === 'approved' || r.status === 'done';
+  return {
+    id: r.id,
+    form: r.form,
+    number: r.number,
+    requester: { id: r.requesterId, name: r.requesterName },
+    subject: { id: r.subjectId, name: r.subjectName, code: r.subjectCode, position: r.subjectPosition },
+    department: r.department,
+    requestDate: r.requestDate,
+    data: r.data,
+    requestedAmount: r.requestedAmount,
+    amount: r.amount,
+    status: r.status,
+    steps: r.steps.map((s, i) => ({
+      step: s,
+      state: skipped(r, s) ? 'skipped' : finished || i < r.stepIndex ? 'done' : i === r.stepIndex && r.status === 'pending' ? 'current' : 'later',
+      approvers: (isApprovalStep(s) ? signersOf(access, r, s) : approversOf(access, r, s)).map((id) => person(access.people, id)!),
+    })),
+    currentStep: step,
+    stepSince: r.stepSince.toISOString(),
+    waitingOn: waiting.map((id) => person(access.people, id)).filter(Boolean),
+    waitingOnMe: waiting.includes(access.viewer.id),
+    mine: isMine(access, r),
+    // A step nobody can act on (no one set, or they left) is shown so it is fixed in the settings.
+    stuck: r.status === 'pending' && waiting.length === 0,
+    daysWaiting: daysSince(r.stepSince, now),
+    batch: batch ? { id: batch.id, number: batch.number, status: batch.status, listDate: batch.listDate, paidDate: batch.paidDate } : null,
+    // An approved advance not yet in a list goes in the next one.
+    nextListDate: r.form === 'advance' && r.status === 'approved' && !r.batchId ? nextListDay(access.hr.listDays, toJalali(now)) : null,
+    paymentRef: r.paymentRef,
+    paidAt: r.paidAt?.toISOString() ?? null,
+    formCode: r.formCode,
+    formRevision: r.formRevision,
+    createdAt: r.createdAt.toISOString(),
+    updatedAt: r.updatedAt.toISOString(),
+  };
+}
+
+/** What the viewer may do with a request, beyond reading it. */
+function allowed(access: Access, r: RequestRow) {
+  const step = currentStep(r);
+  const waitsOnMe = waitingOn(access, r).includes(access.viewer.id);
+  const mine = r.requesterId === access.viewer.id;
+  const cancellable = r.status === 'pending' || r.status === 'returned' || (r.form === 'advance' && r.status === 'approved' && !r.batchId);
+  return {
+    decide: Boolean(step && isApprovalStep(step) && waitsOnMe),
+    setAmount: Boolean(step && waitsOnMe && AMOUNT_STEPS[r.form].includes(step)),
+    pay: step === 'payment' && waitsOnMe,
+    receive: step === 'receipt' && waitsOnMe,
+    edit: r.status === 'returned' && mine,
+    cancel: cancellable && (mine || access.manage),
+  };
+}
+
+async function batchMap(ids: (string | null)[]) {
+  const wanted = [...new Set(ids.filter((id): id is string => Boolean(id)))];
+  if (wanted.length === 0) return new Map<string, BatchRow>();
+  const rows = await db.select().from(hrBatches).where(inArray(hrBatches.id, wanted));
+  return new Map(rows.map((b) => [b.id, b]));
+}
+
+async function requestOf(id: string) {
+  const [row] = await db.select().from(hrRequests).where(eq(hrRequests.id, id));
+  return row;
+}
+
+/** The request if this viewer may read it; otherwise «not found», so its existence is not given away. */
+async function visibleRequest(access: Access, id: string) {
+  const r = await requestOf(id);
+  if (!r || !sees(access, r, await actedOn(access.viewer.id))) throw new HttpError(404, 'این درخواست پیدا نشد.');
+  return r;
+}
+
+async function addEvent(
+  recordType: 'request' | 'batch',
+  recordId: string,
+  actor: Pick<SessionUser, 'id' | 'firstName' | 'lastName' | 'position'>,
+  action: HrAction,
+  extra: { step?: HrStep | null; comment?: string; amount?: number | null } = {},
+) {
+  await db.insert(hrEvents).values({
+    recordType,
+    recordId,
+    step: extra.step ?? null,
+    action,
+    actorId: actor.id,
+    actorName: fullName(actor),
+    actorPosition: actor.position,
+    comment: extra.comment ?? '',
+    amount: extra.amount ?? null,
+  });
+}
+
+const titleOf = (r: Pick<RequestRow, 'form' | 'subjectName' | 'number'>) => `${HR_FORMS[r.form].label} ${r.subjectName} (شمارهٔ ${toPersianDigits(r.number)})`;
+
+async function tell(ids: (string | null | undefined)[], linkId: string, title: string, message: string, actorId?: string, email = false) {
+  const to = [...new Set(ids.filter((id): id is string => Boolean(id) && id !== actorId))];
+  await createNotifications(to, { title, message, type: 'hr', linkTab: 'hr', linkId }, { email });
+}
+
+const conflict = () => new HttpError(409, 'وضعیت این درخواست همین حالا عوض شد. صفحه را تازه کنید.');
+
+/**
+ * Moves a request into step `index`, passing over the steps it does not need: money steps when there is
+ * no money, and approval steps only the requester (or the person it is for) could sign. Past the last step
+ * an advance is approved (it waits for the list) and a mission is done. The update only lands while the
+ * request is still where `expected` says, so two quick taps never move it twice.
+ */
+async function enterStep(
+  r: RequestRow,
+  index: number,
+  actor: SessionUser,
+  access: Access,
+  expected: { status: HrStatus; stepIndex: number },
+  extra: Partial<RequestRow> = {},
+  lead?: { action: HrAction; step?: HrStep | null; comment?: string; amount?: number | null },
+) {
+  const next = { ...r, ...extra };
+  let i = index;
+  const passed: HrStep[] = [];
+  while (i < next.steps.length) {
+    const step = next.steps[i];
+    if (skipped(next, step)) i++;
+    else if (passesItself(access, next, step)) {
+      passed.push(step);
+      i++;
+    } else break;
+  }
+  const done = i >= next.steps.length;
+  const now = new Date();
+  const [moved] = await db
+    .update(hrRequests)
+    .set({
+      ...extra,
+      status: done ? (next.form === 'advance' ? 'approved' : 'done') : 'pending',
+      stepIndex: done ? next.steps.length : i,
+      stepSince: now,
+      remindedAt: null,
+      updatedAt: now,
+    })
+    .where(and(eq(hrRequests.id, r.id), eq(hrRequests.status, expected.status), eq(hrRequests.stepIndex, expected.stepIndex)))
+    .returning();
+  if (!moved) throw conflict();
+  if (lead) await addEvent('request', moved.id, actor, lead.action, lead);
+  for (const step of passed) await addEvent('request', moved.id, actor, 'auto_approved', { step });
+  return moved;
+}
+
+/** Tells whoever the request now waits on, or the people it is for once it is through. */
+async function announce(r: RequestRow, actor: SessionUser, access: Access) {
+  const label = HR_FORMS[r.form].label;
+  if (r.status === 'approved') {
+    const listDate = nextListDay(access.hr.listDays, toJalali(new Date()));
+    await tell(
+      [r.requesterId, r.subjectId],
+      r.id,
+      `${label} شما تأیید شد`,
+      `درخواست ${titleOf(r)} به مبلغ ${formatRial(r.amount)} ریال تأیید شد و در فهرست مساعدهٔ ${toPersianDigits(listDate)} برای مالی فرستاده می‌شود.`,
+      actor.id,
+    );
+    return;
+  }
+  if (r.status === 'done') {
+    await tell([r.requesterId, r.subjectId], r.id, `${label} انجام شد`, `درخواست ${titleOf(r)} همهٔ مرحله‌ها را گذراند.`, actor.id);
+    return;
+  }
+  const step = currentStep(r);
+  if (!step) return;
+  const waiting = waitingOn(access, r);
+  if (step === 'receipt') {
+    await tell(waiting, r.id, 'مساعدهٔ مأموریت پرداخت شد', `مبلغ ${formatRial(r.amount)} ریال برای ${titleOf(r)} پرداخت شد. وقتی آن را گرفتید «دریافت شد» را بزنید.`);
+    return;
+  }
+  await tell(
+    waiting,
+    r.id,
+    step === 'payment' ? `منتظر پرداخت: ${label} ${r.subjectName}` : `منتظر تأیید شما: ${label} ${r.subjectName}`,
+    step === 'payment'
+      ? `مساعدهٔ ${titleOf(r)} به مبلغ ${formatRial(r.amount)} ریال برای پرداخت تأیید شد. بعد از پرداخت، «پرداخت شد» را با شمارهٔ سند بزنید.`
+      : `${r.requesterName} درخواست ${titleOf(r)} را فرستاده است. برای تأیید، برگشت یا رد، «اداری و منابع انسانی» را باز کنید.`,
+    actor.id,
+    true,
+  );
+}
+
+/** The role a step needs, as the settings name it. */
+const STEP_ROLE_LABELS: Record<HrStep, string> = {
+  unitHead: 'مسئول واحد',
+  deputy: 'معاونت',
+  hr: 'مدیر اداری و منابع انسانی',
+  finance: 'مدیر مالی',
+  payment: 'ثبت پرداخت در مالی',
+  receipt: 'دریافت‌کننده',
+};
+
+/** Every step a request will need someone for has someone before it is sent. */
+function requireApprovers(access: Access, r: Pick<RequestRow, 'form' | 'department' | 'subjectId' | 'requesterId' | 'steps' | 'amount'>) {
+  const needed = r.steps.filter((s) => s !== 'receipt' && !skipped(r, s));
+  // An advance goes to finance in the list, so finance must be there too.
+  if (r.form === 'advance') needed.push('finance', 'payment');
+  for (const step of needed) {
+    if (approversOf(access, r, step).length === 0) {
+      throw new HttpError(400, `در «ساختار سازمانی» برای «${STEP_ROLE_LABELS[step]}» کسی تعیین نشده است. لطفاً به منابع انسانی خبر دهید.`);
+    }
+  }
+}
+
+// ——— The forms' fields ———
+
+const amountField = z.number({ error: 'مبلغ را به ریال بنویسید.' }).int('مبلغ باید عدد صحیح ریال باشد.').min(0).max(AMOUNT_MAX, 'مبلغ بیش از حد بزرگ است.');
+const monthField = z.string().regex(JALALI_MONTH_RE, 'ماه را درست انتخاب کنید.');
+const dateField = z.string().refine(isValidJalaliDate, 'تاریخ را درست وارد کنید.');
+
+const advanceSchema = z.object({
+  form: z.literal('advance'),
+  amount: amountField.min(1, 'مبلغ مساعده را بنویسید.'),
+  month: monthField,
+  deductMonth: monthField,
+  note: z.string().trim().max(NOTE_MAX).optional().default(''),
+});
+
+const missionSchema = z.object({
+  form: z.literal('mission'),
+  /** A unit head (or deputy, or HR) may send a mission for a colleague of their unit. */
+  subjectId: z.string().min(1).max(100).optional(),
+  destination: z.string().trim().min(1, 'شهرستان یا کشور مقصد را بنویسید.').max(SHORT_MAX),
+  purpose: z.string().trim().min(1, 'بنویسید مأموریت برای چیست.').max(NOTE_MAX),
+  fromDate: dateField,
+  toDate: dateField,
+  costs: z
+    .array(
+      z.object({
+        title: z.string().trim().min(1, 'شرح هر هزینه را بنویسید.').max(SHORT_MAX),
+        basis: z.string().trim().max(SHORT_MAX).optional().default(''),
+        amount: amountField,
+        note: z.string().trim().max(SHORT_MAX).optional().default(''),
+      }),
+    )
+    .max(MISSION_COSTS_MAX),
+});
+
+const formSchema = z.discriminatedUnion('form', [advanceSchema, missionSchema]);
+type FormInput = z.infer<typeof formSchema>;
+const resubmitSchema = z.intersection(formSchema, z.object({ comment: z.string().trim().max(COMMENT_MAX).optional().default('') }));
+
+const decisionSchema = z.object({
+  decision: z.enum(HR_DECISIONS),
+  comment: z.string().trim().max(COMMENT_MAX).optional().default(''),
+  amount: amountField.optional(),
+});
+const reasonSchema = z.object({ comment: z.string().trim().min(1, 'علت را بنویسید.').max(COMMENT_MAX) });
+const paidSchema = z.object({ reference: z.string().trim().max(REFERENCE_MAX).optional().default(''), comment: z.string().trim().max(COMMENT_MAX).optional().default('') });
+const receivedSchema = z.object({ comment: z.string().trim().max(COMMENT_MAX).optional().default('') });
+const bulkSchema = z.object({ ids: z.array(z.string().min(1).max(100)).min(1).max(200) });
+
+/** The units whose colleagues this person may send a mission for. */
+function fileForDepartments(access: Access, departments: string[]) {
+  if (access.seesAll) return departments;
+  return [...new Set([...access.headed, ...access.deputyOf])];
+}
+
+const ADVANCE_WAITING = 'درخواست مساعدهٔ قبلی شما هنوز به فهرست مساعده نرفته است. اگر مبلغ را می‌خواهید عوض کنید، همان را لغو کنید و دوباره بفرستید.';
+const unlisted = (r: Pick<RequestRow, 'status' | 'batchId'>) => r.status === 'pending' || r.status === 'returned' || (r.status === 'approved' && !r.batchId);
+
+/** The reason a colleague cannot ask for another advance yet: the last one has not gone in a list. */
+async function advanceWaiting(subjectId: string) {
+  const rows = await db
+    .select({ status: hrRequests.status, batchId: hrRequests.batchId })
+    .from(hrRequests)
+    .where(and(eq(hrRequests.form, 'advance'), eq(hrRequests.subjectId, subjectId), inArray(hrRequests.status, ['pending', 'returned', 'approved'])));
+  return rows.some(unlisted) ? ADVANCE_WAITING : null;
+}
+
+/** Advances a colleague already asked for against a month, and the one still waiting for the list. */
+async function advanceLimits(access: Access, subjectId: string, month: string, except?: string) {
+  const rows = await db
+    .select({ id: hrRequests.id, status: hrRequests.status, batchId: hrRequests.batchId, data: hrRequests.data })
+    .from(hrRequests)
+    .where(and(eq(hrRequests.form, 'advance'), eq(hrRequests.subjectId, subjectId)));
+  const live = rows.filter((r) => r.id !== except && r.status !== 'rejected' && r.status !== 'cancelled');
+  if (live.some(unlisted)) throw new HttpError(400, ADVANCE_WAITING);
+  const sameMonth = live.filter((r) => (r.data as Partial<AdvanceData>).month === month).length;
+  if (sameMonth >= access.hr.maxPerMonth) {
+    throw new HttpError(400, `از حقوق هر ماه حداکثر ${toPersianDigits(access.hr.maxPerMonth)} بار مساعده داده می‌شود.`);
+  }
+}
+
+/** Why this person cannot ask for an advance now, or null. */
+function advanceBlocked(access: Access, subject: Pick<SessionUser, 'hireDate'>) {
+  if (inProbation(subject.hireDate, toJalali(new Date()), access.hr.probationMonths)) {
+    return `در ${toPersianDigits(access.hr.probationMonths)} ماه اول همکاری (دورهٔ آزمایشی) مساعده داده نمی‌شود.`;
+  }
+  return null;
+}
+
+interface Built {
+  subject: { id: string; firstName: string; lastName: string; position: string; department: string; employeeCode: string };
+  data: AdvanceData | MissionData;
+  amount: number;
+}
+
+/** Checks a form's fields and works out whom it is for and its amount. */
+async function build(access: Access, input: FormInput, except?: RequestRow): Promise<Built> {
+  const viewer = access.viewer;
+  if (input.form === 'advance') {
+    const subject = except?.subjectId && except.subjectId !== viewer.id ? undefined : viewer;
+    if (!subject) throw new HttpError(403, 'مساعده را فقط خود همکار درخواست می‌کند.');
+    const blocked = advanceBlocked(access, subject);
+    if (blocked) throw new HttpError(400, blocked);
+    await advanceLimits(access, subject.id, input.month, except?.id);
+    return {
+      subject,
+      data: { month: input.month, deductMonth: input.deductMonth, note: input.note },
+      amount: input.amount,
+    };
+  }
+  if (input.toDate < input.fromDate) throw new HttpError(400, 'تاریخ پایان مأموریت پیش از تاریخ شروع آن است.');
+  let subject: Built['subject'] = viewer;
+  if (input.subjectId && input.subjectId !== viewer.id) {
+    const [other] = await db.select().from(employees).where(eq(employees.id, input.subjectId));
+    if (!other?.isActive) throw new HttpError(400, 'همکار مأموریت پیدا نشد.');
+    const units = fileForDepartments(access, (await ensureSettings()).departments);
+    if (!units.includes(other.department)) throw new HttpError(403, 'فقط برای همکاران واحد خودتان می‌توانید مأموریت بفرستید.');
+    subject = other;
+  }
+  const costs = input.costs.filter((c) => c.amount > 0 || c.basis || c.note);
+  return {
+    subject,
+    data: { destination: input.destination, purpose: input.purpose, fromDate: input.fromDate, toDate: input.toDate, costs },
+    amount: missionTotal(costs),
+  };
+}
+
+async function nextNumber(form: HrFormId, year: string) {
+  const [{ count }] = await db
+    .select({ count: sql<number>`count(*)::int` })
+    .from(hrRequests)
+    .where(and(eq(hrRequests.form, form), like(hrRequests.number, `${year}/%`)));
+  return hrNumber(year, count + 1);
+}
+
+/** Requests that wait on this person, and lists of advances that do; for the menu badge and the dashboard. */
+async function waitingItems(access: Access) {
+  const open = await db.select().from(hrRequests).where(inArray(hrRequests.status, ['pending', 'returned']));
+  const items: { id: string; kind: 'request' | 'batch'; title: string; detail: string; since: string; returned: boolean }[] = [];
+  for (const r of open) {
+    if (!waitingOn(access, r).includes(access.viewer.id)) continue;
+    const step = currentStep(r);
+    items.push({
+      id: r.id,
+      kind: 'request',
+      title: `${HR_FORMS[r.form].label} ${r.subjectName}`,
+      detail: r.status === 'returned' ? 'برگشت برای اصلاح' : step === 'receipt' ? 'تأیید دریافت مساعده' : step === 'payment' ? 'منتظر پرداخت' : 'منتظر تأیید شما',
+      since: r.stepSince.toISOString(),
+      returned: r.status === 'returned',
+    });
+  }
+  if (access.financeManager || access.payer) {
+    const lists = await db.select().from(hrBatches).where(inArray(hrBatches.status, ['finance', 'payment']));
+    for (const b of lists) {
+      if (!batchWaitingOn(access, b).includes(access.viewer.id)) continue;
+      items.push({
+        id: b.id,
+        kind: 'batch',
+        title: `${batchLabel(b.number)} مساعده`,
+        detail: b.status === 'finance' ? 'منتظر تأیید شما' : 'منتظر واریز',
+        since: b.stepSince.toISOString(),
+        returned: false,
+      });
+    }
+  }
+  return items.sort((a, b) => a.since.localeCompare(b.since));
+}
+
+/** Who a list waits on: the finance manager to approve it, then finance to pay it. */
+function batchWaitingOn(access: Access, b: Pick<BatchRow, 'status'>) {
+  const ids = b.status === 'finance' ? access.org.financeManagerIds : b.status === 'payment' ? access.org.paymentIds : [];
+  return ids.filter((id) => access.people.has(id));
+}
+
+/** Approved advances not in a list yet, for HR to close the next one. */
+const advancePool = () =>
+  db
+    .select()
+    .from(hrRequests)
+    .where(and(eq(hrRequests.form, 'advance'), eq(hrRequests.status, 'approved'), isNull(hrRequests.batchId)))
+    .orderBy(asc(hrRequests.updatedAt));
+
+/** Whether this person sees the advance lists: HR (who closes them), finance (who approves and pays them). */
+const seesLists = (access: Access) => access.seesAll || access.financeManager || access.payer;
+
+hrRouter.get(
+  '/hr/summary',
+  route(async (req, res) => {
+    const viewer = currentUser(req);
+    const access = await accessOf(viewer);
+    const items = await waitingItems(access);
+    const today = toJalali(new Date());
+    const portal = await ensureSettings();
+    // The person's own requests still on their way, for the dashboard card.
+    const own = await db
+      .select()
+      .from(hrRequests)
+      .where(and(or(eq(hrRequests.requesterId, viewer.id), eq(hrRequests.subjectId, viewer.id)), inArray(hrRequests.status, ['pending', 'returned', 'approved'])))
+      .orderBy(desc(hrRequests.createdAt))
+      .limit(5);
+    const ownBatches = await batchMap(own.map((r) => r.batchId));
+    res.json({
+      canManage: access.manage,
+      canPrepareList: access.seesAll,
+      seesLists: seesLists(access),
+      approver: access.hrManager || access.financeManager || access.payer || access.headed.length > 0 || access.deputyOf.length > 0,
+      waiting: items.length,
+      items: items.slice(0, 20),
+      forms: {
+        advance: { blocked: advanceBlocked(access, viewer) ?? (await advanceWaiting(viewer.id)) },
+        mission: { blocked: null },
+      },
+      fileFor: fileForDepartments(access, portal.departments),
+      listDays: access.hr.listDays,
+      nextListDate: nextListDay(access.hr.listDays, today),
+      pool: access.seesAll ? (await advancePool()).length : 0,
+      attendanceUrl: access.hr.attendanceUrl,
+      mine: own.map((r) => serialize(r, access, ownBatches)),
+    });
+  }),
+);
+
+/** The requests this person may read, newest first (the inbox and «درخواست‌های من» are made from it). */
+hrRouter.get(
+  '/hr/requests',
+  route(async (req, res) => {
+    const access = await accessOf(currentUser(req));
+    const acted = await actedOn(access.viewer.id);
+    const rows = await db.select().from(hrRequests).orderBy(desc(hrRequests.createdAt)).limit(1000);
+    const visible = rows.filter((r) => sees(access, r, acted));
+    const batches = await batchMap(visible.map((r) => r.batchId));
+    res.json({ requests: visible.map((r) => serialize(r, access, batches)) });
+  }),
+);
+
+hrRouter.get(
+  '/hr/requests/:id',
+  route(async (req, res) => {
+    const access = await accessOf(currentUser(req));
+    const r = await visibleRequest(access, req.params.id);
+    const events = await db
+      .select()
+      .from(hrEvents)
+      .where(and(eq(hrEvents.recordType, 'request'), eq(hrEvents.recordId, r.id)))
+      .orderBy(asc(hrEvents.createdAt), asc(hrEvents.id));
+    res.json({
+      ...serialize(r, access, await batchMap([r.batchId])),
+      events: events.map((e) => ({
+        id: e.id,
+        step: e.step,
+        action: e.action,
+        actorName: e.actorName,
+        actorPosition: e.actorPosition,
+        comment: e.comment,
+        amount: e.amount,
+        at: e.createdAt.toISOString(),
+      })),
+      can: allowed(access, r),
+    });
+  }),
+);
+
+/** The chain a form would go through for this person, with names, before it is sent. */
+hrRouter.get(
+  '/hr/preview',
+  route(async (req, res) => {
+    const access = await accessOf(currentUser(req));
+    const form = req.query.form === 'mission' ? 'mission' : 'advance';
+    const subjectId = typeof req.query.subjectId === 'string' && req.query.subjectId ? req.query.subjectId : access.viewer.id;
+    const [subject] = await db.select().from(employees).where(eq(employees.id, subjectId));
+    if (!subject) throw new HttpError(404, 'همکار پیدا نشد.');
+    const shape = { form, department: subject.department, subjectId: subject.id, requesterId: access.viewer.id } as const;
+    const steps = hrChain(form, access.org, subject.department, access.heads.has(subject.department));
+    res.json({
+      steps: steps.map((step) => ({
+        step,
+        approvers: (isApprovalStep(step) ? signersOf(access, shape, step) : approversOf(access, shape, step)).map((id) => person(access.people, id)!),
+        passes: passesItself(access, shape, step),
+      })),
+    });
+  }),
+);
+
+hrRouter.post(
+  '/hr/requests',
+  route(async (req, res) => {
+    const viewer = currentUser(req);
+    const input = parse(formSchema, req.body);
+    const access = await accessOf(viewer);
+    const built = await build(access, input);
+    const steps = hrChain(input.form, access.org, built.subject.department, access.heads.has(built.subject.department));
+    const shape = { form: input.form, department: built.subject.department, subjectId: built.subject.id, requesterId: viewer.id, steps, amount: built.amount };
+    requireApprovers(access, shape);
+    const now = new Date();
+    const year = toJalali(now, 'jYYYY');
+    const info = HR_FORMS[input.form];
+    let created: RequestRow | undefined;
+    // Two requests sent in the same moment could take the same number; the second simply takes the next.
+    for (let attempt = 0; attempt < 5 && !created; attempt++) {
+      try {
+        [created] = await db
+          .insert(hrRequests)
+          .values({
+            id: newId('hrreq'),
+            form: input.form,
+            number: await nextNumber(input.form, year),
+            requesterId: viewer.id,
+            requesterName: fullName(viewer),
+            subjectId: built.subject.id,
+            subjectName: fullName(built.subject),
+            subjectCode: built.subject.employeeCode,
+            subjectPosition: built.subject.position,
+            department: built.subject.department,
+            requestDate: toJalali(now),
+            data: built.data as unknown as Record<string, unknown>,
+            requestedAmount: built.amount,
+            amount: built.amount,
+            steps,
+            stepIndex: 0,
+            formCode: info.code,
+            formRevision: info.revision,
+          })
+          .returning();
+      } catch (err) {
+        const code = (err as { code?: string }).code ?? (err as { cause?: { code?: string } }).cause?.code;
+        if (code !== '23505') throw err;
+      }
+    }
+    if (!created) throw new HttpError(409, 'ثبت درخواست همین حالا ممکن نشد. دوباره بفرستید.');
+    const moved = await enterStep(created, 0, viewer, access, { status: 'pending', stepIndex: 0 }, {}, { action: 'submitted', amount: built.amount });
+    await announce(moved, viewer, access);
+    broadcastChange('hr');
+    res.status(201).json(serialize(moved, access, new Map()));
+  }),
+);
+
+/** A returned request, corrected and sent again from the first step (the chain as the settings say now). */
+hrRouter.put(
+  '/hr/requests/:id',
+  route(async (req, res) => {
+    const viewer = currentUser(req);
+    const input = parse(resubmitSchema, req.body);
+    const access = await accessOf(viewer);
+    const r = await visibleRequest(access, req.params.id);
+    if (!allowed(access, r).edit) throw new HttpError(400, 'فقط درخواستی که برای اصلاح برگشته است ویرایش و دوباره فرستاده می‌شود.');
+    if (input.form !== r.form) throw new HttpError(400, 'نوع فرم عوض نمی‌شود.');
+    const built = await build(access, input, r);
+    const steps = hrChain(r.form, access.org, built.subject.department, access.heads.has(built.subject.department));
+    const fields: Partial<RequestRow> = {
+      subjectId: built.subject.id,
+      subjectName: fullName(built.subject),
+      subjectCode: built.subject.employeeCode,
+      subjectPosition: built.subject.position,
+      department: built.subject.department,
+      data: built.data as unknown as Record<string, unknown>,
+      requestedAmount: built.amount,
+      amount: built.amount,
+      steps,
+    };
+    requireApprovers(access, { ...r, ...fields } as RequestRow);
+    const moved = await enterStep(r, 0, viewer, access, { status: 'returned', stepIndex: r.stepIndex }, fields, { action: 'resubmitted', comment: input.comment, amount: built.amount });
+    await announce(moved, viewer, access);
+    broadcastChange('hr');
+    res.json(serialize(moved, access, new Map()));
+  }),
+);
+
+/** An approval: approve (with the amount where this step may change it), return for correction, or reject. */
+async function decide(access: Access, r: RequestRow, input: z.infer<typeof decisionSchema>) {
+  const viewer = access.viewer;
+  const step = currentStep(r);
+  const can = allowed(access, r);
+  if (!step || !can.decide) throw new HttpError(403, 'این درخواست الان منتظر تصمیم شما نیست.');
+  if (input.decision !== 'approve' && !input.comment) {
+    throw new HttpError(400, input.decision === 'reject' ? 'علت رد را بنویسید.' : 'بنویسید چه چیزی باید اصلاح شود.');
+  }
+  if (input.decision === 'approve') {
+    const changed = input.amount !== undefined && input.amount !== r.amount;
+    if (changed && !can.setAmount) throw new HttpError(403, 'در این مرحله مبلغ عوض نمی‌شود.');
+    if (changed && r.form === 'advance' && input.amount! <= 0) throw new HttpError(400, 'مبلغ مساعده باید بیشتر از صفر باشد. برای نپذیرفتن، درخواست را رد کنید.');
+    const amount = changed ? input.amount! : r.amount;
+    const moved = await enterStep(
+      r,
+      r.stepIndex + 1,
+      viewer,
+      access,
+      { status: 'pending', stepIndex: r.stepIndex },
+      changed ? { amount } : {},
+      { action: 'approved', step, comment: input.comment, amount: changed ? amount : null },
+    );
+    await announce(moved, viewer, access);
+    return moved;
+  }
+  const status = input.decision === 'reject' ? 'rejected' : 'returned';
+  const [row] = await db
+    .update(hrRequests)
+    .set({ status, updatedAt: new Date(), stepSince: new Date(), remindedAt: null })
+    .where(and(eq(hrRequests.id, r.id), eq(hrRequests.status, 'pending'), eq(hrRequests.stepIndex, r.stepIndex)))
+    .returning();
+  if (!row) throw conflict();
+  await addEvent('request', row.id, viewer, status, { step, comment: input.comment });
+  await tell(
+    [r.requesterId, r.subjectId],
+    r.id,
+    status === 'rejected' ? `${HR_FORMS[r.form].label} رد شد` : `${HR_FORMS[r.form].label} برای اصلاح برگشت`,
+    `${fullName(viewer)} (${HR_STEP_SIGNERS[step]}): «${shorten(input.comment, 200)}»`,
+    viewer.id,
+  );
+  return row;
+}
+
+hrRouter.post(
+  '/hr/requests/:id/decision',
+  route(async (req, res) => {
+    const input = parse(decisionSchema, req.body);
+    const access = await accessOf(currentUser(req));
+    const r = await visibleRequest(access, req.params.id);
+    const row = await decide(access, r, input);
+    broadcastChange('hr');
+    res.json(serialize(row, access, await batchMap([row.batchId])));
+  }),
+);
+
+/** Approves several requests that wait on this person at once (only forms that allow it, e.g. advances). */
+hrRouter.post(
+  '/hr/decisions',
+  route(async (req, res) => {
+    const { ids } = parse(bulkSchema, req.body);
+    const access = await accessOf(currentUser(req));
+    let approved = 0;
+    const failed: string[] = [];
+    for (const id of [...new Set(ids)]) {
+      const r = await requestOf(id);
+      if (!r || !BULK_FORMS.includes(r.form) || !allowed(access, r).decide) {
+        failed.push(id);
+        continue;
+      }
+      try {
+        await decide(access, r, { decision: 'approve', comment: '' });
+        approved++;
+      } catch {
+        failed.push(id);
+      }
+    }
+    if (approved > 0) broadcastChange('hr');
+    res.json({ approved, failed });
+  }),
+);
+
+/** Finance records the payment of a mission's advance, with the payment's reference. */
+hrRouter.post(
+  '/hr/requests/:id/paid',
+  route(async (req, res) => {
+    const viewer = currentUser(req);
+    const input = parse(paidSchema, req.body);
+    const access = await accessOf(viewer);
+    const r = await visibleRequest(access, req.params.id);
+    if (!allowed(access, r).pay) throw new HttpError(403, 'این درخواست الان منتظر پرداخت از طرف شما نیست.');
+    const moved = await enterStep(
+      r,
+      r.stepIndex + 1,
+      viewer,
+      access,
+      { status: 'pending', stepIndex: r.stepIndex },
+      { paymentRef: input.reference, paidAt: new Date() },
+      { action: 'paid', step: 'payment', comment: [input.reference && `سند پرداخت ${input.reference}`, input.comment].filter(Boolean).join(' · '), amount: r.amount },
+    );
+    await announce(moved, viewer, access);
+    broadcastChange('hr');
+    res.json(serialize(moved, access, new Map()));
+  }),
+);
+
+/** The colleague confirms they received the advance (F-HR-009: «… دریافت شد»). */
+hrRouter.post(
+  '/hr/requests/:id/received',
+  route(async (req, res) => {
+    const viewer = currentUser(req);
+    const input = parse(receivedSchema, req.body);
+    const access = await accessOf(viewer);
+    const r = await visibleRequest(access, req.params.id);
+    if (!allowed(access, r).receive) throw new HttpError(403, 'این درخواست منتظر تأیید دریافت شما نیست.');
+    const moved = await enterStep(r, r.stepIndex + 1, viewer, access, { status: 'pending', stepIndex: r.stepIndex }, {}, { action: 'received', step: 'receipt', comment: input.comment, amount: r.amount });
+    await announce(moved, viewer, access);
+    broadcastChange('hr');
+    res.json(serialize(moved, access, new Map()));
+  }),
+);
+
+hrRouter.post(
+  '/hr/requests/:id/cancel',
+  route(async (req, res) => {
+    const viewer = currentUser(req);
+    const { comment } = parse(reasonSchema, req.body);
+    const access = await accessOf(viewer);
+    const r = await visibleRequest(access, req.params.id);
+    if (!allowed(access, r).cancel) throw new HttpError(403, 'این درخواست را نمی‌توانید لغو کنید.');
+    const waiting = waitingOn(access, r);
+    const [row] = await db
+      .update(hrRequests)
+      .set({ status: 'cancelled', updatedAt: new Date() })
+      .where(and(eq(hrRequests.id, r.id), eq(hrRequests.status, r.status), r.batchId ? eq(hrRequests.batchId, r.batchId) : isNull(hrRequests.batchId)))
+      .returning();
+    if (!row) throw conflict();
+    await addEvent('request', row.id, viewer, 'cancelled', { comment });
+    await tell([r.requesterId, r.subjectId, ...waiting], r.id, `${HR_FORMS[r.form].label} لغو شد`, `${fullName(viewer)}: «${shorten(comment, 200)}»`, viewer.id);
+    broadcastChange('hr');
+    res.json(serialize(row, access, new Map()));
+  }),
+);
+
+// ——— The advance list (F-FI-007) ———
+
+function serializeBatch(b: BatchRow, access: Access, items: RequestRow[], now = new Date()) {
+  const live = items.filter((r) => r.status !== 'rejected' && r.status !== 'cancelled');
+  const waiting = batchWaitingOn(access, b);
+  return {
+    id: b.id,
+    number: b.number,
+    listDate: b.listDate,
+    status: b.status,
+    preparedBy: { id: b.preparedById, name: b.preparedByName },
+    count: live.length,
+    total: live.reduce((sum, r) => sum + r.amount, 0),
+    waitingOn: waiting.map((id) => person(access.people, id)).filter(Boolean),
+    waitingOnMe: waiting.includes(access.viewer.id),
+    daysWaiting: daysSince(b.stepSince, now),
+    paidDate: b.paidDate,
+    paymentRef: b.paymentRef,
+    createdAt: b.createdAt.toISOString(),
+  };
+}
+
+async function batchItems(batchIds: string[]) {
+  if (batchIds.length === 0) return new Map<string, RequestRow[]>();
+  const rows = await db.select().from(hrRequests).where(inArray(hrRequests.batchId, batchIds)).orderBy(asc(hrRequests.subjectName));
+  const map = new Map<string, RequestRow[]>();
+  for (const r of rows) map.set(r.batchId!, [...(map.get(r.batchId!) ?? []), r]);
+  return map;
+}
+
+hrRouter.get(
+  '/hr/advances',
+  route(async (req, res) => {
+    const access = await accessOf(currentUser(req));
+    if (!seesLists(access)) throw new HttpError(404, 'مسیر یافت نشد.');
+    const pool = access.seesAll ? await advancePool() : [];
+    const lists = await db.select().from(hrBatches).orderBy(desc(hrBatches.createdAt)).limit(36);
+    const items = await batchItems(lists.map((b) => b.id));
+    res.json({
+      canPrepare: access.seesAll,
+      nextListDate: nextListDay(access.hr.listDays, toJalali(new Date())),
+      pool: pool.map((r) => serialize(r, access, new Map())),
+      batches: lists.map((b) => serializeBatch(b, access, items.get(b.id) ?? [])),
+    });
+  }),
+);
+
+async function visibleBatch(access: Access, id: string) {
+  if (!seesLists(access)) throw new HttpError(404, 'این فهرست پیدا نشد.');
+  const [b] = await db.select().from(hrBatches).where(eq(hrBatches.id, id));
+  if (!b) throw new HttpError(404, 'این فهرست پیدا نشد.');
+  return b;
+}
+
+async function batchDetail(access: Access, b: BatchRow) {
+  const items = (await batchItems([b.id])).get(b.id) ?? [];
+  const events = await db
+    .select()
+    .from(hrEvents)
+    .where(and(eq(hrEvents.recordType, 'batch'), eq(hrEvents.recordId, b.id)))
+    .orderBy(asc(hrEvents.createdAt), asc(hrEvents.id));
+  const batches = new Map([[b.id, b]]);
+  const waiting = batchWaitingOn(access, b).includes(access.viewer.id);
+  return {
+    ...serializeBatch(b, access, items),
+    items: items.map((r) => serialize(r, access, batches)),
+    events: events.map((e) => ({ id: e.id, action: e.action, actorName: e.actorName, actorPosition: e.actorPosition, comment: e.comment, amount: e.amount, at: e.createdAt.toISOString() })),
+    can: { approve: b.status === 'finance' && waiting, pay: b.status === 'payment' && waiting },
+  };
+}
+
+hrRouter.get(
+  '/hr/batches/:id',
+  route(async (req, res) => {
+    const access = await accessOf(currentUser(req));
+    res.json(await batchDetail(access, await visibleBatch(access, req.params.id)));
+  }),
+);
+
+/** HR closes the list: the approved advances (all, or those chosen) go to the finance manager together. */
+hrRouter.post(
+  '/hr/batches',
+  route(async (req, res) => {
+    const viewer = currentUser(req);
+    const { ids } = parse(z.object({ ids: z.array(z.string().min(1).max(100)).max(500).optional() }), req.body);
+    const access = await accessOf(viewer);
+    if (!access.seesAll) throw new HttpError(403, 'فهرست مساعده را منابع انسانی می‌بندد.');
+    const pool = (await advancePool()).filter((r) => !ids || ids.includes(r.id));
+    if (pool.length === 0) throw new HttpError(400, 'مساعدهٔ تأییدشده‌ای برای این فهرست نیست.');
+    if (access.org.financeManagerIds.filter((id) => access.people.has(id)).length === 0) {
+      throw new HttpError(400, 'در «ساختار سازمانی» مدیر مالی تعیین نشده است.');
+    }
+    const now = new Date();
+    const month = toJalali(now, 'jYYYY/jMM');
+    let batch: BatchRow | undefined;
+    for (let attempt = 0; attempt < 5 && !batch; attempt++) {
+      const [{ count }] = await db.select({ count: sql<number>`count(*)::int` }).from(hrBatches).where(like(hrBatches.number, `${month}-%`));
+      try {
+        [batch] = await db
+          .insert(hrBatches)
+          .values({ id: newId('hrlist'), number: `${month}-${count + 1}`, listDate: toJalali(now), preparedById: viewer.id, preparedByName: fullName(viewer) })
+          .returning();
+      } catch (err) {
+        const code = (err as { code?: string }).code ?? (err as { cause?: { code?: string } }).cause?.code;
+        if (code !== '23505') throw err;
+      }
+    }
+    if (!batch) throw new HttpError(409, 'بستن فهرست همین حالا ممکن نشد. دوباره امتحان کنید.');
+    const taken = await db
+      .update(hrRequests)
+      .set({ batchId: batch.id, updatedAt: now })
+      .where(and(inArray(hrRequests.id, pool.map((r) => r.id)), eq(hrRequests.status, 'approved'), isNull(hrRequests.batchId)))
+      .returning();
+    if (taken.length === 0) {
+      await db.delete(hrBatches).where(eq(hrBatches.id, batch.id));
+      throw conflict();
+    }
+    for (const r of taken) await addEvent('request', r.id, viewer, 'listed', { comment: batchLabel(batch.number) });
+    const total = taken.reduce((sum, r) => sum + r.amount, 0);
+    await addEvent('batch', batch.id, viewer, 'list_closed', { amount: total, comment: `${toPersianDigits(taken.length)} درخواست` });
+    await tell(
+      access.org.financeManagerIds,
+      `list-${batch.id}`,
+      `فهرست مساعده منتظر تأیید شما: ${batchLabel(batch.number)}`,
+      `${fullName(viewer)} ${batchLabel(batch.number)} مساعده را با ${toPersianDigits(taken.length)} درخواست و جمع ${formatRial(total)} ریال فرستاده است.`,
+      viewer.id,
+      true,
+    );
+    broadcastChange('hr');
+    res.status(201).json(await batchDetail(access, batch));
+  }),
+);
+
+/** The finance manager approves the list; rows they take out are rejected with their reason. */
+hrRouter.post(
+  '/hr/batches/:id/approve',
+  route(async (req, res) => {
+    const viewer = currentUser(req);
+    const input = parse(
+      z.object({
+        removed: z.array(z.object({ id: z.string().min(1).max(100), comment: z.string().trim().min(1, 'علت حذف هر ردیف را بنویسید.').max(COMMENT_MAX) })).max(500).optional().default([]),
+        comment: z.string().trim().max(COMMENT_MAX).optional().default(''),
+      }),
+      req.body,
+    );
+    const access = await accessOf(viewer);
+    const b = await visibleBatch(access, req.params.id);
+    if (b.status !== 'finance' || !batchWaitingOn(access, b).includes(viewer.id)) throw new HttpError(403, 'این فهرست منتظر تأیید شما نیست.');
+    const items = ((await batchItems([b.id])).get(b.id) ?? []).filter((r) => r.status === 'approved');
+    const removed = new Map(input.removed.map((x) => [x.id, x.comment]));
+    for (const id of removed.keys()) if (!items.some((r) => r.id === id)) throw new HttpError(400, 'ردیفی که حذف شد در این فهرست نیست.');
+    const left = items.filter((r) => !removed.has(r.id));
+    const status: BatchStatus = left.length === 0 ? 'closed' : 'payment';
+    const now = new Date();
+    const [moved] = await db
+      .update(hrBatches)
+      .set({ status, stepSince: now, remindedAt: null, updatedAt: now })
+      .where(and(eq(hrBatches.id, b.id), eq(hrBatches.status, 'finance')))
+      .returning();
+    if (!moved) throw conflict();
+    for (const r of items.filter((x) => removed.has(x.id))) {
+      const [row] = await db.update(hrRequests).set({ status: 'rejected', updatedAt: now }).where(and(eq(hrRequests.id, r.id), eq(hrRequests.status, 'approved'))).returning();
+      if (!row) continue;
+      await addEvent('request', r.id, viewer, 'list_removed', { step: 'finance', comment: removed.get(r.id) });
+      await tell([r.subjectId], r.id, 'مساعدهٔ شما در مالی تأیید نشد', `${fullName(viewer)} (مدیر مالی): «${shorten(removed.get(r.id)!, 200)}»`, viewer.id);
+    }
+    // Each advance keeps the finance manager's approval in its own history (and on its printed form).
+    for (const r of left) await addEvent('request', r.id, viewer, 'list_approved', { step: 'finance', comment: batchLabel(b.number) });
+    const total = left.reduce((sum, r) => sum + r.amount, 0);
+    await addEvent('batch', b.id, viewer, 'list_approved', { step: 'finance', comment: input.comment, amount: total });
+    if (status === 'payment') {
+      await tell(
+        access.org.paymentIds,
+        `list-${b.id}`,
+        `فهرست مساعده برای واریز: ${batchLabel(b.number)}`,
+        `${fullName(viewer)} ${batchLabel(b.number)} مساعده را با ${toPersianDigits(left.length)} درخواست و جمع ${formatRial(total)} ریال برای واریز تأیید کرد.`,
+        viewer.id,
+        true,
+      );
+    }
+    await tell([b.preparedById, ...access.org.hrManagerIds], `list-${b.id}`, `${batchLabel(b.number)} مساعده در مالی تأیید شد`, removed.size > 0 ? `${toPersianDigits(removed.size)} ردیف از فهرست حذف شد.` : 'همهٔ ردیف‌ها تأیید شد.', viewer.id);
+    broadcastChange('hr');
+    res.json(await batchDetail(access, moved));
+  }),
+);
+
+/** Finance records that the list was paid; every advance in it is then done. */
+hrRouter.post(
+  '/hr/batches/:id/paid',
+  route(async (req, res) => {
+    const viewer = currentUser(req);
+    const input = parse(z.object({ date: z.string().refine(isValidJalaliDate, 'تاریخ واریز را درست وارد کنید.'), reference: z.string().trim().max(REFERENCE_MAX).optional().default('') }), req.body);
+    const access = await accessOf(viewer);
+    const b = await visibleBatch(access, req.params.id);
+    if (b.status !== 'payment' || !batchWaitingOn(access, b).includes(viewer.id)) throw new HttpError(403, 'این فهرست منتظر واریز از طرف شما نیست.');
+    const now = new Date();
+    const [moved] = await db
+      .update(hrBatches)
+      .set({ status: 'paid', paidDate: input.date, paymentRef: input.reference, stepSince: now, remindedAt: null, updatedAt: now })
+      .where(and(eq(hrBatches.id, b.id), eq(hrBatches.status, 'payment')))
+      .returning();
+    if (!moved) throw conflict();
+    const paid = await db
+      .update(hrRequests)
+      .set({ status: 'done', paymentRef: input.reference, paidAt: now, updatedAt: now })
+      .where(and(eq(hrRequests.batchId, b.id), eq(hrRequests.status, 'approved')))
+      .returning();
+    const note = [`تاریخ واریز ${input.date}`, input.reference && `سند ${input.reference}`].filter(Boolean).join(' · ');
+    for (const r of paid) {
+      await addEvent('request', r.id, viewer, 'list_paid', { step: 'payment', comment: note, amount: r.amount });
+      await tell([r.subjectId], r.id, 'مساعدهٔ شما واریز شد', `مبلغ ${formatRial(r.amount)} ریال مساعده در تاریخ ${toPersianDigits(input.date)} به حساب شما واریز شد.`, viewer.id);
+    }
+    await addEvent('batch', b.id, viewer, 'list_paid', { step: 'payment', comment: note, amount: paid.reduce((sum, r) => sum + r.amount, 0) });
+    await tell([b.preparedById, ...access.org.hrManagerIds], `list-${b.id}`, `${batchLabel(b.number)} مساعده واریز شد`, `واریز در تاریخ ${toPersianDigits(input.date)} ثبت شد.`, viewer.id);
+    broadcastChange('hr');
+    res.json(await batchDetail(access, moved));
+  }),
+);
+
+// ——— Settings ———
+
+const idList = z.array(z.string().min(1).max(100)).max(ORG_ROLE_MAX);
+const settingsSchema = z.object({
+  org: z.object({
+    deputies: z
+      .array(
+        z.object({
+          id: z.string().trim().min(1).max(60),
+          title: z.string().trim().min(1, 'نام معاونت را بنویسید.').max(DEPUTY_TITLE_MAX),
+          personId: z.string().min(1).max(100).nullable(),
+          departments: z.array(z.string().trim().min(1).max(100)).max(100),
+        }),
+      )
+      .max(DEPUTIES_MAX),
+    hrManagerIds: idList,
+    financeManagerIds: idList,
+    paymentIds: idList,
+    ceoIds: idList,
+  }),
+  hr: z.object({
+    attendanceUrl: z.union([z.literal(''), z.string().trim().max(300).refine((u) => /^https?:\/\/\S+$/.test(u), 'آدرس سامانهٔ حضور و غیاب باید با http:// یا https:// شروع شود.')]),
+    listDays: z.array(z.number().int().min(1).max(LIST_DAY_MAX)).min(1, 'دست‌کم یک روز برای بستن فهرست مساعده بگذارید.').max(LIST_DAYS_MAX),
+    maxPerMonth: z.number().int().min(1).max(MAX_PER_MONTH_LIMIT),
+    probationMonths: z.number().int().min(0).max(PROBATION_MONTHS_MAX),
+  }),
+});
+
+hrRouter.get(
+  '/hr/settings',
+  route(async (req, res) => {
+    const access = await accessOf(currentUser(req));
+    if (!access.manage && !access.seesAll) throw new HttpError(404, 'مسیر یافت نشد.');
+    const { lastListReminder: _ignored, ...hr } = access.hr as HrSettings & { lastListReminder?: string };
+    res.json({ org: access.org, hr, departments: (await ensureSettings()).departments, canManage: access.manage });
+  }),
+);
+
+hrRouter.put(
+  '/hr/settings',
+  route(async (req, res) => {
+    const viewer = currentUser(req);
+    if (!can(viewer, 'hr.manage')) throw new HttpError(403, 'فقط مدیر اداری و منابع انسانی تنظیمات این بخش را تغییر می‌دهد.');
+    const input = parse(settingsSchema, req.body);
+    const portal = await ensureSettings();
+    const people = await activePeople();
+    const seen = new Map<string, string>();
+    for (const deputy of input.org.deputies) {
+      if (deputy.personId && !people.has(deputy.personId)) throw new HttpError(400, `معاون «${deputy.title}» باید همکار فعال با حساب پرتال باشد.`);
+      for (const department of deputy.departments) {
+        if (!portal.departments.includes(department)) throw new HttpError(400, `واحد «${department}» در فهرست واحدهای پرتال نیست.`);
+        const other = seen.get(department);
+        if (other) throw new HttpError(400, `واحد «${department}» هم زیر «${other}» است و هم زیر «${deputy.title}». هر واحد فقط زیر یک معاونت است.`);
+        seen.set(department, deputy.title);
+      }
+    }
+    if (new Set(input.org.deputies.map((d) => d.id)).size !== input.org.deputies.length) throw new HttpError(400, 'دو معاونت با یک شناسه ثبت شده است.');
+    for (const role of ORG_ROLES) {
+      for (const id of input.org[role.key]) if (!people.has(id)) throw new HttpError(400, `«${role.label}» باید همکار فعال با حساب پرتال باشد.`);
+    }
+    const org = await saveOrgStructure({
+      deputies: input.org.deputies.map((d) => ({ ...d, departments: [...new Set(d.departments)] })),
+      hrManagerIds: [...new Set(input.org.hrManagerIds)],
+      financeManagerIds: [...new Set(input.org.financeManagerIds)],
+      paymentIds: [...new Set(input.org.paymentIds)],
+      ceoIds: [...new Set(input.org.ceoIds)],
+    });
+    const previous = await loadHrSettings();
+    const hr = hrSettings({ ...input.hr, attendanceUrl: input.hr.attendanceUrl.trim() });
+    await db.update(settings).set({ hrServices: { ...hr, ...(previous.lastListReminder ? { lastListReminder: previous.lastListReminder } : {}) } }).where(eq(settings.id, 'global'));
+    const names = (ids: string[]) => ids.map((id) => fullName(people.get(id)!)).join('، ') || 'هیچ‌کس';
+    await audit(viewer, {
+      action: 'update',
+      entity: 'settings',
+      title: 'تنظیمات اداری و منابع انسانی',
+      detail: [
+        ...org.deputies.map((d) => `${d.title}: ${d.personId ? fullName(people.get(d.personId)!) : 'بدون معاون'} (${d.departments.join('، ') || 'بدون واحد'})`),
+        ...ORG_ROLES.map((role) => `${role.label}: ${names(org[role.key])}`),
+        `روزهای بستن فهرست مساعده: ${hr.listDays.join('، ')}`,
+        `مساعده از حقوق هر ماه: حداکثر ${hr.maxPerMonth} بار`,
+        `بدون مساعده در ${hr.probationMonths} ماه اول`,
+        `سامانهٔ حضور و غیاب: ${hr.attendanceUrl || 'تعیین نشده'}`,
+      ].join(' | '),
+    });
+    broadcastChange('hr');
+    broadcastChange('recruitment');
+    res.json({ org, hr, departments: portal.departments, canManage: true });
+  }),
+);
+
+/**
+ * On a working morning: approvers are reminded of requests and lists that have waited on them for
+ * REMIND_AFTER_WORKDAYS working days (and again every as many days after), and on a list day HR is told
+ * how many approved advances wait for the list. Returns how many reminders went out.
+ */
+export async function processHrReminders(now = new Date()) {
+  if (now.getHours() < REMIND_HOUR) return 0;
+  const pending = await db.select().from(hrRequests).where(eq(hrRequests.status, 'pending'));
+  const lists = await db.select().from(hrBatches).where(inArray(hrBatches.status, ['finance', 'payment']));
+  const hr = await loadHrSettings();
+  const today = toJalali(now);
+  const listDay = isListDay(hr.listDays, today) && hr.lastListReminder !== today;
+  if ((pending.length === 0 && lists.length === 0 && !listDay) || (await isDayOff(now))) return 0;
+  const [org, people] = await Promise.all([loadOrgStructure(), activePeople()]);
+  const pages = await db.select({ department: departmentPages.department, headId: departmentPages.headId }).from(departmentPages).where(isNotNull(departmentPages.headId));
+  const access = {
+    org,
+    hr,
+    people,
+    heads: new Map(pages.filter((p) => p.headId && people.has(p.headId)).map((p) => [p.department, p.headId!])),
+  } as Access;
+  const cache = new Map<string, boolean>();
+  let reminded = 0;
+  for (const r of pending) {
+    if ((await workdaysBetween(r.remindedAt ?? r.stepSince, now, cache)) < REMIND_AFTER_WORKDAYS) continue;
+    const [claimed] = await db
+      .update(hrRequests)
+      .set({ remindedAt: now })
+      .where(and(eq(hrRequests.id, r.id), eq(hrRequests.stepIndex, r.stepIndex), eq(hrRequests.status, 'pending')))
+      .returning({ id: hrRequests.id });
+    if (!claimed) continue;
+    const days = await workdaysBetween(r.stepSince, now, cache);
+    const step = currentStep(r);
+    await tell(
+      waitingOn(access, r),
+      r.id,
+      step === 'receipt' ? 'یادآوری: دریافت مساعدهٔ مأموریت را تأیید کنید' : `یادآوری: ${HR_FORMS[r.form].label} منتظر شما است`,
+      `درخواست ${titleOf(r)} ${toPersianDigits(days)} روز کاری است منتظر شما است.`,
+      undefined,
+      step !== 'receipt',
+    );
+    reminded++;
+  }
+  for (const b of lists) {
+    if ((await workdaysBetween(b.remindedAt ?? b.stepSince, now, cache)) < REMIND_AFTER_WORKDAYS) continue;
+    const [claimed] = await db
+      .update(hrBatches)
+      .set({ remindedAt: now })
+      .where(and(eq(hrBatches.id, b.id), eq(hrBatches.status, b.status)))
+      .returning({ id: hrBatches.id });
+    if (!claimed) continue;
+    await tell(
+      batchWaitingOn(access, b),
+      `list-${b.id}`,
+      `یادآوری: ${batchLabel(b.number)} مساعده`,
+      `${batchLabel(b.number)} مساعده ${toPersianDigits(await workdaysBetween(b.stepSince, now, cache))} روز کاری است ${b.status === 'finance' ? 'منتظر تأیید' : 'منتظر واریز'} است.`,
+      undefined,
+      true,
+    );
+    reminded++;
+  }
+  if (listDay) {
+    const [row] = await db.select({ hr: settings.hrServices }).from(settings).where(eq(settings.id, 'global'));
+    if (row?.hr?.lastListReminder !== today) {
+      await db.update(settings).set({ hrServices: { ...(row?.hr ?? {}), lastListReminder: today } }).where(eq(settings.id, 'global'));
+      const pool = await advancePool();
+      if (pool.length > 0) {
+        await tell(
+          org.hrManagerIds,
+          'list',
+          'امروز روز بستن فهرست مساعده است',
+          `${toPersianDigits(pool.length)} مساعدهٔ تأییدشده با جمع ${formatRial(pool.reduce((sum, r) => sum + r.amount, 0))} ریال منتظر فهرست است. فهرست را ببندید و برای مالی بفرستید.`,
+        );
+        reminded++;
+      }
+    }
+  }
+  return reminded;
+}

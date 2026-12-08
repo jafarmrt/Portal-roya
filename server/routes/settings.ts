@@ -387,6 +387,7 @@ const FEATURE_RESOURCES: Record<FeatureKey, ResourceName[]> = {
   pushNotifications: [],
   recognition: ['recognition', 'notifications'],
   recruitment: ['recruitment', 'notifications'],
+  hrServices: ['hr', 'notifications'],
 };
 
 function broadcastFeatures(keys: FeatureKey[]) {

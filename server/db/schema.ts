@@ -1,6 +1,7 @@
 import { sql } from 'drizzle-orm';
 import {
   type AnyPgColumn,
+  bigint,
   boolean,
   index,
   integer,
@@ -36,6 +37,7 @@ import type {
   Verdict,
 } from '../../shared/candidates.js';
 import type { RecognitionTutorial } from '../../shared/recognitionTutorial.js';
+import type { BatchStatus, HrAction, HrFormId, HrSettings, HrStatus, HrStep, StoredOrgStructure } from '../../shared/hrServices.js';
 import type { MonthlySummary } from '../../shared/reports.js';
 import type { EntryKind, EventPhase, EventStatus, EventTheme, Format, IdeaKind, QuizState, RankBy, ScheduleItem, Scoring, ScreenState, StagePolicy, TieRule, WishStatus } from '../../shared/specialEvents.js';
 import type { SuggestionBoxNames } from '../../shared/suggestions.js';
@@ -832,6 +834,13 @@ export const settings = pgTable('settings', {
   recognitionFlagsSeen: jsonb('recognition_flags_seen').$type<string[]>().notNull().default([]),
   /** «جذب و استخدام»: deputyships and the approvers of each step ({} = the defaults, see shared/recruitment.ts). */
   recruitment: jsonb('recruitment').$type<Partial<RecruitmentSettings>>().notNull().default({}),
+  /**
+   * Who holds the roles the forms go through: deputyships, HR, the CEO, finance and payment ({} = taken
+   * from the recruitment settings, see shared/hrServices.ts `orgStructure`). Recruitment reads them from here.
+   */
+  orgStructure: jsonb('org_structure').$type<StoredOrgStructure>().notNull().default({}),
+  /** «اداری و منابع انسانی»: the attendance link, the advance list's days and limits ({} = the defaults). */
+  hrServices: jsonb('hr_services').$type<Partial<HrSettings> & { lastListReminder?: string }>().notNull().default({}),
 });
 
 /** Who created, changed or deleted what in the portal's content, accounts and settings, for the admin. */
@@ -2082,4 +2091,101 @@ export const probationDecisions = pgTable(
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [uniqueIndex('probation_decisions_round_idx').on(t.planId, t.round)],
+);
+
+/**
+ * A request of «اداری و منابع انسانی» (shared/hrServices.ts): one filled-in official form and where it is
+ * in its chain. A request is never deleted; it ends rejected, cancelled or done.
+ */
+export const hrRequests = pgTable(
+  'hr_requests',
+  {
+    id: text('id').primaryKey(),
+    form: text('form').$type<HrFormId>().notNull(),
+    /** «۱۴۰۵/۰۱۲», unique for each form. */
+    number: text('number').notNull(),
+    requesterId: text('requester_id').references(() => employees.id, { onDelete: 'set null' }),
+    /** The requester's name at the time, so the printed form reads the same later. */
+    requesterName: text('requester_name').notNull(),
+    /** Whom the request is for (a unit head may send a mission for a colleague); their details at the time. */
+    subjectId: text('subject_id').references(() => employees.id, { onDelete: 'set null' }),
+    subjectName: text('subject_name').notNull(),
+    subjectCode: text('subject_code').notNull().default(''),
+    subjectPosition: text('subject_position').notNull().default(''),
+    department: text('department').notNull(),
+    /** The day it was first sent (Jalali). */
+    requestDate: text('request_date').notNull(),
+    /** The form's own fields (AdvanceData, MissionData). */
+    data: jsonb('data').$type<Record<string, unknown>>().notNull().default({}),
+    /** In rials: what was asked for, and what it is now after the approvers' changes. */
+    requestedAmount: bigint('requested_amount', { mode: 'number' }).notNull().default(0),
+    amount: bigint('amount', { mode: 'number' }).notNull().default(0),
+    status: text('status').$type<HrStatus>().notNull().default('pending'),
+    /** The steps fixed when the request was (last) sent, and the one it waits on now. */
+    steps: text('steps').array().$type<HrStep[]>().notNull().default([]),
+    stepIndex: integer('step_index').notNull().default(0),
+    stepSince: timestamp('step_since', { withTimezone: true }).notNull().defaultNow(),
+    remindedAt: timestamp('reminded_at', { withTimezone: true }),
+    /** The advance list (F-FI-007) an approved advance went to finance in. */
+    batchId: text('batch_id'),
+    /** «سند پرداخت شماره …» and when the payment was recorded. */
+    paymentRef: text('payment_ref').notNull().default(''),
+    paidAt: timestamp('paid_at', { withTimezone: true }),
+    formCode: text('form_code').notNull(),
+    formRevision: text('form_revision').notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex('hr_requests_form_number_idx').on(t.form, t.number),
+    index('hr_requests_status_idx').on(t.status),
+    index('hr_requests_requester_idx').on(t.requesterId),
+    index('hr_requests_batch_idx').on(t.batchId),
+  ],
+);
+
+/**
+ * A list of approved advances (F-FI-007) HR sent to finance: the finance manager approves it (and may take
+ * rows out), then finance records the payment.
+ */
+export const hrBatches = pgTable('hr_batches', {
+  id: text('id').primaryKey(),
+  /** «۱۴۰۵/۰۹-۱»: the month and the list's place in it. */
+  number: text('number').notNull().unique(),
+  /** The day HR closed it (Jalali). */
+  listDate: text('list_date').notNull(),
+  status: text('status').$type<BatchStatus>().notNull().default('finance'),
+  preparedById: text('prepared_by_id').references(() => employees.id, { onDelete: 'set null' }),
+  preparedByName: text('prepared_by_name').notNull(),
+  stepSince: timestamp('step_since', { withTimezone: true }).notNull().defaultNow(),
+  remindedAt: timestamp('reminded_at', { withTimezone: true }),
+  /** The day finance paid it (Jalali) and the payment's reference. */
+  paidDate: text('paid_date').notNull().default(''),
+  paymentRef: text('payment_ref').notNull().default(''),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+});
+
+/**
+ * What happened on a request or a list, in order: every submission, approval (the electronic signature),
+ * return, payment and receipt. Rows are only ever added; a correction is a new row.
+ */
+export const hrEvents = pgTable(
+  'hr_events',
+  {
+    id: serial('id').primaryKey(),
+    recordType: text('record_type').$type<'request' | 'batch'>().notNull(),
+    recordId: text('record_id').notNull(),
+    step: text('step').$type<HrStep>(),
+    action: text('action').$type<HrAction>().notNull(),
+    actorId: text('actor_id').references(() => employees.id, { onDelete: 'set null' }),
+    /** The actor's name and position at the time. */
+    actorName: text('actor_name').notNull(),
+    actorPosition: text('actor_position').notNull().default(''),
+    comment: text('comment').notNull().default(''),
+    /** The amount an approval set (rials), where it changed it. */
+    amount: bigint('amount', { mode: 'number' }),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index('hr_events_record_idx').on(t.recordType, t.recordId)],
 );

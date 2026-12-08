@@ -14,6 +14,7 @@ import { processTrainingReminders } from './routes/trainings.js';
 import { processTodoReminders } from './routes/todos.js';
 import { processTaskOverdue, processTaskReminders } from './routes/tasks.js';
 import { processRecruitmentReminders } from './routes/recruitment.js';
+import { processHrReminders } from './routes/hr.js';
 import { processOnboardingReminders } from './routes/onboarding.js';
 import { startDueNotices } from './routes/notices.js';
 import { processSpecialEvents, removeStaleScreens } from './routes/specialEvents.js';
@@ -162,6 +163,7 @@ export function startScheduler() {
     processTaskReminders().catch((err) => console.error('Task reminder error:', err));
     processTaskOverdue().catch((err) => console.error('Task overdue reminder error:', err));
     processRecruitmentReminders().catch((err) => console.error('Recruitment reminder error:', err));
+    processHrReminders().catch((err) => console.error('HR services reminder error:', err));
     processOnboardingReminders().catch((err) => console.error('Onboarding reminder error:', err));
     startDueNotices().catch((err) => console.error('Notice board error:', err));
     deliverDueRecognitions().catch((err) => console.error('Recognition delivery error:', err));

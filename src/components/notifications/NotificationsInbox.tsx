@@ -21,8 +21,7 @@ import {
   NotebookPen,
   Megaphone,
   Sparkles,
-  HandHeart
-} from 'lucide-react';
+  HandHeart, FileSignature } from 'lucide-react';
 import { PageHeader } from '../common/PageHeader';
 import { secondaryButtonClass } from '../common/Modal';
 import { EmptyState, SkeletonRows } from '../common/Placeholder';
@@ -76,6 +75,8 @@ export const NotificationsInbox: React.FC = () => {
         return <ClipboardList className="w-4 h-4 text-violet-700" />;
       case 'recruitment':
         return <Briefcase className="w-4 h-4 text-brand-strong" />;
+      case 'hr':
+        return <FileSignature className="w-4 h-4 text-emerald-700" />;
       case 'todo':
         return <NotebookPen className="w-4 h-4 text-teal-700" />;
       case 'dayStart':

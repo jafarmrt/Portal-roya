@@ -42,7 +42,8 @@ describe('switching parts of the portal off until they are introduced', () => {
     // «سپاس» starts switched off, for the administrator to try before anyone else sees it (tests/recognition.test.ts).
     // «شروع روز» starts in preview too: until it is on, colleagues keep the plain mood card (tests/mood.test.ts).
     // «جذب و استخدام» starts in preview, and even when on only managers see it (tests/recruitment.test.ts).
-    const notOn = ['dayStart', 'tasks', 'pushNotifications', 'recognition', 'recruitment'];
+    // «اداری و منابع انسانی» starts in preview too, for HR to try with a few colleagues (tests/hr.test.ts).
+    const notOn = ['dayStart', 'tasks', 'pushNotifications', 'recognition', 'recruitment', 'hrServices'];
     expect(FEATURES.filter((f) => f.defaultState !== 'on').map((f) => f.key)).toEqual(notOn);
     expect(Object.keys(settings.features).sort()).toEqual(FEATURES.map((f) => f.key).filter((k) => !notOn.includes(k)).sort());
     expect(Object.values(settings.features).every((s) => s === 'on')).toBe(true);

@@ -1,0 +1,229 @@
+import { useCallback, useEffect, useState } from 'react';
+import { HR_EVENT, usePortal } from '../../context/PortalContext';
+import { api } from '../../lib/api';
+import type { BatchStatus, HrAction, HrFormId, HrSettings, HrStatus, HrStep, OrgStructure } from '../../../shared/hrServices';
+
+export interface NamedPerson {
+  id: string;
+  name: string;
+}
+
+export interface WaitingItem {
+  id: string;
+  kind: 'request' | 'batch';
+  title: string;
+  detail: string;
+  since: string;
+  returned: boolean;
+}
+
+export interface HrSummary {
+  canManage: boolean;
+  /** HR's managers and the holders of «مدیریت اداری و منابع انسانی»: they close the advance list. */
+  canPrepareList: boolean;
+  /** Whether the advance lists tab shows (HR and finance). */
+  seesLists: boolean;
+  /** Approvers see the inbox tab even when nothing waits. */
+  approver: boolean;
+  /** Requests and lists waiting on this person, and its first items. */
+  waiting: number;
+  items: WaitingItem[];
+  forms: Record<HrFormId, { blocked: string | null }>;
+  /** The units whose colleagues this person may send a mission for. */
+  fileFor: string[];
+  listDays: number[];
+  nextListDate: string;
+  /** Approved advances waiting for the next list (for HR). */
+  pool: number;
+  attendanceUrl: string;
+  /** The person's own requests still on their way (at most five). */
+  mine: HrRequestView[];
+  /** Set while the part is hidden from this person. */
+  hidden?: boolean;
+}
+
+export interface HrStepView {
+  step: HrStep;
+  state: 'done' | 'current' | 'later' | 'skipped';
+  approvers: NamedPerson[];
+}
+
+export interface HrRequestView {
+  id: string;
+  form: HrFormId;
+  number: string;
+  requester: { id: string | null; name: string };
+  subject: { id: string | null; name: string; code: string; position: string };
+  department: string;
+  requestDate: string;
+  data: Record<string, unknown>;
+  requestedAmount: number;
+  amount: number;
+  status: HrStatus;
+  steps: HrStepView[];
+  currentStep: HrStep | null;
+  stepSince: string;
+  waitingOn: NamedPerson[];
+  waitingOnMe: boolean;
+  mine: boolean;
+  stuck: boolean;
+  daysWaiting: number;
+  batch: { id: string; number: string; status: BatchStatus; listDate: string; paidDate: string } | null;
+  nextListDate: string | null;
+  paymentRef: string;
+  paidAt: string | null;
+  formCode: string;
+  formRevision: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface HrEventView {
+  id: number;
+  step?: HrStep | null;
+  action: HrAction;
+  actorName: string;
+  actorPosition: string;
+  comment: string;
+  amount: number | null;
+  at: string;
+}
+
+export interface HrRequestDetail extends HrRequestView {
+  events: HrEventView[];
+  can: { decide: boolean; setAmount: boolean; pay: boolean; receive: boolean; edit: boolean; cancel: boolean };
+}
+
+export interface BatchView {
+  id: string;
+  number: string;
+  listDate: string;
+  status: BatchStatus;
+  preparedBy: { id: string | null; name: string };
+  count: number;
+  total: number;
+  waitingOn: NamedPerson[];
+  waitingOnMe: boolean;
+  daysWaiting: number;
+  paidDate: string;
+  paymentRef: string;
+  createdAt: string;
+}
+
+export interface BatchDetail extends BatchView {
+  items: HrRequestView[];
+  events: HrEventView[];
+  can: { approve: boolean; pay: boolean };
+}
+
+export interface AdvanceLists {
+  canPrepare: boolean;
+  nextListDate: string;
+  pool: HrRequestView[];
+  batches: BatchView[];
+}
+
+export interface HrSettingsView {
+  org: OrgStructure;
+  hr: HrSettings;
+  departments: string[];
+  canManage: boolean;
+}
+
+export interface ChainPreview {
+  steps: { step: HrStep; approvers: NamedPerson[]; passes: boolean }[];
+}
+
+/** Tells the menu badge and the open lists that something changed here (the server also signals other pages). */
+export const hrChanged = () => window.dispatchEvent(new Event(HR_EVENT));
+
+/** Runs `load` now and again whenever this part changes, here or on another page. */
+export function useHrLive<T>(enabled: boolean, load: () => Promise<T>, extra?: unknown) {
+  const [data, setData] = useState<T | null>(null);
+  const [error, setError] = useState(false);
+  useEffect(() => {
+    if (!enabled) {
+      setData(null);
+      return;
+    }
+    let alive = true;
+    const run = () =>
+      load()
+        .then((d) => {
+          if (!alive) return;
+          setData(d);
+          setError(false);
+        })
+        .catch(() => alive && setError(true));
+    void run();
+    window.addEventListener(HR_EVENT, run);
+    return () => {
+      alive = false;
+      window.removeEventListener(HR_EVENT, run);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [enabled, extra]);
+  return { data, error };
+}
+
+// The menu, the phone's bottom bar, the dashboard and the page all read the summary; they share one request.
+let sharedSummary: { key: string; at: number; promise: Promise<HrSummary> } | null = null;
+const SUMMARY_FRESH_MS = 30_000;
+if (typeof window !== 'undefined') {
+  // Registered before any page listens, so a change empties the cache before the pages ask again.
+  window.addEventListener(HR_EVENT, () => {
+    sharedSummary = null;
+  });
+}
+function loadSummary(key: string) {
+  if (!sharedSummary || sharedSummary.key !== key || Date.now() - sharedSummary.at > SUMMARY_FRESH_MS) {
+    const promise = api.get<HrSummary>('/api/hr/summary');
+    sharedSummary = { key, at: Date.now(), promise };
+    promise.catch(() => {
+      if (sharedSummary?.promise === promise) sharedSummary = null;
+    });
+  }
+  return sharedSummary.promise;
+}
+
+/** What waits on this person here, what they may send, and the list's next day. */
+export function useHrSummary(): HrSummary | null {
+  const { currentUser, featureOn, notifications } = usePortal();
+  const enabled = Boolean(currentUser) && featureOn('hrServices');
+  // A notification of this part means something changed for this person.
+  const latest = notifications.find((n) => n.type === 'hr')?.id;
+  const key = `${currentUser?.id}:${latest}`;
+  const { data } = useHrLive(enabled, () => loadSummary(key), key);
+  return data && !data.hidden ? data : null;
+}
+
+export function useHrRequests(enabled: boolean) {
+  return useHrLive(enabled, () => api.get<{ requests: HrRequestView[] }>('/api/hr/requests'));
+}
+
+export function useHrRequest(id: string | null) {
+  const load = useCallback(() => api.get<HrRequestDetail>(`/api/hr/requests/${encodeURIComponent(id ?? '')}`), [id]);
+  return useHrLive(Boolean(id), load, id);
+}
+
+export function useAdvanceLists(enabled: boolean) {
+  return useHrLive(enabled, () => api.get<AdvanceLists>('/api/hr/advances'));
+}
+
+export function useBatch(id: string | null) {
+  const load = useCallback(() => api.get<BatchDetail>(`/api/hr/batches/${encodeURIComponent(id ?? '')}`), [id]);
+  return useHrLive(Boolean(id), load, id);
+}
+
+export function useHrSettings(enabled: boolean) {
+  return useHrLive(enabled, () => api.get<HrSettingsView>('/api/hr/settings'));
+}
+
+/** The chain a form would go through, with names, before it is sent. */
+export function useChainPreview(form: HrFormId, subjectId: string | null) {
+  const load = useCallback(
+    () => api.get<ChainPreview>(`/api/hr/preview?form=${form}${subjectId ? `&subjectId=${encodeURIComponent(subjectId)}` : ''}`),
+    [form, subjectId],
+  );
+  return useHrLive(true, load, `${form}:${subjectId}`);
+}

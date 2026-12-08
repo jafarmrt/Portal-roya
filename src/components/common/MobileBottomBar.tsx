@@ -1,6 +1,9 @@
 import React from 'react';
 import { usePortal } from '../../context/PortalContext';
-import { LayoutDashboard, ExternalLink, Users, Newspaper, Calendar, LogIn } from 'lucide-react';
+import { LayoutDashboard, ExternalLink, Users, Newspaper, Calendar, LogIn, FileSignature } from 'lucide-react';
+import { useHrSummary } from '../hr/hrStore';
+import { tabOn } from '../../lib/features';
+import { toPersianDigits } from '../../lib/jalali';
 import { ActiveTab } from '../../types';
 import { Avatar } from './Avatar';
 
@@ -14,13 +17,17 @@ export const MobileBottomBar: React.FC = () => {
     appSettings
   } = usePortal();
   const directoryHidden = isGuest && !appSettings?.guestDirectory;
+  // «اداری»: requests are sent and approved from the phone too, so it gets its own button once it is on.
+  const hr = useHrSummary();
+  const hrOn = Boolean(hr) && !isGuest && tabOn(appSettings, 'hr');
 
-  const navButtons: { id: ActiveTab; label: string; icon: React.ReactNode }[] = [
+  const navButtons: { id: ActiveTab; label: string; icon: React.ReactNode; badge?: number }[] = [
     { id: 'dashboard', label: 'داشبورد', icon: <LayoutDashboard className="w-5 h-5" /> },
     { id: 'systems', label: 'سامانه‌ها', icon: <ExternalLink className="w-5 h-5" /> },
     directoryHidden
       ? { id: 'calendar', label: 'تقویم', icon: <Calendar className="w-5 h-5" /> }
       : { id: 'colleagues', label: 'همکاران', icon: <Users className="w-5 h-5" /> },
+    ...(hrOn ? [{ id: 'hr' as ActiveTab, label: 'اداری', icon: <FileSignature className="w-5 h-5" />, badge: hr?.waiting ?? 0 }] : []),
     { id: 'news', label: 'اخبار', icon: <Newspaper className="w-5 h-5" /> },
   ];
 
@@ -44,8 +51,13 @@ export const MobileBottomBar: React.FC = () => {
                   : 'text-muted hover:text-ink-strong'
               }`}
             >
-              <div className={`p-1 rounded-lg ${isActive ? 'bg-brand-strong/10' : ''}`}>
+              <div className={`relative p-1 rounded-lg ${isActive ? 'bg-brand-strong/10' : ''}`}>
                 {btn.icon}
+                {Boolean(btn.badge) && (
+                  <span className="absolute -top-0.5 -left-1 min-w-4 h-4 px-1 rounded-full bg-amber-400 text-amber-950 text-[10px] font-bold leading-4" aria-label={`${toPersianDigits(btn.badge ?? 0)} منتظر`}>
+                    {toPersianDigits(btn.badge ?? 0)}
+                  </span>
+                )}
               </div>
               <span className="text-xs mt-0.5">{btn.label}</span>
             </button>

@@ -33,12 +33,14 @@ import {
   HandHeart,
   Sunrise,
   Briefcase,
+  FileSignature,
 } from 'lucide-react';
 import { useOpenReports } from './thanks/ownerStore';
 import { useThanks } from './thanks/thanksStore';
 import { unreadTotal, useSuggestionSummary } from '../lib/suggestionSummary';
 import { tabLabelBadge, tabOn } from '../lib/features';
 import { useRecruitmentSummary } from './recruitment/recruitmentStore';
+import { useHrSummary } from './hr/hrStore';
 
 interface NavigationProps {
   isMobileNavOpen: boolean;
@@ -53,6 +55,8 @@ interface NavItem {
   badgeColor?: string;
   /** On narrower desktop screens only the icon is shown, so the bar stays on one line. */
   compact?: boolean;
+  /** A shorter name for the desktop bar; menus, the phone drawer and screen readers keep `label`. */
+  barLabel?: string;
   /** The badge only labels the page («جدید»، «پیش‌نمایش»); nothing in it waits for this person. */
   labelOnly?: boolean;
 }
@@ -91,7 +95,7 @@ const EntryFace: React.FC<{ entry: NavEntry; activeTab: ActiveTab; open?: boolea
     return (
       <>
         {item.icon}
-        <span className={item.compact ? 'hidden xl:inline' : undefined}>{item.label}</span>
+        <span className={item.compact ? 'hidden xl:inline' : undefined}>{item.barLabel ?? item.label}</span>
         <Badge item={item} className="text-xs px-1.5 py-0.2" />
       </>
     );
@@ -308,6 +312,19 @@ export const Navigation: React.FC<NavigationProps> = ({ isMobileNavOpen, onClose
           badgeColor: 'bg-amber-400 text-amber-950',
           compact: true
         }];
+  // «اداری و منابع انسانی»: every signed-in colleague sends requests here; what waits on them shows as a number.
+  const hr = useHrSummary();
+  const hrItem: NavItem[] =
+    isGuest || !hr
+      ? []
+      : [{
+          id: 'hr',
+          label: 'اداری و منابع انسانی',
+          barLabel: 'اداری',
+          icon: <FileSignature className="w-4 h-4" />,
+          badge: hr.waiting > 0 ? `${toPersianDigits(hr.waiting)} منتظر` : undefined,
+          badgeColor: 'bg-amber-400 text-amber-950'
+        }];
   // «سپاس»: the colleague's wallet and recognitions; sealed ones waiting for them show as a number.
   const sealedThanks = isGuest ? 0 : (thanksWallet?.received.sealed ?? 0);
   const thanksItem: NavItem[] = isGuest
@@ -396,6 +413,8 @@ export const Navigation: React.FC<NavigationProps> = ({ isMobileNavOpen, onClose
     ...shown(eventFirst ? eventItem : []).map((item): NavEntry => ({ kind: 'item', item })),
     { kind: 'item', item: newsItem },
     ...shown([pollsItem]).map((item): NavEntry => ({ kind: 'item', item })),
+    // Requests are daily work, so «اداری و منابع انسانی» comes before the reading pages.
+    ...shown(hrItem).map((item): NavEntry => ({ kind: 'item', item })),
     ...groupOrItem('library', 'اسناد و راهنماها', <Library className="w-4 h-4" />, shown([documents, guides])),
     ...groupOrItem('colleagues', 'همکاران', <Contact className="w-4 h-4" />, shown(colleagueItems)),
     ...shown([training]).map((item): NavEntry => ({ kind: 'item', item })),
@@ -432,7 +451,7 @@ export const Navigation: React.FC<NavigationProps> = ({ isMobileNavOpen, onClose
 
   // The phone drawer has room for everything, with management pages under their own heading.
   const mobileSections: { title?: string; items: NavItem[] }[] = [
-    { items: shown([dashboard, ...(eventFirst ? eventItem : []), systems, newsItem, pollsItem, documents, guides, ...colleagueItems, training, calendar, ...todosItem, ...tasksItem, ...thanksItem, ...suggestions, ...(eventFirst ? [] : eventItem)]) },
+    { items: shown([dashboard, ...(eventFirst ? eventItem : []), systems, newsItem, pollsItem, documents, guides, ...colleagueItems, training, calendar, ...hrItem, ...todosItem, ...tasksItem, ...thanksItem, ...suggestions, ...(eventFirst ? [] : eventItem)]) },
     ...(adminItems.length > 0 ? [{ title: 'مدیریت', items: adminItems }] : []),
   ];
 
@@ -453,8 +472,8 @@ export const Navigation: React.FC<NavigationProps> = ({ isMobileNavOpen, onClose
                   key={item.id}
                   onClick={() => setActiveTab(item.id)}
                   aria-current={isActive ? 'page' : undefined}
-                  aria-label={item.compact ? item.label : undefined}
-                  title={item.compact ? item.label : undefined}
+                  aria-label={item.compact || item.barLabel ? item.label : undefined}
+                  title={item.compact || item.barLabel ? item.label : undefined}
                   className={`${desktopButtonClass(isActive)} shrink-0`}
                 >
                   <EntryFace entry={entry} activeTab={activeTab} />

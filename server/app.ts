@@ -29,6 +29,7 @@ import { suggestionsRouter } from './routes/suggestions.js';
 import { todosRouter } from './routes/todos.js';
 import { tasksRouter } from './routes/tasks.js';
 import { recruitmentRouter } from './routes/recruitment.js';
+import { hrRouter } from './routes/hr.js';
 import { orgChartRouter } from './routes/orgChart.js';
 import { candidatesRouter } from './routes/candidates.js';
 import { interviewsRouter } from './routes/interviews.js';
@@ -122,6 +123,7 @@ export function createApp() {
   api.use(todosRouter);
   api.use(tasksRouter);
   api.use(recruitmentRouter);
+  api.use(hrRouter);
   api.use(candidatesRouter);
   api.use(interviewsRouter);
   api.use(hiringRouter);
