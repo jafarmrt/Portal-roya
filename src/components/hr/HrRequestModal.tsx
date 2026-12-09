@@ -6,6 +6,7 @@ import { PrintPortal } from '../common/PrintSheet';
 import { api, errorMessage } from '../../lib/api';
 import { formatDateTime, toPersianDigits } from '../../lib/jalali';
 import {
+  ADVANCE_CAP_HINT,
   type AdvanceData,
   batchLabel,
   COMMENT_MAX,
@@ -157,6 +158,7 @@ const DecisionBox: React.FC<{ detail: HrRequestDetail }> = ({ detail }) => {
   const step = detail.currentStep!;
   return (
     <Box title={`تصمیم شما (${HR_STEP_SIGNERS[step]})`}>
+      {detail.form === 'advance' && step === 'hr' && <p className="text-xs text-amber-900">یادآوری: {ADVANCE_CAP_HINT}. پیش از تأیید بررسی کنید.</p>}
       {detail.can.setAmount && (
         <AmountInput
           id={`${id}-amount`}
