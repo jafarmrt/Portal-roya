@@ -42,7 +42,7 @@ export const HR_FORMS: Record<HrFormId, HrFormInfo> = {
     revision: '05',
     title: 'فرم مأموریت برون‌شهری',
     label: 'مأموریت برون‌شهری',
-    hint: 'مأموریت به شهر یا کشور دیگر، با برآورد هزینه‌ها و مساعدهٔ مأموریت.',
+    hint: 'مأموریت به شهر یا کشور دیگر، با برآورد هزینه‌ها و مساعدهٔ مأموریت، و تسویه بعد از برگشت.',
     minutes: 3,
     keywords: ['مأموریت', 'ماموریت', 'سفر', 'مساعدهٔ مأموریت', 'مساعده ماموریت', 'برون‌شهری', 'برون شهری'],
   },
@@ -60,13 +60,20 @@ export const ADVANCE_LIST_FORM = { code: 'F-FI-007', revision: '01', title: 'ل�
 /**
  * The steps of a request. The approval steps (unit head, deputy, HR, finance) are signed by people in the
  * organisation's structure; at the payment step finance records the payment, and at the receipt step the
- * colleague confirms they received it.
+ * colleague confirms they received it. A mission then has its settlement (F-HR-009, page 2): back from the
+ * trip the colleague reports what it really cost, the unit head and HR approve the costs, and finance
+ * settles the difference with the advance.
  */
-export type HrStep = 'unitHead' | 'deputy' | 'hr' | 'finance' | 'payment' | 'receipt';
-export const APPROVAL_STEPS: HrStep[] = ['unitHead', 'deputy', 'hr', 'finance'];
+export type HrStep = 'unitHead' | 'deputy' | 'hr' | 'finance' | 'payment' | 'receipt' | 'report' | 'reportHead' | 'reportHr' | 'settle';
+export const APPROVAL_STEPS: HrStep[] = ['unitHead', 'deputy', 'hr', 'finance', 'reportHead', 'reportHr'];
 /** Steps only a request that carries money goes through (a mission without an advance skips them). */
 export const MONEY_STEPS: HrStep[] = ['finance', 'payment', 'receipt'];
 export const isApprovalStep = (step: HrStep) => APPROVAL_STEPS.includes(step);
+/** A mission's settlement after the trip; its approvers check the real costs, not the request. */
+export const SETTLEMENT_STEPS: HrStep[] = ['report', 'reportHead', 'reportHr', 'settle'];
+/** The settlement steps whose approver may lower the approved costs («مجموع هزینه‌های تأیید شده»). */
+export const SETTLEMENT_REVIEW_STEPS: HrStep[] = ['reportHead', 'reportHr'];
+export const isSettlementStep = (step: HrStep) => SETTLEMENT_STEPS.includes(step);
 
 export const HR_STEP_LABELS: Record<HrStep, string> = {
   unitHead: 'تأیید مدیر واحد',
@@ -75,6 +82,10 @@ export const HR_STEP_LABELS: Record<HrStep, string> = {
   finance: 'دستور پرداخت مدیر مالی',
   payment: 'پرداخت مساعده (واحد مالی)',
   receipt: 'تأیید دریافت مساعده',
+  report: 'گزارش تسویهٔ مأموریت',
+  reportHead: 'تأیید تسویه، مدیر واحد',
+  reportHr: 'تصویب تسویه، مدیر منابع انسانی',
+  settle: 'تسویهٔ نهایی (واحد مالی)',
 };
 export const HR_STEP_SIGNERS: Record<HrStep, string> = {
   unitHead: 'مدیر واحد',
@@ -83,6 +94,10 @@ export const HR_STEP_SIGNERS: Record<HrStep, string> = {
   finance: 'مدیر مالی',
   payment: 'واحد مالی',
   receipt: 'دریافت‌کننده',
+  report: 'گزارش مأمور',
+  reportHead: 'مدیر واحد',
+  reportHr: 'مدیر منابع انسانی',
+  settle: 'تسویهٔ مالی',
 };
 /** The steps whose approver may change the amount (F-HR-009: «موافقت و مبلغ … تعیین می‌گردد»). */
 export const AMOUNT_STEPS: Record<HrFormId, HrStep[]> = { advance: ['hr'], mission: ['unitHead', 'deputy', 'hr'] };
@@ -92,10 +107,15 @@ export const BULK_FORMS: HrFormId[] = ['advance'];
 export type HrStatus = 'pending' | 'returned' | 'rejected' | 'cancelled' | 'approved' | 'done';
 export const OPEN_HR_STATUSES: HrStatus[] = ['pending', 'returned'];
 
-/** What a request's status reads as; an approved advance waits for the list, then is in it. */
-export function hrStatusLabel(form: HrFormId, status: HrStatus, listed = false): string {
+/**
+ * What a request's status reads as; an approved advance waits for the list, then is in it, and a mission
+ * waits for its settlement report once its advance is received.
+ */
+export function hrStatusLabel(form: HrFormId, status: HrStatus, listed = false, step: HrStep | null = null): string {
   switch (status) {
     case 'pending':
+      if (step === 'report') return 'منتظر گزارش تسویه';
+      if (step && isSettlementStep(step)) return 'در گردش تسویه';
       return 'در گردش تأیید';
     case 'returned':
       return 'برگشت برای اصلاح';
@@ -128,7 +148,9 @@ export type HrAction =
   | 'list_approved'
   | 'list_removed'
   | 'list_paid'
-  | 'list_closed';
+  | 'list_closed'
+  | 'reported'
+  | 'settled';
 export const HR_ACTION_LABELS: Record<HrAction, string> = {
   submitted: 'ثبت و ارسال',
   resubmitted: 'اصلاح و ارسال دوباره',
@@ -144,6 +166,8 @@ export const HR_ACTION_LABELS: Record<HrAction, string> = {
   list_removed: 'حذف از فهرست مساعده',
   list_paid: 'واریز فهرست مساعده',
   list_closed: 'بستن فهرست و ارسال برای مالی',
+  reported: 'ارسال گزارش تسویه',
+  settled: 'تسویهٔ نهایی',
 };
 
 /**
@@ -184,9 +208,9 @@ export type StoredOrgStructure = Partial<OrgStructure>;
 
 export type OrgRoleKey = 'hrManagerIds' | 'financeManagerIds' | 'paymentIds' | 'ceoIds';
 export const ORG_ROLES: { key: OrgRoleKey; label: string; hint: string }[] = [
-  { key: 'hrManagerIds', label: 'مدیر اداری و منابع انسانی', hint: 'مساعده و مأموریت را تأیید می‌کند و فهرست مساعده را برای مالی می‌فرستد. اگر چند نفر باشند، تأیید یکی کافی است.' },
+  { key: 'hrManagerIds', label: 'مدیر اداری و منابع انسانی', hint: 'مساعده، مأموریت و تسویهٔ مأموریت را تأیید می‌کند و فهرست مساعده را برای مالی می‌فرستد. اگر چند نفر باشند، تأیید یکی کافی است.' },
   { key: 'financeManagerIds', label: 'مدیر مالی', hint: 'فهرست مساعده و مساعدهٔ مأموریت را برای پرداخت تأیید می‌کند.' },
-  { key: 'paymentIds', label: 'ثبت پرداخت در مالی', hint: 'معمولاً کارشناس حقوق و دستمزد: مبلغ را در راهکاران ثبت می‌کند و در پرتال «پرداخت شد» را می‌زند.' },
+  { key: 'paymentIds', label: 'ثبت پرداخت در مالی', hint: 'معمولاً کارشناس حقوق و دستمزد: مبلغ را در راهکاران ثبت می‌کند و در پرتال «پرداخت شد» را می‌زند؛ تسویهٔ مأموریت بعد از برگشت هم با اوست.' },
   { key: 'ceoIds', label: 'مدیرعامل / قائم‌مقام', hint: 'تأیید نهایی درخواست نیرو در «جذب و استخدام». فرم‌های این بخش به آن‌ها نمی‌رسد.' },
 ];
 export const ORG_ROLE_MAX = 10;
@@ -215,7 +239,21 @@ export const deputyshipFor = (org: Pick<OrgStructure, 'deputies'>, department: s
  */
 export function hrChain(form: HrFormId, org: Pick<OrgStructure, 'deputies'>, department: string, unitHasHead: boolean): HrStep[] {
   if (form === 'advance') return ['hr'];
-  return [...(unitHasHead ? (['unitHead'] as const) : []), ...(deputyshipFor(org, department) ? (['deputy'] as const) : []), 'hr', 'finance', 'payment', 'receipt'];
+  const head = unitHasHead ? (['unitHead'] as const) : [];
+  return [
+    ...head,
+    ...(deputyshipFor(org, department) ? (['deputy'] as const) : []),
+    'hr',
+    'finance',
+    'payment',
+    'receipt',
+    // F-HR-009, page 2: «تأیید مدیر واحد» and «تصویب مدیر منابع انسانی»; the CEO's «در صورت نیاز» is left out,
+    // as the CEO signs no mission in practice.
+    'report',
+    ...(unitHasHead ? (['reportHead'] as const) : []),
+    'reportHr',
+    'settle',
+  ];
 }
 
 // ——— The section's own settings ———
@@ -303,6 +341,34 @@ export interface MissionData {
   fromDate: string;
   toDate: string;
   costs: MissionCost[];
+  /** Filled in after the trip. */
+  settlement?: MissionSettlement;
+}
+
+/**
+ * F-HR-009's «گزارش تسویه مأموریت»: what the trip really cost (one line per cost, with its voucher), what the
+ * approvers accepted, and how finance settled the difference with the advance.
+ */
+export interface MissionSettlement {
+  costs: MissionCost[];
+  note: string;
+  reportedTotal: number;
+  /** «مجموع هزینه‌های تأیید شده»: the reported total, or less where an approver lowered it. */
+  approvedTotal: number;
+  reportedAt: string;
+  /** Finance's record of the settlement: the voucher number and a note. */
+  reference?: string;
+  settledAt?: string;
+}
+
+/** «وضعیت نهایی»: positive when the company owes the colleague, negative when the colleague returns money. */
+export const settlementBalance = (approvedTotal: number, advancePaid: number) => approvedTotal - advancePaid;
+
+/** The balance in words, for the form, the inbox and the print. */
+export function balanceLabel(balance: number): string {
+  if (balance > 0) return `${formatRial(balance)} ریال به همکار پرداخت می‌شود`;
+  if (balance < 0) return `همکار ${formatRial(-balance)} ریال برمی‌گرداند`;
+  return 'بی‌حساب؛ پرداخت یا برگشتی ندارد';
 }
 
 /** The lines the paper form starts with; up to three more can be added. */
