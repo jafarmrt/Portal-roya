@@ -121,7 +121,7 @@ export function whereItIs(r: HrRequestView): { text: string; mine: boolean } {
       return { text, mine: true };
     }
     if (r.stuck) return { text: `${HR_STEP_SIGNERS[r.currentStep]} تعیین نشده است`, mine: false };
-    const who = r.waitingOn.map((p) => p.name).join('، ');
+    const who = r.waitingOn.map((p) => (p.for ? `${p.name} (جانشین ${p.for})` : p.name)).join('، ');
     if (r.currentStep === 'report') return { text: `منتظر گزارش تسویهٔ ${who || r.subject.name}`, mine: false };
     const days = r.daysWaiting > 0 ? ` · ${toPersianDigits(r.daysWaiting)} روز` : '';
     return { text: `نزد ${who || HR_STEP_SIGNERS[r.currentStep]}${days}`, mine: false };

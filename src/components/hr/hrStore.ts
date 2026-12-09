@@ -7,11 +7,29 @@ import type { RatingReport, RatingScore } from '../../../shared/hrRating';
 export interface NamedPerson {
   id: string;
   name: string;
+  /** For a substitute: whose place they take today. */
+  for?: string;
+}
+
+/** «جانشین»: whom an away approver named to act for them, and for which days. */
+export interface DelegationView {
+  id: string;
+  person: NamedPerson;
+  substitute: NamedPerson;
+  from: string;
+  to: string;
+  note: string;
+  active: boolean;
+  /** The viewer is the one away. */
+  mine: boolean;
+  /** The viewer is the substitute. */
+  standing: boolean;
+  canCancel: boolean;
 }
 
 export interface WaitingItem {
   id: string;
-  kind: 'request' | 'batch';
+  kind: 'request' | 'batch' | 'case';
   title: string;
   detail: string;
   since: string;
@@ -224,6 +242,10 @@ export function useHrRequests(enabled: boolean) {
 export function useHrRequest(id: string | null) {
   const load = useCallback(() => api.get<HrRequestDetail>(`/api/hr/requests/${encodeURIComponent(id ?? '')}`), [id]);
   return useHrLive(Boolean(id), load, id);
+}
+
+export function useHrDelegations(enabled: boolean) {
+  return useHrLive(enabled, () => api.get<{ delegations: DelegationView[]; canSetForOthers: boolean }>('/api/hr/delegations'));
 }
 
 export function useAdvanceLists(enabled: boolean) {

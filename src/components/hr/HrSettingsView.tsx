@@ -21,6 +21,8 @@ import { PeoplePicker } from '../recruitment/parts';
 import { DeputyEditor, newDeputyship, UnitTable } from '../recruitment/RecruitmentSettingsView';
 import { hrChanged, type HrSettingsView as SettingsData, useHrSettings } from './hrStore';
 import { InsurancePlansEditor } from './InsurancePlansEditor';
+import { CaseRolesCard } from './cases/CaseRolesCard';
+import { DelegationsAdmin } from './Delegations';
 
 const Card: React.FC<{ title: string; hint?: string; children: React.ReactNode }> = ({ title, hint, children }) => (
   <section className="bg-white rounded-3xl border border-line p-5 space-y-3">
@@ -127,6 +129,8 @@ export const HrSettingsView: React.FC = () => {
         </div>
       </Card>
 
+      <CaseRolesCard />
+
       <Card title="معاونت‌ها" hint="مأموریت همکاران واحدهای زیر نظر یک معاونت، بعد از مدیر واحد، نزد معاون می‌رود. واحدهای دیگر این مرحله را ندارند. مساعدهٔ حقوق به معاونت نمی‌رود.">
         {org.deputies.map((d, i) => (
           <DeputyEditor
@@ -219,6 +223,10 @@ export const HrSettingsView: React.FC = () => {
 
       <Card title="بیمهٔ تکمیلی (F-HR-032)" hint="طرح‌هایی که همکاران برای خودشان و افراد تحت تکفل انتخاب می‌کنند. فرم را مدیر اداری و منابع انسانی بررسی و ثبت می‌کند.">
         <InsurancePlansEditor plans={hr.insurancePlans ?? []} onChange={(insurancePlans) => setHr({ ...hr, insurancePlans })} readOnly={readOnly} />
+      </Card>
+
+      <Card title="جانشین‌ها" hint="کسی که در مرخصی است جانشین می‌گذارد تا کارهای منتظر او در کارتابل جانشین هم بیاید. هر کس جانشین خودش را در کارتابل می‌گذارد؛ این‌جا منابع انسانی برای هر همکار هم می‌گذارد. این بخش بی‌نیاز از «ذخیره» همان لحظه ثبت می‌شود.">
+        <DelegationsAdmin />
       </Card>
 
       <Card title="سامانهٔ حضور و غیاب" hint="مرخصی، اضافه‌کار و مأموریت درون‌شهری در این سامانه ثبت می‌شود. با گذاشتن آدرس، کارت آن در صفحهٔ «درخواست تازه» دیده می‌شود.">

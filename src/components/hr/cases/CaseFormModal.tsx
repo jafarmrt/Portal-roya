@@ -1,0 +1,216 @@
+import React, { useEffect, useId, useMemo, useState } from 'react';
+import toast from 'react-hot-toast';
+import { ArrowLeftRight, ClipboardCheck, GraduationCap, LogOut, Send, TrendingUp } from 'lucide-react';
+import { usePortal } from '../../../context/PortalContext';
+import { Modal, inputClass, labelClass, primaryButtonClass, secondaryButtonClass } from '../../common/Modal';
+import { SearchableSelect } from '../../common/SearchableSelect';
+import { api, errorMessage } from '../../../lib/api';
+import { toPersianDigits } from '../../../lib/jalali';
+import { CASE_FORMS, type CaseFormId, type CaseValues, checkValues, formFields } from '../../../../shared/hrCases';
+import { hrChanged } from '../hrStore';
+import type { CasePreview, CaseSummary, CaseView } from './caseStore';
+import { CaseFieldsEditor } from './CaseFields';
+
+export const CASE_ICONS: Record<CaseFormId, (cls: string) => React.ReactNode> = {
+  training: (cls) => <GraduationCap className={cls} />,
+  transfer: (cls) => <ArrowLeftRight className={cls} />,
+  salary: (cls) => <TrendingUp className={cls} />,
+  exit: (cls) => <LogOut className={cls} />,
+  handover: (cls) => <ClipboardCheck className={cls} />,
+};
+
+/** Before a form is sent: the steps it will go through, by name; units that sign in any order are listed together. */
+const PreviewList: React.FC<{ preview: CasePreview | null }> = ({ preview }) => {
+  if (!preview) return <p className="text-xs text-muted">در حال دریافت مسیر…</p>;
+  let n = 0;
+  return (
+    <ol className="space-y-1.5" aria-label="مسیر تأیید">
+      {preview.steps
+        .filter((s) => s.passes !== 'skip')
+        .map((s) => {
+          n++;
+          const nobody = s.parts?.filter((p) => p.approvers.length === 0) ?? [];
+          return (
+            <li key={s.step} className="flex items-start gap-2 text-xs">
+              <span className="w-5 h-5 rounded-full bg-surface-strong text-ink font-bold flex items-center justify-center shrink-0">{toPersianDigits(n)}</span>
+              <span className="min-w-0">
+                <span className="font-bold text-ink">{s.label}</span>
+                {s.passes === 'self' ? (
+                  <span className="block text-muted">با ارسال شما امضا می‌شود؛ مستقیم به مرحلهٔ بعد می‌رود.</span>
+                ) : s.parts ? (
+                  <span className="block text-muted">
+                    به هر ترتیب: {s.parts.map((p) => `${p.label}${p.approvers.length ? ` (${p.approvers.map((a) => a.name).join('، ')})` : ''}`).join('؛ ')}
+                  </span>
+                ) : (
+                  <span className={`block ${s.approvers.length ? 'text-muted' : 'text-red-800 font-bold'}`}>
+                    {s.approvers.length ? s.approvers.map((p) => p.name).join('، ') : 'کسی تعیین نشده است'}
+                  </span>
+                )}
+                {nobody.length > 0 && <span className="block text-red-800 font-bold">برای {nobody.map((p) => p.label).join('، ')} کسی تعیین نشده است</span>}
+              </span>
+            </li>
+          );
+        })}
+    </ol>
+  );
+};
+
+/** A managers' form, new or returned for correction, drawn from its description in shared/hrCases.ts. */
+export const CaseFormModal: React.FC<{
+  form: CaseFormId;
+  summary: CaseSummary;
+  existing?: CaseView;
+  onClose: () => void;
+  onSaved: (id: string) => void;
+}> = ({ form, summary, existing, onClose, onSaved }) => {
+  const { currentUser, employees, appSettings } = usePortal();
+  const id = useId();
+  const def = CASE_FORMS[form];
+  const [subjectId, setSubjectId] = useState(existing?.subject?.id ?? '');
+  const [values, setValues] = useState<CaseValues>(() => existing?.data ?? (form === 'training' && summary.units.length === 1 ? { department: summary.units[0] } : {}));
+  const [comment, setComment] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [preview, setPreview] = useState<CasePreview | null>(null);
+
+  // Whom the form may be about: the colleagues of the sender's units (anyone for a transfer, which the
+  // destination's manager may propose too); not the sender, except for their own handover.
+  const colleagues = useMemo(
+    () =>
+      employees
+        .filter((e) => e.isActive && (form === 'transfer' || summary.units.includes(e.department)) && (form === 'handover' || e.id !== currentUser?.id))
+        .sort((a, b) => `${a.lastName} ${a.firstName}`.localeCompare(`${b.lastName} ${b.firstName}`, 'fa')),
+    [employees, form, summary.units, currentUser?.id],
+  );
+  const subject = employees.find((e) => e.id === subjectId);
+
+  const pickSubject = (next: string) => {
+    setSubjectId(next);
+    const person = employees.find((e) => e.id === next);
+    if (!person) return;
+    // Fields that start with the colleague's job title take it when they are still empty or untouched.
+    const filled = { ...values };
+    for (const f of formFields(form)) if (f.prefill === 'position') filled[f.key] = person.position;
+    setValues(filled);
+  };
+
+  const routeKey = `${subjectId}|${String(values.department ?? '')}|${String(values.toDepartment ?? '')}|${String(values.receiverId ?? '')}`;
+  useEffect(() => {
+    let alive = true;
+    const timer = window.setTimeout(() => {
+      api
+        .post<CasePreview>('/api/hr/cases/preview', {
+          form,
+          subjectId: subjectId || undefined,
+          data: { department: values.department, toDepartment: values.toDepartment, receiverId: values.receiverId },
+        })
+        .then((p) => alive && setPreview(p))
+        .catch(() => alive && setPreview(null));
+    }, 250);
+    return () => {
+      alive = false;
+      window.clearTimeout(timer);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [form, routeKey]);
+
+  const departments = appSettings?.departments ?? [];
+  const send = async () => {
+    if (def.subject === 'colleague' && !subjectId) {
+      toast.error(`${def.subjectLabel ?? 'همکار'} را انتخاب کنید.`);
+      return;
+    }
+    // The same checks the server makes, so a missing field is pointed out at once.
+    const checked = checkValues(formFields(form), values, { departments, hasPerson: (pid) => employees.some((e) => e.id === pid) });
+    if ('error' in checked) {
+      toast.error(checked.error);
+      return;
+    }
+    setBusy(true);
+    try {
+      const body = { form, subjectId: subjectId || undefined, data: values, comment: comment.trim() };
+      const saved = existing ? await api.put<CaseView>(`/api/hr/cases/${existing.id}`, body) : await api.post<CaseView>('/api/hr/cases', body);
+      toast.success(existing ? 'فرم اصلاح شد و دوباره رفت.' : `${def.label} شمارهٔ ${toPersianDigits(saved.number)} فرستاده شد.`);
+      hrChanged();
+      onSaved(saved.id);
+    } catch (err) {
+      toast.error(errorMessage(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <Modal
+      title={existing ? `اصلاح ${def.label}` : def.label}
+      subtitle={`${def.title} · ${def.code}`}
+      icon={CASE_ICONS[form]('w-5 h-5')}
+      onClose={onClose}
+      size="lg"
+      footer={
+        <>
+          <button type="button" onClick={onClose} className={secondaryButtonClass}>
+            انصراف
+          </button>
+          <button type="button" onClick={send} disabled={busy} className={primaryButtonClass}>
+            <Send className="w-4 h-4" /> {existing ? 'ارسال دوباره' : 'ارسال'}
+          </button>
+        </>
+      }
+    >
+      <div className="space-y-6">
+        <p className="text-sm text-ink-soft">{def.hint}</p>
+        {def.subject === 'colleague' && (
+          <section className="space-y-2">
+            {existing ? (
+              <p className="text-sm">
+                <b>{existing.subject?.name}</b> · {existing.department}
+              </p>
+            ) : (
+              <div>
+                <label htmlFor={`${id}-subject`} className={labelClass}>
+                  {def.subjectLabel ?? 'همکار'} <span className="text-red-700">*</span>
+                </label>
+                <SearchableSelect id={`${id}-subject`} value={subjectId} onChange={(e) => pickSubject(e.target.value)} className={inputClass}>
+                  <option value="">انتخاب همکار…</option>
+                  {colleagues.map((e) => (
+                    <option key={e.id} value={e.id}>
+                      {e.firstName} {e.lastName} ({e.department}{e.position ? ` · ${e.position}` : ''})
+                    </option>
+                  ))}
+                </SearchableSelect>
+              </div>
+            )}
+            {subject && !existing && (
+              <p className="text-xs text-muted">
+                {subject.department}
+                {subject.employeeCode ? ` · کد پرسنلی ${toPersianDigits(subject.employeeCode)}` : ''}
+                {subject.position ? ` · ${subject.position}` : ''}
+              </p>
+            )}
+          </section>
+        )}
+
+        <CaseFieldsEditor
+          groups={def.fields}
+          values={values}
+          onChange={setValues}
+          options={{ departments: (f) => (f.key === 'department' ? summary.units : departments.filter((d) => f.key !== 'toDepartment' || d !== subject?.department)) }}
+        />
+
+        {existing && (
+          <div>
+            <label htmlFor={`${id}-comment`} className={labelClass}>
+              چه چیزی را اصلاح کردید؟ (اختیاری)
+            </label>
+            <textarea id={`${id}-comment`} rows={2} value={comment} maxLength={1500} onChange={(e) => setComment(e.target.value)} className={inputClass} />
+          </div>
+        )}
+
+        <section className="space-y-2 p-4 rounded-2xl bg-surface">
+          <h4 className="text-sm font-black text-ink">مسیر این فرم</h4>
+          <PreviewList preview={preview} />
+        </section>
+      </div>
+    </Modal>
+  );
+};

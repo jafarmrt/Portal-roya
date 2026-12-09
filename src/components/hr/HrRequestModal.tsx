@@ -3,6 +3,7 @@ import toast from 'react-hot-toast';
 import { AlertTriangle, Ban, Banknote, Check, CheckCircle2, Pencil, Plane, Printer, Receipt, RotateCcw, Scale, ShieldPlus, XCircle } from 'lucide-react';
 import { Modal, inputClass, labelClass, primaryButtonClass, secondaryButtonClass } from '../common/Modal';
 import { PrintPortal } from '../common/PrintSheet';
+import { usePortal } from '../../context/PortalContext';
 import { api, errorMessage } from '../../lib/api';
 import { formatDateTime, toPersianDigits } from '../../lib/jalali';
 import {
@@ -264,7 +265,11 @@ const SettleBox: React.FC<{ detail: HrRequestDetail }> = ({ detail }) => {
 /** The approver's box: the amount where this step may change it, a comment, and approve, return or reject. */
 const DecisionBox: React.FC<{ detail: HrRequestDetail }> = ({ detail }) => {
   const id = useId();
+  const { currentUser } = usePortal();
   const step = detail.currentStep!;
+  // A substitute is told whose place they take; what they sign says so too.
+  const standsFor = detail.waitingOn.find((p) => p.id === currentUser?.id)?.for;
+  const behalf = standsFor ? <p className="text-xs font-bold text-sky-900">به جانشینی از {standsFor} تصمیم می‌گیرید.</p> : null;
   // On a settlement the amount is the approved costs; it may only go down, and the settlement is never rejected.
   const settlement = isSettlementStep(step) ? (detail.data as unknown as MissionData).settlement : undefined;
   const base = settlement ? settlement.approvedTotal : detail.amount;
@@ -299,6 +304,7 @@ const DecisionBox: React.FC<{ detail: HrRequestDetail }> = ({ detail }) => {
   if (settlement) {
     return (
       <Box title={`تأیید هزینه‌های مأموریت (${HR_STEP_SIGNERS[step]})`}>
+        {behalf}
         <p className="text-xs text-ink-soft">هزینه‌های گزارش‌شده و مستندهایشان پایین‌تر آمده است. اگر بخشی پذیرفته نیست، مبلغ تأییدشده را کم کنید و دلیلش را بنویسید.</p>
         {canChange && (
           <AmountInput id={`${id}-approved`} label="مجموع هزینه‌های تأییدشده" value={amount} onChange={setAmount} hint={`گزارش‌شده: ${formatRial(settlement.reportedTotal)} ریال`} />
@@ -325,6 +331,7 @@ const DecisionBox: React.FC<{ detail: HrRequestDetail }> = ({ detail }) => {
   }
   return (
     <Box title={`تصمیم شما (${HR_STEP_SIGNERS[step]})`}>
+      {behalf}
       {detail.form === 'advance' && step === 'hr' && <p className="text-xs text-amber-900">یادآوری: {ADVANCE_CAP_HINT}. پیش از تأیید بررسی کنید.</p>}
       {detail.can.setAmount && (
         <AmountInput
