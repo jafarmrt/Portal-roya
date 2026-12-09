@@ -1,8 +1,9 @@
 import { and, asc, desc, eq, inArray, isNotNull, isNull, like, or, sql } from 'drizzle-orm';
 import { Router } from 'express';
 import { z } from 'zod';
-import { isValidJalaliDate, toJalali, toPersianDigits } from '../../shared/jalali.js';
+import { isValidJalaliDate, jalaliToDate, toJalali, toPersianDigits } from '../../shared/jalali.js';
 import {
+  activeDelegations,
   AMOUNT_MAX,
   AMOUNT_STEPS,
   type AdvanceData,
@@ -10,6 +11,11 @@ import {
   balanceLabel,
   BULK_FORMS,
   COMMENT_MAX,
+  type Delegation,
+  DELEGATION_DAYS_MAX,
+  delegationCurrent,
+  DELEGATIONS_MAX,
+  delegationsOf,
   batchLabel,
   formatRial,
   HR_DECISIONS,
@@ -72,16 +78,25 @@ export const hrRouter = Router();
 type RequestRow = typeof hrRequests.$inferSelect;
 type BatchRow = typeof hrBatches.$inferSelect;
 
-export async function loadHrSettings(): Promise<HrSettings & { lastListReminder?: string }> {
+export async function loadHrSettings(): Promise<HrSettings & { lastListReminder?: string; delegations: Delegation[] }> {
   const [row] = await db.select({ hr: settings.hrServices }).from(settings).where(eq(settings.id, 'global'));
-  return { ...hrSettings(row?.hr), lastListReminder: row?.hr?.lastListReminder };
+  return { ...hrSettings(row?.hr), lastListReminder: row?.hr?.lastListReminder, delegations: delegationsOf(row?.hr?.delegations) };
+}
+
+/** Who acts for whom today: each away approver's substitute, if both can still sign in. */
+function substitutesOn(delegations: Delegation[], people: People, today = toJalali(new Date())) {
+  const map = new Map<string, string>();
+  for (const d of activeDelegations(delegations, today)) {
+    if (people.has(d.personId) && people.has(d.substituteId) && d.personId !== d.substituteId) map.set(d.personId, d.substituteId);
+  }
+  return map;
 }
 
 /** What one person may do in this part, worked out once per request. */
 interface Access {
   viewer: SessionUser;
   org: OrgStructure;
-  hr: HrSettings;
+  hr: HrSettings & { delegations: Delegation[] };
   people: People;
   /** Each unit's head (the «مسئول واحد» of its page), if they can still sign in. */
   heads: Map<string, string>;
@@ -95,6 +110,10 @@ interface Access {
   /** Units the person heads, and units under their deputyships. */
   headed: string[];
   deputyOf: string[];
+  /** Today's delegations: the away approver → their substitute. */
+  substitutes: Map<string, string>;
+  /** The approvers the viewer stands in for today. */
+  standsFor: string[];
 }
 
 async function accessOf(viewer: SessionUser): Promise<Access> {
@@ -106,7 +125,11 @@ async function accessOf(viewer: SessionUser): Promise<Access> {
   ]);
   const heads = new Map(pages.filter((p) => p.headId && people.has(p.headId)).map((p) => [p.department, p.headId!]));
   const manage = can(viewer, 'hr.manage');
-  const hrManager = org.hrManagerIds.includes(viewer.id);
+  const substitutes = substitutesOn(hr.delegations, people);
+  const standsFor = [...substitutes.entries()].filter(([, sub]) => sub === viewer.id).map(([person]) => person);
+  // A substitute holds the away approver's roles for the days of the delegation.
+  const holds = (ids: string[]) => ids.includes(viewer.id) || ids.some((id) => standsFor.includes(id));
+  const hrManager = holds(org.hrManagerIds);
   return {
     viewer,
     org,
@@ -115,16 +138,48 @@ async function accessOf(viewer: SessionUser): Promise<Access> {
     heads,
     manage,
     hrManager,
-    financeManager: org.financeManagerIds.includes(viewer.id),
-    payer: org.paymentIds.includes(viewer.id),
+    financeManager: holds(org.financeManagerIds),
+    payer: holds(org.paymentIds),
     seesAll: manage || hrManager,
     headed: [...heads.entries()].filter(([, id]) => id === viewer.id).map(([d]) => d),
     deputyOf: org.deputies.filter((d) => d.personId === viewer.id).flatMap((d) => d.departments),
+    substitutes,
+    standsFor,
   };
 }
 
-/** Whoever the settings name for a step of this request, if they can still sign in. */
+/**
+ * Whoever the settings name for a step of this request, if they can still sign in, and the substitutes of
+ * those away today. The colleague's own steps (receipt, report) are theirs alone.
+ */
 function approversOf(access: Access, r: Pick<RequestRow, 'department' | 'subjectId' | 'requesterId'>, step: HrStep): string[] {
+  const direct = directApproversOf(access, r, step);
+  if (step === 'receipt' || step === 'report') return direct;
+  return withSubstitutes(access, direct);
+}
+
+/** The ids with the substitutes of whoever among them is away today. */
+function withSubstitutes(access: Pick<Access, 'substitutes' | 'people'>, ids: string[]) {
+  const all = [...ids];
+  for (const id of ids) {
+    const sub = access.substitutes.get(id);
+    if (sub && access.people.has(sub)) all.push(sub);
+  }
+  return [...new Set(all)];
+}
+
+/**
+ * «به جانشینی از …» when the viewer acts on a step only as someone's substitute, else ''. Written on what they
+ * sign, so the history and the printed form say whose place they took.
+ */
+function onBehalf(access: Access, direct: string[]) {
+  if (direct.includes(access.viewer.id)) return '';
+  const forWhom = direct.filter((id) => access.substitutes.get(id) === access.viewer.id);
+  return forWhom.length ? `به جانشینی از ${forWhom.map((id) => person(access.people, id)?.name ?? '').join('، ')}` : '';
+}
+const withBehalf = (behalf: string, comment = '') => [behalf, comment].filter(Boolean).join(' · ');
+
+function directApproversOf(access: Access, r: Pick<RequestRow, 'department' | 'subjectId' | 'requesterId'>, step: HrStep): string[] {
   const { org } = access;
   const ids =
     step === 'unitHead'
@@ -230,6 +285,14 @@ const daysSince = (from: Date, now = new Date()) => Math.max(0, Math.floor((now.
 function serialize(r: RequestRow, access: Access, batches: Map<string, BatchRow>, now = new Date()) {
   const step = currentStep(r);
   const waiting = waitingOn(access, r);
+  // A substitute is named with whose place they take: «… (جانشین …)».
+  const named = (id: string, s: HrStep) => {
+    const p = person(access.people, id);
+    if (!p) return null;
+    const direct = directApproversOf(access, r, s);
+    const forWhom = direct.includes(id) ? [] : direct.filter((d) => access.substitutes.get(d) === id);
+    return forWhom.length ? { ...p, for: forWhom.map((d) => person(access.people, d)?.name ?? '').join('، ') } : p;
+  };
   const batch = r.batchId ? batches.get(r.batchId) : undefined;
   const finished = r.status === 'approved' || r.status === 'done';
   return {
@@ -247,11 +310,11 @@ function serialize(r: RequestRow, access: Access, batches: Map<string, BatchRow>
     steps: r.steps.map((s, i) => ({
       step: s,
       state: skipped(r, s) ? 'skipped' : finished || i < r.stepIndex ? 'done' : i === r.stepIndex && r.status === 'pending' ? 'current' : 'later',
-      approvers: (isApprovalStep(s) ? signersOf(access, r, s) : approversOf(access, r, s)).map((id) => person(access.people, id)!),
+      approvers: (isApprovalStep(s) ? signersOf(access, r, s) : approversOf(access, r, s)).map((id) => named(id, s)!),
     })),
     currentStep: step,
     stepSince: r.stepSince.toISOString(),
-    waitingOn: waiting.map((id) => person(access.people, id)).filter(Boolean),
+    waitingOn: step ? waiting.map((id) => named(id, step)).filter(Boolean) : waiting.map((id) => person(access.people, id)).filter(Boolean),
     waitingOnMe: waiting.includes(access.viewer.id),
     mine: isMine(access, r),
     // A step nobody can act on (no one set, or they left) is shown so it is fixed in the settings.
@@ -385,7 +448,11 @@ async function enterStep(
     .where(and(eq(hrRequests.id, r.id), eq(hrRequests.status, expected.status), eq(hrRequests.stepIndex, expected.stepIndex)))
     .returning();
   if (!moved) throw conflict();
-  if (lead) await addEvent('request', moved.id, actor, lead.action, lead);
+  if (lead) {
+    // A substitute's signature says whose place they took.
+    const behalf = lead.step && lead.step !== 'receipt' && lead.step !== 'report' ? onBehalf(access, directApproversOf(access, r, lead.step)) : '';
+    await addEvent('request', moved.id, actor, lead.action, { ...lead, comment: withBehalf(behalf, lead.comment) });
+  }
   for (const step of passed) await addEvent('request', moved.id, actor, 'auto_approved', { step });
   return moved;
 }
@@ -680,7 +747,7 @@ async function waitingItems(access: Access) {
 /** Who a list waits on: the finance manager to approve it, then finance to pay it. */
 function batchWaitingOn(access: Access, b: Pick<BatchRow, 'status'>) {
   const ids = b.status === 'finance' ? access.org.financeManagerIds : b.status === 'payment' ? access.org.paymentIds : [];
-  return ids.filter((id) => access.people.has(id));
+  return withSubstitutes(access, ids.filter((id) => access.people.has(id)));
 }
 
 /** Approved advances not in a list yet, for HR to close the next one. */
@@ -714,7 +781,7 @@ hrRouter.get(
       canManage: access.manage,
       canPrepareList: access.seesAll,
       seesLists: seesLists(access),
-      approver: access.hrManager || access.financeManager || access.payer || access.headed.length > 0 || access.deputyOf.length > 0,
+      approver: access.hrManager || access.financeManager || access.payer || access.headed.length > 0 || access.deputyOf.length > 0 || access.standsFor.length > 0,
       waiting: items.length,
       items: items.slice(0, 20),
       forms: {
@@ -910,7 +977,7 @@ async function decide(access: Access, r: RequestRow, input: z.infer<typeof decis
     .where(and(eq(hrRequests.id, r.id), eq(hrRequests.status, 'pending'), eq(hrRequests.stepIndex, r.stepIndex)))
     .returning();
   if (!row) throw conflict();
-  await addEvent('request', row.id, viewer, status, { step, comment: input.comment });
+  await addEvent('request', row.id, viewer, status, { step, comment: withBehalf(onBehalf(access, directApproversOf(access, r, step)), input.comment) });
   await tell(
     [r.requesterId, r.subjectId],
     r.id,
@@ -939,7 +1006,7 @@ async function decideSettlement(access: Access, r: RequestRow, step: HrStep, inp
       .where(and(eq(hrRequests.id, r.id), eq(hrRequests.status, 'pending'), eq(hrRequests.stepIndex, r.stepIndex)))
       .returning();
     if (!row) throw conflict();
-    await addEvent('request', row.id, viewer, 'returned', { step, comment: input.comment });
+    await addEvent('request', row.id, viewer, 'returned', { step, comment: withBehalf(onBehalf(access, directApproversOf(access, r, step)), input.comment) });
     await tell(
       approversOf(access, r, 'report'),
       r.id,
@@ -1261,7 +1328,7 @@ hrRouter.post(
     const total = taken.reduce((sum, r) => sum + r.amount, 0);
     await addEvent('batch', batch.id, viewer, 'list_closed', { amount: total, comment: `${toPersianDigits(taken.length)} درخواست` });
     await tell(
-      access.org.financeManagerIds,
+      withSubstitutes(access, access.org.financeManagerIds),
       `list-${batch.id}`,
       `فهرست مساعده منتظر تأیید شما: ${batchLabel(batch.number)}`,
       `${fullName(viewer)} ${batchLabel(batch.number)} مساعده را با ${toPersianDigits(taken.length)} درخواست و جمع ${formatRial(total)} ریال فرستاده است.`,
@@ -1289,6 +1356,7 @@ hrRouter.post(
     const b = await visibleBatch(access, req.params.id);
     if (b.status !== 'finance' || !batchWaitingOn(access, b).includes(viewer.id)) throw new HttpError(403, 'این فهرست منتظر تأیید شما نیست.');
     const items = ((await batchItems([b.id])).get(b.id) ?? []).filter((r) => r.status === 'approved');
+    const behalf = onBehalf(access, access.org.financeManagerIds);
     const removed = new Map(input.removed.map((x) => [x.id, x.comment]));
     for (const id of removed.keys()) if (!items.some((r) => r.id === id)) throw new HttpError(400, 'ردیفی که حذف شد در این فهرست نیست.');
     const left = items.filter((r) => !removed.has(r.id));
@@ -1303,16 +1371,16 @@ hrRouter.post(
     for (const r of items.filter((x) => removed.has(x.id))) {
       const [row] = await db.update(hrRequests).set({ status: 'rejected', updatedAt: now }).where(and(eq(hrRequests.id, r.id), eq(hrRequests.status, 'approved'))).returning();
       if (!row) continue;
-      await addEvent('request', r.id, viewer, 'list_removed', { step: 'finance', comment: removed.get(r.id) });
+      await addEvent('request', r.id, viewer, 'list_removed', { step: 'finance', comment: withBehalf(behalf, removed.get(r.id)) });
       await tell([r.subjectId], r.id, 'مساعدهٔ شما در مالی تأیید نشد', `${fullName(viewer)} (مدیر مالی): «${shorten(removed.get(r.id)!, 200)}»`, viewer.id);
     }
     // Each advance keeps the finance manager's approval in its own history (and on its printed form).
-    for (const r of left) await addEvent('request', r.id, viewer, 'list_approved', { step: 'finance', comment: batchLabel(b.number) });
+    for (const r of left) await addEvent('request', r.id, viewer, 'list_approved', { step: 'finance', comment: withBehalf(behalf, batchLabel(b.number)) });
     const total = left.reduce((sum, r) => sum + r.amount, 0);
-    await addEvent('batch', b.id, viewer, 'list_approved', { step: 'finance', comment: input.comment, amount: total });
+    await addEvent('batch', b.id, viewer, 'list_approved', { step: 'finance', comment: withBehalf(behalf, input.comment), amount: total });
     if (status === 'payment') {
       await tell(
-        access.org.paymentIds,
+        withSubstitutes(access, access.org.paymentIds),
         `list-${b.id}`,
         `فهرست مساعده برای واریز: ${batchLabel(b.number)}`,
         `${fullName(viewer)} ${batchLabel(b.number)} مساعده را با ${toPersianDigits(left.length)} درخواست و جمع ${formatRial(total)} ریال برای واریز تأیید کرد.`,
@@ -1320,7 +1388,7 @@ hrRouter.post(
         true,
       );
     }
-    await tell([b.preparedById, ...access.org.hrManagerIds], `list-${b.id}`, `${batchLabel(b.number)} مساعده در مالی تأیید شد`, removed.size > 0 ? `${toPersianDigits(removed.size)} ردیف از فهرست حذف شد.` : 'همهٔ ردیف‌ها تأیید شد.', viewer.id);
+    await tell([b.preparedById, ...withSubstitutes(access, access.org.hrManagerIds)], `list-${b.id}`, `${batchLabel(b.number)} مساعده در مالی تأیید شد`, removed.size > 0 ? `${toPersianDigits(removed.size)} ردیف از فهرست حذف شد.` : 'همهٔ ردیف‌ها تأیید شد.', viewer.id);
     broadcastChange('hr');
     res.json(await batchDetail(access, moved));
   }),
@@ -1347,13 +1415,13 @@ hrRouter.post(
       .set({ status: 'done', paymentRef: input.reference, paidAt: now, updatedAt: now })
       .where(and(eq(hrRequests.batchId, b.id), eq(hrRequests.status, 'approved')))
       .returning();
-    const note = [`تاریخ واریز ${input.date}`, input.reference && `سند ${input.reference}`].filter(Boolean).join(' · ');
+    const note = withBehalf(onBehalf(access, access.org.paymentIds), [`تاریخ واریز ${input.date}`, input.reference && `سند ${input.reference}`].filter(Boolean).join(' · '));
     for (const r of paid) {
       await addEvent('request', r.id, viewer, 'list_paid', { step: 'payment', comment: note, amount: r.amount });
       await tell([r.subjectId], r.id, 'مساعدهٔ شما واریز شد', `مبلغ ${formatRial(r.amount)} ریال مساعده در تاریخ ${toPersianDigits(input.date)} به حساب شما واریز شد.`, viewer.id);
     }
     await addEvent('batch', b.id, viewer, 'list_paid', { step: 'payment', comment: note, amount: paid.reduce((sum, r) => sum + r.amount, 0) });
-    await tell([b.preparedById, ...access.org.hrManagerIds], `list-${b.id}`, `${batchLabel(b.number)} مساعده واریز شد`, `واریز در تاریخ ${toPersianDigits(input.date)} ثبت شد.`, viewer.id);
+    await tell([b.preparedById, ...withSubstitutes(access, access.org.hrManagerIds)], `list-${b.id}`, `${batchLabel(b.number)} مساعده واریز شد`, `واریز در تاریخ ${toPersianDigits(input.date)} ثبت شد.`, viewer.id);
     broadcastChange('hr');
     res.json(await batchDetail(access, moved));
   }),
@@ -1362,6 +1430,144 @@ hrRouter.post(
 // ——— Settings ———
 
 const idList = z.array(z.string().min(1).max(100)).max(ORG_ROLE_MAX);
+// ——— Delegation («جانشین») ———
+
+const delegationSchema = z.object({
+  /** Whom the delegation is for; another person's only for HR. */
+  personId: z.string().min(1).max(100).optional(),
+  substituteId: z.string().min(1, 'جانشین را انتخاب کنید.').max(100),
+  from: dateField,
+  to: dateField,
+  note: z.string().trim().max(SHORT_MAX).optional().default(''),
+});
+
+/** Keeps the delegations still in force now or later (the past ones are dropped). */
+async function saveDelegations(list: Delegation[]) {
+  const today = toJalali(new Date());
+  const kept = list.filter((d) => delegationCurrent(d, today)).slice(-DELEGATIONS_MAX);
+  await ensureSettings();
+  await db
+    .update(settings)
+    .set({ hrServices: sql`jsonb_set(${settings.hrServices}, '{delegations}', ${JSON.stringify(kept)}::jsonb, true)` })
+    .where(eq(settings.id, 'global'));
+}
+
+/** HR (not a substitute standing in for HR) sets and cancels anyone's delegation. */
+const runsDelegations = (access: Access) => access.manage || access.org.hrManagerIds.includes(access.viewer.id);
+
+function serializeDelegation(d: Delegation, access: Access, today = toJalali(new Date())) {
+  const viewer = access.viewer.id;
+  return {
+    id: d.id,
+    person: person(access.people, d.personId) ?? { id: d.personId, name: '—' },
+    substitute: person(access.people, d.substituteId) ?? { id: d.substituteId, name: '—' },
+    from: d.from,
+    to: d.to,
+    note: d.note,
+    active: d.from <= today && today <= d.to,
+    mine: d.personId === viewer,
+    standing: d.substituteId === viewer,
+    canCancel: d.personId === viewer || d.createdBy === viewer || runsDelegations(access),
+  };
+}
+
+/** The delegations this person is part of (all of them for HR), now and ahead. */
+hrRouter.get(
+  '/hr/delegations',
+  route(async (req, res) => {
+    const access = await accessOf(currentUser(req));
+    const today = toJalali(new Date());
+    const viewer = access.viewer.id;
+    const current = access.hr.delegations.filter((d) => delegationCurrent(d, today));
+    const visible = access.seesAll ? current : current.filter((d) => d.personId === viewer || d.substituteId === viewer);
+    res.json({
+      delegations: visible.sort((a, b) => a.from.localeCompare(b.from)).map((d) => serializeDelegation(d, access, today)),
+      canSetForOthers: runsDelegations(access),
+    });
+  }),
+);
+
+/**
+ * An approver names a substitute for the days they are away (HR may do it for anyone). It replaces the same
+ * person's delegation for overlapping days, and the substitute is told.
+ */
+hrRouter.post(
+  '/hr/delegations',
+  route(async (req, res) => {
+    const viewer = currentUser(req);
+    const input = parse(delegationSchema, req.body);
+    const access = await accessOf(viewer);
+    const personId = input.personId ?? viewer.id;
+    if (personId !== viewer.id && !runsDelegations(access)) throw new HttpError(403, 'جانشین هر کس را خودش یا منابع انسانی تعیین می‌کند.');
+    if (!access.people.has(personId)) throw new HttpError(400, 'همکار پیدا نشد.');
+    if (!access.people.has(input.substituteId)) throw new HttpError(400, 'جانشین باید همکار فعال با حساب پرتال باشد.');
+    if (input.substituteId === personId) throw new HttpError(400, 'هر کس جانشین خودش نمی‌شود.');
+    const today = toJalali(new Date());
+    if (input.to < input.from) throw new HttpError(400, 'تاریخ پایان پیش از تاریخ شروع است.');
+    if (input.to < today) throw new HttpError(400, 'این روزها گذشته است.');
+    const start = jalaliToDate(input.from);
+    const end = jalaliToDate(input.to);
+    if (start && end && (end.getTime() - start.getTime()) / 86_400_000 >= DELEGATION_DAYS_MAX) {
+      throw new HttpError(400, `جانشینی حداکثر ${toPersianDigits(DELEGATION_DAYS_MAX)} روز است.`);
+    }
+    const made: Delegation = {
+      id: newId('hrdel'),
+      personId,
+      substituteId: input.substituteId,
+      from: input.from,
+      to: input.to,
+      note: input.note,
+      createdBy: viewer.id,
+      createdAt: new Date().toISOString(),
+    };
+    const overlaps = (d: Delegation) => d.personId === personId && d.from <= made.to && made.from <= d.to;
+    await saveDelegations([...access.hr.delegations.filter((d) => !overlaps(d)), made]);
+    const away = person(access.people, personId)!.name;
+    const sub = person(access.people, input.substituteId)!.name;
+    await tell(
+      [input.substituteId],
+      'inbox',
+      `جانشین ${away} هستید`,
+      `از ${toPersianDigits(made.from)} تا ${toPersianDigits(made.to)} درخواست‌ها و فهرست‌هایی که منتظر ${away} است در کارتابل شما هم می‌آید و می‌توانید به جانشینی از او تصمیم بگیرید.${made.note ? ` «${shorten(made.note, 150)}»` : ''}`,
+      viewer.id,
+      true,
+    );
+    if (personId !== viewer.id) await tell([personId], 'inbox', `جانشین شما: ${sub}`, `از ${toPersianDigits(made.from)} تا ${toPersianDigits(made.to)}.`, viewer.id);
+    await audit(viewer, {
+      action: 'create',
+      entity: 'settings',
+      id: made.id,
+      title: `جانشین ${away} در اداری و منابع انسانی`,
+      detail: `${sub} از ${made.from} تا ${made.to}${made.note ? ` · ${made.note}` : ''}`,
+    });
+    broadcastChange('hr');
+    res.status(201).json(serializeDelegation(made, access, today));
+  }),
+);
+
+hrRouter.delete(
+  '/hr/delegations/:id',
+  route(async (req, res) => {
+    const viewer = currentUser(req);
+    const access = await accessOf(viewer);
+    const d = access.hr.delegations.find((x) => x.id === req.params.id);
+    if (!d) throw new HttpError(404, 'این جانشینی پیدا نشد.');
+    if (!serializeDelegation(d, access).canCancel) throw new HttpError(403, 'این جانشینی را نمی‌توانید لغو کنید.');
+    await saveDelegations(access.hr.delegations.filter((x) => x.id !== d.id));
+    const away = person(access.people, d.personId)?.name ?? '';
+    await tell([d.substituteId], 'inbox', `جانشینی ${away} لغو شد`, `از این پس کارهای ${away} در کارتابل شما نمی‌آید.`, viewer.id);
+    await audit(viewer, {
+      action: 'delete',
+      entity: 'settings',
+      id: d.id,
+      title: `لغو جانشین ${away} در اداری و منابع انسانی`,
+      detail: `${person(access.people, d.substituteId)?.name ?? ''} از ${d.from} تا ${d.to}`,
+    });
+    broadcastChange('hr');
+    res.json({ ok: true });
+  }),
+);
+
 const settingsSchema = z.object({
   org: z.object({
     deputies: z
@@ -1428,7 +1634,10 @@ hrRouter.put(
     });
     const previous = await loadHrSettings();
     const hr = hrSettings({ ...input.hr, attendanceUrl: input.hr.attendanceUrl.trim() });
-    await db.update(settings).set({ hrServices: { ...hr, ...(previous.lastListReminder ? { lastListReminder: previous.lastListReminder } : {}) } }).where(eq(settings.id, 'global'));
+    await db
+      .update(settings)
+      .set({ hrServices: { ...hr, ...(previous.lastListReminder ? { lastListReminder: previous.lastListReminder } : {}), delegations: previous.delegations } })
+      .where(eq(settings.id, 'global'));
     const names = (ids: string[]) => ids.map((id) => fullName(people.get(id)!)).join('، ') || 'هیچ‌کس';
     await audit(viewer, {
       action: 'update',
@@ -1464,12 +1673,15 @@ export async function processHrReminders(now = new Date()) {
   if ((pending.length === 0 && lists.length === 0 && !listDay) || (await isDayOff(now))) return 0;
   const [org, people] = await Promise.all([loadOrgStructure(), activePeople()]);
   const pages = await db.select({ department: departmentPages.department, headId: departmentPages.headId }).from(departmentPages).where(isNotNull(departmentPages.headId));
+  // The substitutes of those away today are reminded too.
   const access = {
     org,
     hr,
     people,
     heads: new Map(pages.filter((p) => p.headId && people.has(p.headId)).map((p) => [p.department, p.headId!])),
-  } as Access;
+    substitutes: substitutesOn(hr.delegations, people, today),
+    standsFor: [],
+  } as unknown as Access;
   const cache = new Map<string, boolean>();
   let reminded = 0;
   for (const r of pending) {
@@ -1525,7 +1737,7 @@ export async function processHrReminders(now = new Date()) {
       const pool = await advancePool();
       if (pool.length > 0) {
         await tell(
-          org.hrManagerIds,
+          withSubstitutes(access, org.hrManagerIds),
           'list',
           'امروز روز بستن فهرست مساعده است',
           `${toPersianDigits(pool.length)} مساعدهٔ تأییدشده با جمع ${formatRial(pool.reduce((sum, r) => sum + r.amount, 0))} ریال منتظر فهرست است. فهرست را ببندید و برای مالی بفرستید.`,

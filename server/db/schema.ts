@@ -37,7 +37,7 @@ import type {
   Verdict,
 } from '../../shared/candidates.js';
 import type { RecognitionTutorial } from '../../shared/recognitionTutorial.js';
-import type { BatchStatus, HrAction, HrFormId, HrSettings, HrStatus, HrStep, StoredOrgStructure } from '../../shared/hrServices.js';
+import type { BatchStatus, Delegation, HrAction, HrFormId, HrSettings, HrStatus, HrStep, StoredOrgStructure } from '../../shared/hrServices.js';
 import type { MonthlySummary } from '../../shared/reports.js';
 import type { EntryKind, EventPhase, EventStatus, EventTheme, Format, IdeaKind, QuizState, RankBy, ScheduleItem, Scoring, ScreenState, StagePolicy, TieRule, WishStatus } from '../../shared/specialEvents.js';
 import type { SuggestionBoxNames } from '../../shared/suggestions.js';
@@ -840,7 +840,7 @@ export const settings = pgTable('settings', {
    */
   orgStructure: jsonb('org_structure').$type<StoredOrgStructure>().notNull().default({}),
   /** «اداری و منابع انسانی»: the attendance link, the advance list's days and limits ({} = the defaults). */
-  hrServices: jsonb('hr_services').$type<Partial<HrSettings> & { lastListReminder?: string }>().notNull().default({}),
+  hrServices: jsonb('hr_services').$type<Partial<HrSettings> & { lastListReminder?: string; delegations?: Delegation[] }>().notNull().default({}),
 });
 
 /** Who created, changed or deleted what in the portal's content, accounts and settings, for the admin. */

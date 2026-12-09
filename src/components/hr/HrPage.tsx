@@ -15,6 +15,7 @@ import { AdvanceListsView, BatchModal } from './AdvanceListsView';
 import { HrSettingsView } from './HrSettingsView';
 import { HrFrame, type HrTab } from './HrFrame';
 import { useHrSection } from './hrSection';
+import { DelegationBar } from './Delegations';
 
 type Tab = Exclude<HrTab, 'recruitment'>;
 type InboxView = 'waiting' | 'open' | 'all';
@@ -333,7 +334,10 @@ const HrHome: React.FC<{ summary: HrSummary }> = ({ summary }) => {
           {error ? 'فهرست درخواست‌ها دریافت نشد.' : 'در حال دریافت…'}
         </p>
       ) : current === 'inbox' ? (
-        <Inbox_ requests={requests} open={openRequest} />
+        <div className="space-y-4">
+          <DelegationBar />
+          <Inbox_ requests={requests} open={openRequest} />
+        </div>
       ) : (
         <MyRequests requests={requests} open={openRequest} onNew={() => setTab('new')} />
       )}

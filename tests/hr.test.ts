@@ -400,6 +400,42 @@ describe('«اداری و منابع انسانی»: the forms and their chains'
     expect(all.length).toBeGreaterThan(head.length);
   });
 
+  it('a substitute acts for an away approver: in their inbox, signing «به جانشینی از …», until it is cancelled', async () => {
+    const sub = await createEmployee(admin, { username: 'hr.substitute', department: 'd' });
+    const everyone = [hrExpert, hrManager, finance, payer, salesHead, deputy, seller, seller2, designer, newcomer, sub].map((p) => p.id);
+    await admin.put('/api/settings/pilot').send({ roles: [], userIds: everyone }).expect(200);
+    const today = toJalali(new Date());
+    // Only HR names someone else's substitute; nobody is their own; the days are checked.
+    await seller.agent.post('/api/hr/delegations').send({ personId: hrManager.id, substituteId: sub.id, from: today, to: today }).expect(403);
+    await hrManager.agent.post('/api/hr/delegations').send({ substituteId: hrManager.id, from: today, to: today }).expect(400);
+    await hrManager.agent.post('/api/hr/delegations').send({ substituteId: sub.id, from: '1400/01/01', to: '1400/01/02' }).expect(400);
+    await hrManager.agent.post('/api/hr/delegations').send({ substituteId: sub.id, from: '1405/01/01', to: '1405/12/29' }).expect(400);
+    const made = (await hrManager.agent.post('/api/hr/delegations').send({ substituteId: sub.id, from: today, to: today, note: 'مرخصی' }).expect(201)).body;
+    expect(made).toMatchObject({ active: true, mine: true, substitute: { id: sub.id } });
+    expect((await hrNotifications(sub.id)).at(-1)?.title).toContain('جانشین');
+    // Saving the settings keeps it.
+    await hrExpert.agent.put('/api/hr/settings').send(orgBody()).expect(200);
+    expect((await sub.agent.get('/api/hr/delegations').expect(200)).body.delegations).toMatchObject([{ id: made.id, standing: true, canCancel: false }]);
+
+    const created = (await designer.agent.post('/api/hr/requests').send(mission({ costs: [] })).expect(201)).body;
+    expect(created.waitingOn).toEqual(expect.arrayContaining([expect.objectContaining({ id: hrManager.id }), expect.objectContaining({ id: sub.id, for: expect.any(String) })]));
+    const summary = (await sub.agent.get('/api/hr/summary').expect(200)).body;
+    expect(summary).toMatchObject({ approver: true });
+    expect(summary.items.some((i: { id: string }) => i.id === created.id)).toBe(true);
+    await sub.agent.post(`/api/hr/requests/${created.id}/decision`).send({ decision: 'approve', comment: 'مدارک کامل است' }).expect(200);
+    const [signed] = await db.select().from(hrEvents).where(and(eq(hrEvents.recordId, created.id), eq(hrEvents.step, 'hr')));
+    expect(signed).toMatchObject({ action: 'approved', actorId: sub.id });
+    expect(signed.comment).toMatch(/^به جانشینی از .+ · مدارک کامل است$/);
+
+    // The substitute does not cancel it; the person (or HR) does, and the substitute's part ends.
+    await sub.agent.delete(`/api/hr/delegations/${made.id}`).expect(403);
+    await hrManager.agent.delete(`/api/hr/delegations/${made.id}`).expect(200);
+    const next = (await designer.agent.post('/api/hr/requests').send(mission({ costs: [] })).expect(201)).body;
+    expect(next.waitingOn.map((p: { id: string }) => p.id)).toEqual([hrManager.id]);
+    await sub.agent.get(`/api/hr/requests/${next.id}`).expect(404);
+    await designer.agent.post(`/api/hr/requests/${next.id}/cancel`).send({ comment: 'آزمون' }).expect(200);
+  });
+
   it('reminds approvers after two working days, once', async () => {
     const created = (await designer.agent.post('/api/hr/requests').send(mission({ costs: [] })).expect(201)).body;
     const later = new Date(Date.now() + 6 * 86_400_000);
