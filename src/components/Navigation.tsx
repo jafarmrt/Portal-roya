@@ -39,8 +39,7 @@ import { useOpenReports } from './thanks/ownerStore';
 import { useThanks } from './thanks/thanksStore';
 import { unreadTotal, useSuggestionSummary } from '../lib/suggestionSummary';
 import { tabLabelBadge, tabOn } from '../lib/features';
-import { useRecruitmentSummary } from './recruitment/recruitmentStore';
-import { useHrSummary } from './hr/hrStore';
+import { useHrSection } from './hr/hrSection';
 
 interface NavigationProps {
   isMobileNavOpen: boolean;
@@ -234,7 +233,7 @@ function useFittingCount(count: number, signature: string) {
 }
 
 export const Navigation: React.FC<NavigationProps> = ({ isMobileNavOpen, onCloseMobileNav }) => {
-  const { activeTab, setActiveTab, currentUser, isGuest, requestLogin, appSettings, can, isAdmin, polls, news, documents: portalDocuments, todos, tasks, specialEvent, featureOn } = usePortal();
+  const { activeTab: openTab, setActiveTab, currentUser, isGuest, requestLogin, appSettings, can, isAdmin, polls, news, documents: portalDocuments, todos, tasks, specialEvent, featureOn } = usePortal();
   useEscapeKey(onCloseMobileNav, isMobileNavOpen);
   const { wallet: thanksWallet } = useThanks();
 
@@ -300,9 +299,13 @@ export const Navigation: React.FC<NavigationProps> = ({ isMobileNavOpen, onClose
         compact: true
       }];
   // «جذب و استخدام»: only for managers and the people of a request; what waits on them shows as a number.
-  const recruitment = useRecruitmentSummary();
+  // Once «اداری و منابع انسانی» is on it is a tab there, so it has no entry of its own.
+  const section = useHrSection();
+  const { recruitment, hr } = section;
+  // The menu lights up the entry of the section a page belongs to.
+  const activeTab: ActiveTab = openTab === 'recruitment' && section.hostsRecruitment ? 'hr' : openTab;
   const recruitmentItem: NavItem[] =
-    isGuest || !(recruitment?.canSee || recruitment?.canManage)
+    isGuest || !(recruitment?.canSee || recruitment?.canManage) || section.hostsRecruitment
       ? []
       : [{
           id: 'recruitment',
@@ -312,8 +315,8 @@ export const Navigation: React.FC<NavigationProps> = ({ isMobileNavOpen, onClose
           badgeColor: 'bg-amber-400 text-amber-950',
           compact: true
         }];
-  // «اداری و منابع انسانی»: every signed-in colleague sends requests here; what waits on them shows as a number.
-  const hr = useHrSummary();
+  // «اداری و منابع انسانی»: every signed-in colleague sends requests here; what waits on them (recruitment
+  // included) shows as a number.
   const hrItem: NavItem[] =
     isGuest || !hr
       ? []
@@ -322,7 +325,7 @@ export const Navigation: React.FC<NavigationProps> = ({ isMobileNavOpen, onClose
           label: 'اداری و منابع انسانی',
           barLabel: 'اداری',
           icon: <FileSignature className="w-4 h-4" />,
-          badge: hr.waiting > 0 ? `${toPersianDigits(hr.waiting)} منتظر` : undefined,
+          badge: section.waiting > 0 ? `${toPersianDigits(section.waiting)} منتظر` : undefined,
           badgeColor: 'bg-amber-400 text-amber-950'
         }];
   // «سپاس»: the colleague's wallet and recognitions; sealed ones waiting for them show as a number.

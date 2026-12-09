@@ -1,12 +1,10 @@
 import React, { useMemo, useState } from 'react';
 import toast from 'react-hot-toast';
-import { AlertTriangle, Banknote, CalendarClock, CheckCheck, ClipboardList, ExternalLink, FileText, Inbox, Plane, Plus, Settings2, UserRound } from 'lucide-react';
+import { AlertTriangle, Banknote, CalendarClock, CheckCheck, ExternalLink, FileText, Inbox, Plane, Plus, UserPlus, UserRound } from 'lucide-react';
 import { usePortal } from '../../context/PortalContext';
-import { PageHeader } from '../common/PageHeader';
 import { EmptyState } from '../common/Placeholder';
 import { primaryButtonClass, secondaryButtonClass } from '../common/Modal';
 import { api, errorMessage } from '../../lib/api';
-import { featureInPreview } from '../../lib/features';
 import { toPersianDigits } from '../../lib/jalali';
 import { BULK_FORMS, formatRial, HR_FORMS, type HrFormId } from '../../../shared/hrServices';
 import { hrChanged, type HrRequestView, type HrSummary, useHrRequests, useHrSummary } from './hrStore';
@@ -15,42 +13,91 @@ import { HrFormModal } from './HrFormModal';
 import { HrRequestModal } from './HrRequestModal';
 import { AdvanceListsView, BatchModal } from './AdvanceListsView';
 import { HrSettingsView } from './HrSettingsView';
+import { HrFrame, type HrTab } from './HrFrame';
+import { useHrSection } from './hrSection';
 
-type Tab = 'new' | 'mine' | 'inbox' | 'lists';
+type Tab = Exclude<HrTab, 'recruitment'>;
 type InboxView = 'waiting' | 'open' | 'all';
 
 const FORM_ICONS: Record<HrFormId, React.ReactNode> = { advance: <Banknote className="w-6 h-6" />, mission: <Plane className="w-6 h-6" /> };
 
-/** One form of the catalog: what it is for, how long it takes, and why it cannot be sent now. */
+/** One card of the catalog: what it is for, how long it takes, and why it cannot be sent now. */
+const CatalogCard: React.FC<{ icon: React.ReactNode; title: string; meta: string; hint: string; blocked?: string | null; action: string; onStart: () => void }> = ({
+  icon,
+  title,
+  meta,
+  hint,
+  blocked = null,
+  action,
+  onStart,
+}) => (
+  <li className="flex flex-col gap-3 p-5 rounded-3xl border border-line bg-white">
+    <div className="flex items-start gap-3">
+      <span className="p-2.5 rounded-2xl bg-brand-soft text-brand-strong shrink-0">{icon}</span>
+      <div className="min-w-0">
+        <h3 className="text-base font-black text-ink">{title}</h3>
+        <p className="text-xs text-muted">{meta}</p>
+      </div>
+    </div>
+    <p className="text-sm text-ink-soft leading-relaxed flex-1">{hint}</p>
+    {blocked && <p className="text-xs font-bold text-amber-900 bg-amber-50 rounded-xl p-2.5">{blocked}</p>}
+    <button type="button" onClick={onStart} disabled={Boolean(blocked)} className={`${primaryButtonClass} self-start`}>
+      <Plus className="w-4 h-4" /> {action}
+    </button>
+  </li>
+);
+
 const FormCard: React.FC<{ form: HrFormId; blocked: string | null; onStart: () => void }> = ({ form, blocked, onStart }) => {
   const info = HR_FORMS[form];
   return (
-    <li className="flex flex-col gap-3 p-5 rounded-3xl border border-line bg-white">
-      <div className="flex items-start gap-3">
-        <span className="p-2.5 rounded-2xl bg-brand-soft text-brand-strong shrink-0">{FORM_ICONS[form]}</span>
-        <div className="min-w-0">
-          <h3 className="text-base font-black text-ink">{info.label}</h3>
-          <p className="text-xs text-muted">
-            {info.code} · حدود {toPersianDigits(info.minutes)} دقیقه
-          </p>
-        </div>
-      </div>
-      <p className="text-sm text-ink-soft leading-relaxed flex-1">{info.hint}</p>
-      {blocked && <p className="text-xs font-bold text-amber-900 bg-amber-50 rounded-xl p-2.5">{blocked}</p>}
-      <button type="button" onClick={onStart} disabled={Boolean(blocked)} className={`${primaryButtonClass} self-start`}>
-        <Plus className="w-4 h-4" /> درخواست {info.label}
-      </button>
-    </li>
+    <CatalogCard
+      icon={FORM_ICONS[form]}
+      title={info.label}
+      meta={`${info.code} · حدود ${toPersianDigits(info.minutes)} دقیقه`}
+      hint={info.hint}
+      blocked={blocked}
+      action={`درخواست ${info.label}`}
+      onStart={onStart}
+    />
   );
 };
 
-/** «درخواست تازه»: the forms this part runs, and where the others are asked for. */
-const Catalog: React.FC<{ summary: HrSummary; onStart: (form: HrFormId) => void }> = ({ summary, onStart }) => (
+const GroupTitle: React.FC<{ id: string; children: React.ReactNode }> = ({ id, children }) => (
+  <h3 id={id} className="text-sm font-black text-muted">
+    {children}
+  </h3>
+);
+
+/**
+ * «درخواست تازه»: the forms this part runs, then the managers' own forms (a new hire), and where
+ * the others are asked for.
+ */
+const Catalog: React.FC<{ summary: HrSummary; onStart: (form: HrFormId) => void; onStaffRequest: (() => void) | null }> = ({ summary, onStart, onStaffRequest }) => {
+  const managers = Boolean(onStaffRequest);
+  return (
   <div className="space-y-4" role="tabpanel">
-    <ul className="grid grid-cols-1 md:grid-cols-2 gap-4">
-      <FormCard form="advance" blocked={summary.forms.advance.blocked} onStart={() => onStart('advance')} />
-      <FormCard form="mission" blocked={summary.forms.mission.blocked} onStart={() => onStart('mission')} />
-    </ul>
+    <section aria-labelledby={managers ? 'hr-forms-all' : undefined} className="space-y-3">
+      {managers && <GroupTitle id="hr-forms-all">برای همهٔ همکاران</GroupTitle>}
+      <ul className="grid grid-cols-1 md:grid-cols-2 gap-4">
+        <FormCard form="advance" blocked={summary.forms.advance.blocked} onStart={() => onStart('advance')} />
+        <FormCard form="mission" blocked={summary.forms.mission.blocked} onStart={() => onStart('mission')} />
+      </ul>
+    </section>
+    {onStaffRequest && (
+      <section aria-labelledby="hr-forms-managers" className="space-y-3">
+        <GroupTitle id="hr-forms-managers">ویژهٔ مدیران</GroupTitle>
+        <ul className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <CatalogCard
+            icon={<UserPlus className="w-6 h-6" />}
+            title="درخواست نیرو"
+            meta="F-HR-010 · برای واحدهای زیر نظر شما"
+            hint="نیروی تازه برای واحد خود. پس از تأییدها، منابع انسانی مسیر جذب را شروع می‌کند و پیشرفت آن در «جذب و استخدام» دیده می‌شود."
+            action="درخواست نیرو"
+            onStart={onStaffRequest}
+          />
+        </ul>
+      </section>
+    )}
     <ul className="grid grid-cols-1 md:grid-cols-2 gap-4">
       {summary.attendanceUrl && (
         <li>
@@ -83,7 +130,8 @@ const Catalog: React.FC<{ summary: HrSummary; onStart: (form: HrFormId) => void 
       </li>
     </ul>
   </div>
-);
+  );
+};
 
 const RequestCard: React.FC<{ request: HrRequestView; onOpen: () => void; selectable?: { checked: boolean; onChange: (v: boolean) => void } }> = ({ request: r, onOpen, selectable }) => {
   const where = whereItIs(r);
@@ -238,7 +286,9 @@ const MyRequests: React.FC<{ requests: HrRequestView[]; open: (id: string) => vo
 };
 
 const HrHome: React.FC<{ summary: HrSummary }> = ({ summary }) => {
-  const { focusId, setActiveTab, appSettings } = usePortal();
+  const { focusId, setActiveTab } = usePortal();
+  const { recruitment, hostsRecruitment } = useHrSection();
+  const canRequestStaff = hostsRecruitment && Boolean(recruitment?.canCreate);
   const { data, error } = useHrRequests(true);
   const requests = useMemo(() => data?.requests ?? [], [data]);
   const [tab, setTab] = useState<Tab | null>(null);
@@ -248,7 +298,9 @@ const HrHome: React.FC<{ summary: HrSummary }> = ({ summary }) => {
   const batchId = focusId?.startsWith('list-') ? focusId.slice(5) : null;
   const current: Tab =
     tab ??
-    (focusId === 'list' || batchId
+    (focusId === 'new' || focusId === 'mine' || focusId === 'inbox'
+      ? focusId
+      : focusId === 'list' || batchId
       ? 'lists'
       : summary.waiting > 0 && summary.items.every((i) => i.kind === 'batch') && summary.seesLists
         ? 'lists'
@@ -257,69 +309,23 @@ const HrHome: React.FC<{ summary: HrSummary }> = ({ summary }) => {
           : myOpen
             ? 'mine'
             : 'new');
-  const listsWaiting = summary.items.filter((i) => i.kind === 'batch').length;
-  const requestsWaiting = summary.waiting - listsWaiting;
-  const requestId = focusId && !['list', 'settings', 'new-advance', 'new-mission'].includes(focusId) && !batchId ? focusId : null;
+  const requestId = focusId && !['new', 'mine', 'inbox', 'list', 'settings', 'new-advance', 'new-mission'].includes(focusId) && !batchId ? focusId : null;
   const newForm: HrFormId | null = focusId === 'new-advance' ? 'advance' : focusId === 'new-mission' ? 'mission' : null;
   const openRequest = (id: string) => setActiveTab('hr', id);
   const start = (f: HrFormId) => setForm({ form: f });
 
-  const tabs: { id: Tab; label: React.ReactNode; show: boolean }[] = [
-    { id: 'new', label: 'درخواست تازه', show: true },
-    { id: 'mine', label: 'درخواست‌های من', show: true },
-    {
-      id: 'inbox',
-      label: (
-        <>
-          کارتابل {requestsWaiting > 0 && <span className="mr-1 px-1.5 rounded-full bg-amber-400 text-ink text-[11px]">{toPersianDigits(requestsWaiting)}</span>}
-        </>
-      ),
-      show: showInbox,
-    },
-    {
-      id: 'lists',
-      label: (
-        <>
-          فهرست مساعده {listsWaiting > 0 && <span className="mr-1 px-1.5 rounded-full bg-amber-400 text-ink text-[11px]">{toPersianDigits(listsWaiting)}</span>}
-        </>
-      ),
-      show: summary.seesLists,
-    },
-  ];
-
   return (
-    <div className="space-y-6">
-      <PageHeader icon={<ClipboardList />} title="اداری و منابع انسانی" description="مساعدهٔ حقوق، مأموریت برون‌شهری و پیگیری درخواست‌ها؛ از ارسال تا پرداخت.">
-        {featureInPreview(appSettings, 'hrServices') && <span className="self-center px-2 py-0.5 text-xs font-bold bg-violet-100 text-violet-800 rounded-full">پیش‌نمایش</span>}
-        {summary.canManage && (
-          <button type="button" onClick={() => setActiveTab('hr', 'settings')} className={secondaryButtonClass}>
-            <Settings2 className="w-4 h-4" /> تنظیمات
-          </button>
-        )}
-      </PageHeader>
-
-      <div className="flex flex-wrap gap-2" role="tablist" aria-label="اداری و منابع انسانی">
-        {tabs
-          .filter((t) => t.show)
-          .map((t) => (
-            <button
-              key={t.id}
-              type="button"
-              role="tab"
-              aria-selected={current === t.id}
-              onClick={() => {
-                setTab(t.id);
-                if (focusId) setActiveTab('hr');
-              }}
-              className={`px-4 py-2 rounded-xl text-sm font-bold border ${current === t.id ? 'bg-brand-deep text-white border-brand-deep' : 'bg-white text-ink border-line-strong hover:bg-surface'}`}
-            >
-              {t.label}
-            </button>
-          ))}
-      </div>
-
+    <HrFrame
+      current={current}
+      showInbox={showInbox}
+      onSelect={(t) => {
+        if (t === 'recruitment') return setActiveTab('recruitment');
+        setTab(t);
+        if (focusId) setActiveTab('hr');
+      }}
+    >
       {current === 'new' ? (
-        <Catalog summary={summary} onStart={start} />
+        <Catalog summary={summary} onStart={start} onStaffRequest={canRequestStaff ? () => setActiveTab('recruitment', 'new') : null} />
       ) : current === 'lists' ? (
         <AdvanceListsView openBatch={(id) => setActiveTab('hr', `list-${id}`)} />
       ) : !data ? (
@@ -358,7 +364,7 @@ const HrHome: React.FC<{ summary: HrSummary }> = ({ summary }) => {
           }}
         />
       )}
-    </div>
+    </HrFrame>
   );
 };
 
