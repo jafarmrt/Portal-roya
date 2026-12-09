@@ -15,6 +15,11 @@ import { HrFormModal } from './HrFormModal';
 import { HrRequestModal } from './HrRequestModal';
 import { AdvanceListsView, BatchModal } from './AdvanceListsView';
 import { HrSettingsView } from './HrSettingsView';
+import type { CaseFormId } from '../../../shared/hrCases';
+import type { CaseView } from './cases/caseStore';
+import { CaseFormModal } from './cases/CaseFormModal';
+import { CaseModal } from './cases/CaseModal';
+import { CaseList, ManagerFormsGroup, useManagerCases } from './cases/ManagerForms';
 
 type Tab = 'new' | 'mine' | 'inbox' | 'lists';
 type InboxView = 'waiting' | 'open' | 'all';
@@ -45,12 +50,13 @@ const FormCard: React.FC<{ form: HrFormId; blocked: string | null; onStart: () =
 };
 
 /** «درخواست تازه»: the forms this part runs, and where the others are asked for. */
-const Catalog: React.FC<{ summary: HrSummary; onStart: (form: HrFormId) => void }> = ({ summary, onStart }) => (
+const Catalog: React.FC<{ summary: HrSummary; onStart: (form: HrFormId) => void; managers?: React.ReactNode }> = ({ summary, onStart, managers }) => (
   <div className="space-y-4" role="tabpanel">
     <ul className="grid grid-cols-1 md:grid-cols-2 gap-4">
       <FormCard form="advance" blocked={summary.forms.advance.blocked} onStart={() => onStart('advance')} />
       <FormCard form="mission" blocked={summary.forms.mission.blocked} onStart={() => onStart('mission')} />
     </ul>
+    {managers}
     <ul className="grid grid-cols-1 md:grid-cols-2 gap-4">
       {summary.attendanceUrl && (
         <li>
@@ -121,7 +127,7 @@ const RequestCard: React.FC<{ request: HrRequestView; onOpen: () => void; select
 const order = (a: HrRequestView, b: HrRequestView) => Number(b.waitingOnMe) - Number(a.waitingOnMe) || b.createdAt.localeCompare(a.createdAt);
 
 /** «کارتابل»: what waits on this person, the requests in progress they can see, and all of them. */
-const Inbox_: React.FC<{ requests: HrRequestView[]; open: (id: string) => void }> = ({ requests, open }) => {
+const Inbox_: React.FC<{ requests: HrRequestView[]; open: (id: string) => void; extra?: React.ReactNode }> = ({ requests, open, extra }) => {
   const others = requests.filter((r) => !r.mine || r.waitingOnMe);
   const waiting = others.filter((r) => r.waitingOnMe);
   const [view, setView] = useState<InboxView>(waiting.length > 0 ? 'waiting' : 'open');
@@ -153,6 +159,7 @@ const Inbox_: React.FC<{ requests: HrRequestView[]; open: (id: string) => void }
   };
   return (
     <div className="space-y-3" role="tabpanel">
+      {extra}
       <div className="flex flex-wrap items-center gap-2">
         {views.map((v) => (
           <button
@@ -213,8 +220,9 @@ const Inbox_: React.FC<{ requests: HrRequestView[]; open: (id: string) => void }
   );
 };
 
-const MyRequests: React.FC<{ requests: HrRequestView[]; open: (id: string) => void; onNew: () => void }> = ({ requests, open, onNew }) => {
+const MyRequests: React.FC<{ requests: HrRequestView[]; open: (id: string) => void; onNew: () => void; extra?: React.ReactNode }> = ({ requests, open, onNew, extra }) => {
   const mine = requests.filter((r) => r.mine).sort(order);
+  if (mine.length === 0 && extra) return <div className="space-y-3" role="tabpanel">{extra}</div>;
   if (mine.length === 0) {
     return (
       <EmptyState
@@ -229,11 +237,14 @@ const MyRequests: React.FC<{ requests: HrRequestView[]; open: (id: string) => vo
     );
   }
   return (
-    <ul className="space-y-3" role="tabpanel">
-      {mine.map((r) => (
-        <RequestCard key={r.id} request={r} onOpen={() => open(r.id)} />
-      ))}
-    </ul>
+    <div className="space-y-3" role="tabpanel">
+      {extra}
+      <ul className="space-y-3">
+        {mine.map((r) => (
+          <RequestCard key={r.id} request={r} onOpen={() => open(r.id)} />
+        ))}
+      </ul>
+    </div>
   );
 };
 
@@ -243,7 +254,11 @@ const HrHome: React.FC<{ summary: HrSummary }> = ({ summary }) => {
   const requests = useMemo(() => data?.requests ?? [], [data]);
   const [tab, setTab] = useState<Tab | null>(null);
   const [form, setForm] = useState<{ form: HrFormId; request?: HrRequestView } | null>(null);
-  const showInbox = summary.approver || summary.waiting > 0 || requests.some((r) => !r.mine);
+  // «ویژهٔ مدیران» (cases/): the forms managers start; they show next to the requests in each tab.
+  const managers = useManagerCases(true);
+  const [caseForm, setCaseForm] = useState<{ form: CaseFormId; existing?: CaseView } | null>(null);
+  const caseId = focusId?.startsWith('case-') ? focusId.slice(5) : null;
+  const showInbox = summary.approver || summary.waiting > 0 || requests.some((r) => !r.mine) || Boolean(managers.summary?.approver) || managers.cases.some((c) => !c.mine);
   const myOpen = requests.some((r) => r.mine && (r.status === 'pending' || r.status === 'returned' || r.status === 'approved'));
   const batchId = focusId?.startsWith('list-') ? focusId.slice(5) : null;
   const current: Tab =
@@ -259,7 +274,7 @@ const HrHome: React.FC<{ summary: HrSummary }> = ({ summary }) => {
             : 'new');
   const listsWaiting = summary.items.filter((i) => i.kind === 'batch').length;
   const requestsWaiting = summary.waiting - listsWaiting;
-  const requestId = focusId && !['list', 'settings', 'new-advance', 'new-mission'].includes(focusId) && !batchId ? focusId : null;
+  const requestId = focusId && !['list', 'settings', 'new-advance', 'new-mission'].includes(focusId) && !batchId && !caseId ? focusId : null;
   const newForm: HrFormId | null = focusId === 'new-advance' ? 'advance' : focusId === 'new-mission' ? 'mission' : null;
   const openRequest = (id: string) => setActiveTab('hr', id);
   const start = (f: HrFormId) => setForm({ form: f });
@@ -319,7 +334,7 @@ const HrHome: React.FC<{ summary: HrSummary }> = ({ summary }) => {
       </div>
 
       {current === 'new' ? (
-        <Catalog summary={summary} onStart={start} />
+        <Catalog summary={summary} onStart={start} managers={<ManagerFormsGroup summary={managers.summary} onStart={(f) => setCaseForm({ form: f })} />} />
       ) : current === 'lists' ? (
         <AdvanceListsView openBatch={(id) => setActiveTab('hr', `list-${id}`)} />
       ) : !data ? (
@@ -327,9 +342,9 @@ const HrHome: React.FC<{ summary: HrSummary }> = ({ summary }) => {
           {error ? 'فهرست درخواست‌ها دریافت نشد.' : 'در حال دریافت…'}
         </p>
       ) : current === 'inbox' ? (
-        <Inbox_ requests={requests} open={openRequest} />
+        <Inbox_ requests={requests} open={openRequest} extra={<CaseList cases={managers.cases} mode="inbox" />} />
       ) : (
-        <MyRequests requests={requests} open={openRequest} onNew={() => setTab('new')} />
+        <MyRequests requests={requests} open={openRequest} onNew={() => setTab('new')} extra={<CaseList cases={managers.cases} mode="mine" />} />
       )}
 
       {requestId && (
@@ -338,6 +353,20 @@ const HrHome: React.FC<{ summary: HrSummary }> = ({ summary }) => {
           onClose={() => setActiveTab('hr')}
           onEdit={(detail) => {
             setForm({ form: detail.form, request: detail });
+          }}
+        />
+      )}
+      {caseId && <CaseModal id={caseId} onClose={() => setActiveTab('hr')} onEdit={(detail) => setCaseForm({ form: detail.form, existing: detail })} />}
+      {caseForm && managers.summary && (
+        <CaseFormModal
+          form={caseForm.form}
+          summary={managers.summary}
+          existing={caseForm.existing}
+          onClose={() => setCaseForm(null)}
+          onSaved={(id) => {
+            setCaseForm(null);
+            setTab('mine');
+            setActiveTab('hr', `case-${id}`);
           }}
         />
       )}

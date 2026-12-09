@@ -463,6 +463,13 @@
       "when": 1796739999126,
       "tag": "0065_hr_services",
       "breakpoints": true
+    },
+    {
+      "idx": 66,
+      "version": "7",
+      "when": 1796792332338,
+      "tag": "0066_hr_cases",
+      "breakpoints": true
     }
   ]
 }

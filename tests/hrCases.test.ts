@@ -1,0 +1,216 @@
+import { and, asc, eq } from 'drizzle-orm';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { db, pool } from '../server/db/index';
+import { hrCases, hrEvents, notifications } from '../server/db/schema';
+import { checkValues, CASE_FORMS, formFields, salaryTotal, scoreTotal } from '../shared/hrCases';
+import { createEmployee, resetDatabase, setupAdmin } from './helpers';
+
+type Agent = Awaited<ReturnType<typeof setupAdmin>>;
+type Person = Awaited<ReturnType<typeof createEmployee>>;
+
+const SALES = 'فروش';
+const DESIGN = 'طراحی';
+const IT = 'فناوری اطلاعات';
+
+const historyOf = async (id: string) =>
+  (await db.select().from(hrEvents).where(and(eq(hrEvents.recordType, 'case'), eq(hrEvents.recordId, id))).orderBy(asc(hrEvents.id))).map(
+    (e) => `${e.action}${e.step ? `:${e.step}` : ''}`,
+  );
+const lastNote = async (userId: string) =>
+  (await db.select().from(notifications).where(and(eq(notifications.userId, userId), eq(notifications.type, 'hr'))).orderBy(asc(notifications.id))).at(-1);
+
+const ctx = { departments: [SALES, DESIGN], hasPerson: (id: string) => id === 'p1' };
+
+describe('«ویژهٔ مدیران»: the form descriptions (shared)', () => {
+  it('checks the fields: required ones, rows, scores, units and people', () => {
+    const training = formFields('training');
+    expect(checkValues(training, { department: SALES, items: [] }, ctx)).toEqual({ error: 'دست‌کم یک ردیف در «آموزش‌ها» بنویسید.' });
+    const ok = checkValues(training, { department: SALES, items: [{ title: ' اکسل پیشرفته ', reason: 'گزارش‌ها', people: '' }, { title: '', reason: '' }], extra: 1 }, ctx);
+    expect(ok).toEqual({ values: { department: SALES, items: [{ title: 'اکسل پیشرفته', reason: 'گزارش‌ها', people: '' }] } });
+    expect(checkValues(training, { department: 'نامعلوم', items: [{ title: 'a', reason: 'b' }] }, ctx)).toHaveProperty('error');
+    expect('error' in checkValues(training, { department: SALES, items: [{ title: 'a' }] }, ctx)).toBe(true);
+    const transfer = formFields('transfer');
+    const base = { currentTitle: 'کارشناس', toDepartment: DESIGN, newTitle: 'طراح', reason: 'درخواست شاغل' };
+    expect(checkValues(transfer, { ...base, curGeneral: 11 }, ctx)).toEqual({ error: '«دانش عمومی» حداکثر ۱۰ است.' });
+    expect(checkValues(transfer, { ...base, curGeneral: '۷' }, ctx)).toMatchObject({ values: { curGeneral: 7, newSkill: null } });
+    expect(checkValues(transfer, { ...base, reason: 'هوس' }, ctx)).toHaveProperty('error');
+    expect(checkValues(formFields('handover'), { receiverId: 'p2' }, ctx)).toHaveProperty('error');
+  });
+  it('adds up the salary boxes and the scores of F-HR-037', () => {
+    expect(salaryTotal({ base: 100, attraction: 20, commute: 5, children: null, other: 1 })).toBe(126);
+    expect(scoreTotal({ sEducation: 10, sAge: 5, group: '3', base: 1000 })).toBe(15);
+  });
+  it('keeps every form tied to its official code', () => {
+    expect(Object.values(CASE_FORMS).map((f) => `${f.code}/${f.revision}`)).toEqual(['F-HR-018/01', 'F-HR-012/01', 'F-HR-037/01', 'F-HR-008/02', 'F-HR-050/00']);
+  });
+});
+
+describe('«ویژهٔ مدیران»: training and transfer', () => {
+  let admin: Agent;
+  let hrManager: Person;
+  let ceo: Person;
+  let salesHead: Person;
+  let deputy: Person;
+  let designHead: Person;
+  let seller: Person;
+  let designer: Person;
+  let psychologist: Person;
+  let member: Person;
+
+  beforeAll(async () => {
+    await resetDatabase();
+    admin = await setupAdmin();
+    hrManager = await createEmployee(admin, { username: 'c.hr', department: 'd' });
+    ceo = await createEmployee(admin, { username: 'c.ceo', department: 'd' });
+    salesHead = await createEmployee(admin, { username: 'c.saleshead', department: SALES });
+    deputy = await createEmployee(admin, { username: 'c.deputy', department: SALES });
+    designHead = await createEmployee(admin, { username: 'c.designhead', department: DESIGN });
+    seller = await createEmployee(admin, { username: 'c.seller', department: SALES });
+    designer = await createEmployee(admin, { username: 'c.designer', department: DESIGN });
+    psychologist = await createEmployee(admin, { username: 'c.psy', department: 'd' });
+    member = await createEmployee(admin, { username: 'c.member', department: IT });
+    const everyone = [hrManager, ceo, salesHead, deputy, designHead, seller, designer, psychologist, member].map((p) => p.id);
+    await admin.put('/api/settings/pilot').send({ roles: [], userIds: everyone }).expect(200);
+    await admin
+      .put('/api/hr/settings')
+      .send({
+        org: {
+          deputies: [{ id: 'sales', title: 'معاونت فروش', personId: deputy.id, departments: [SALES] }],
+          hrManagerIds: [hrManager.id],
+          financeManagerIds: [],
+          paymentIds: [],
+          ceoIds: [ceo.id],
+        },
+        hr: { attendanceUrl: '', listDays: [15, 25], maxPerMonth: 2, probationMonths: 3 },
+      })
+      .expect(200);
+    await admin.put(`/api/department_pages/${encodeURIComponent(SALES)}`).send({ headId: salesHead.id, about: '' }).expect(200);
+    await admin.put(`/api/department_pages/${encodeURIComponent(DESIGN)}`).send({ headId: designHead.id, about: '' }).expect(200);
+  });
+  afterAll(() => pool.end());
+
+  it('only managers and HR start these forms, each for their own units', async () => {
+    expect((await seller.agent.get('/api/hr/cases/summary').expect(200)).body).toMatchObject({ canStart: false, units: [] });
+    expect((await deputy.agent.get('/api/hr/cases/summary').expect(200)).body.units).toEqual([SALES]);
+    expect((await hrManager.agent.get('/api/hr/cases/summary').expect(200)).body.units.length).toBeGreaterThan(2);
+    const training = { form: 'training', data: { department: DESIGN, items: [{ title: 'فتوشاپ', reason: 'کار تازه' }] } };
+    await seller.agent.post('/api/hr/cases').send(training).expect(403);
+    await salesHead.agent.post('/api/hr/cases').send(training).expect(403);
+    await salesHead.agent.post('/api/hr/cases').send({ form: 'nothing', data: {} }).expect(400);
+  });
+
+  let trainingId: string;
+  it('a unit head sends a training: their own step is signed by sending, HR approves', async () => {
+    const preview = (await salesHead.agent.post('/api/hr/cases/preview').send({ form: 'training', data: { department: SALES } }).expect(200)).body.steps;
+    expect(preview.map((s: { step: string; passes: string | null }) => `${s.step}:${s.passes}`)).toEqual(['head:self', 'hr:null']);
+    const created = (
+      await salesHead.agent
+        .post('/api/hr/cases')
+        .send({ form: 'training', data: { department: SALES, items: [{ title: 'مذاکرهٔ فروش', reason: 'افت قرارداد', people: 'کارشناسان فروش' }] } })
+        .expect(201)
+    ).body;
+    trainingId = created.id;
+    expect(created).toMatchObject({ status: 'pending', currentStep: 'hr', subject: null, department: SALES, formCode: 'F-HR-018' });
+    expect(created.number).toMatch(/^\d{4}\/001$/);
+    expect(await historyOf(trainingId)).toEqual(['submitted', 'auto_approved:head']);
+    expect((await lastNote(hrManager.id))?.linkId).toBe(`case-${trainingId}`);
+    // The waiting form counts in the section's badge.
+    const summary = (await hrManager.agent.get('/api/hr/summary').expect(200)).body;
+    expect(summary.waiting).toBe(1);
+    expect(summary.items[0]).toMatchObject({ id: `case-${trainingId}`, kind: 'case' });
+    // Nobody outside its way reads it.
+    await seller.agent.get(`/api/hr/cases/${trainingId}`).expect(404);
+    await designHead.agent.get(`/api/hr/cases/${trainingId}`).expect(404);
+    expect((await deputy.agent.get(`/api/hr/cases/${trainingId}`).expect(200)).body.can.decide).toBe(false);
+  });
+
+  it('HR returns it, the head corrects it, HR approves it', async () => {
+    await hrManager.agent.post(`/api/hr/cases/${trainingId}/decision`).send({ decision: 'return' }).expect(400);
+    const back = (await hrManager.agent.post(`/api/hr/cases/${trainingId}/decision`).send({ decision: 'return', comment: 'مدت دوره را بنویسید' }).expect(200)).body;
+    expect(back).toMatchObject({ status: 'returned', waitingOnMe: false });
+    expect((await lastNote(salesHead.id))?.title).toContain('برای اصلاح برگشت');
+    await deputy.agent.put(`/api/hr/cases/${trainingId}`).send({ form: 'training', data: { department: SALES, items: [{ title: 'x', reason: 'y' }] } }).expect(403);
+    const again = (
+      await salesHead.agent
+        .put(`/api/hr/cases/${trainingId}`)
+        .send({ form: 'training', data: { department: SALES, items: [{ title: 'مذاکرهٔ فروش (۱۶ ساعت)', reason: 'افت قرارداد' }] }, comment: 'اصلاح شد' })
+        .expect(200)
+    ).body;
+    expect(again).toMatchObject({ status: 'pending', currentStep: 'hr' });
+    const done = (await hrManager.agent.post(`/api/hr/cases/${trainingId}/decision`).send({ decision: 'approve' }).expect(200)).body;
+    expect(done.status).toBe('done');
+    expect(await historyOf(trainingId)).toEqual(['submitted', 'auto_approved:head', 'returned:hr', 'resubmitted', 'auto_approved:head', 'approved:hr']);
+    expect((await lastNote(salesHead.id))?.title).toContain('تأیید شد');
+  });
+
+  it('HR sets the committee and the other roles of these forms', async () => {
+    await deputy.agent.put('/api/hr/cases/settings').send({}).expect(403);
+    await deputy.agent.get('/api/hr/cases/settings').expect(404);
+    const bad = await admin.put('/api/hr/cases/settings').send({ treasuryIds: ['nobody'], warehouseIds: [], itIds: [], assetsIds: [], psychologistIds: [], committeeIds: [] }).expect(400);
+    expect(bad.body.error).toContain('خزانه‌داری');
+    await admin
+      .put('/api/hr/cases/settings')
+      .send({ treasuryIds: [], warehouseIds: [], itIds: [], assetsIds: [], psychologistIds: [], committeeIds: [member.id] })
+      .expect(200);
+    expect((await hrManager.agent.get('/api/hr/cases/settings').expect(200)).body.roles.committeeIds).toEqual([member.id]);
+  });
+
+  let transferId: string;
+  it('a transfer goes past both units, the committee and the CEO; the psychologist step goes when nobody holds it', async () => {
+    await deputy.agent.post('/api/hr/cases').send({ form: 'transfer', subjectId: seller.id, data: { currentTitle: 'ک', toDepartment: SALES, newTitle: 'ط', reason: 'سایر' } }).expect(400);
+    await deputy.agent.post('/api/hr/cases').send({ form: 'transfer', subjectId: deputy.id, data: { currentTitle: 'ک', toDepartment: DESIGN, newTitle: 'ط', reason: 'سایر' } }).expect(400);
+    const created = (
+      await deputy.agent
+        .post('/api/hr/cases')
+        .send({ form: 'transfer', subjectId: seller.id, data: { currentTitle: 'کارشناس فروش', curGeneral: 6, toDepartment: DESIGN, newTitle: 'طراح', newSkill: 8, reason: 'درخواست شاغل' } })
+        .expect(201)
+    ).body;
+    transferId = created.id;
+    // The deputy signs the origin unit by sending it; the destination's head is next.
+    expect(created).toMatchObject({ currentStep: 'toHead', subject: { id: seller.id } });
+    expect(created.waitingOn.map((p: { id: string }) => p.id)).toEqual([designHead.id]);
+    // The colleague does not read a transfer about them while it is decided.
+    await seller.agent.get(`/api/hr/cases/${transferId}`).expect(404);
+    await designHead.agent.post(`/api/hr/cases/${transferId}/decision`).send({ decision: 'approve', comment: 'موافقم' }).expect(200);
+    const atCommittee = (await member.agent.get(`/api/hr/cases/${transferId}`).expect(200)).body;
+    expect(atCommittee).toMatchObject({ currentStep: 'committee', waitingOnMe: true });
+    expect(atCommittee.waitingOn.map((p: { id: string }) => p.id).sort()).toEqual([hrManager.id, member.id].sort());
+    await member.agent.post(`/api/hr/cases/${transferId}/decision`).send({ decision: 'approve', comment: 'کمیته موافق است' }).expect(200);
+    await designHead.agent.post(`/api/hr/cases/${transferId}/decision`).send({ decision: 'approve' }).expect(403);
+    const rejected = (await ceo.agent.post(`/api/hr/cases/${transferId}/decision`).send({ decision: 'reject', comment: 'فعلاً نه' }).expect(200)).body;
+    expect(rejected.status).toBe('rejected');
+    expect(await historyOf(transferId)).toEqual(['submitted', 'auto_approved:fromHead', 'approved:toHead', 'auto_approved:psychologist', 'approved:committee', 'rejected:ceo']);
+    expect((await lastNote(deputy.id))?.title).toContain('رد شد');
+  });
+
+  it('the destination head may propose a transfer too, and a psychologist, once set, signs it', async () => {
+    await admin
+      .put('/api/hr/cases/settings')
+      .send({ treasuryIds: [], warehouseIds: [], itIds: [], assetsIds: [], psychologistIds: [psychologist.id], committeeIds: [member.id] })
+      .expect(200);
+    const created = (
+      await designHead.agent
+        .post('/api/hr/cases')
+        .send({ form: 'transfer', subjectId: seller.id, data: { currentTitle: 'کارشناس فروش', toDepartment: DESIGN, newTitle: 'طراح', reason: 'نیاز واحد گیرنده' } })
+        .expect(201)
+    ).body;
+    expect(created.currentStep).toBe('fromHead');
+    expect(created.waitingOn.map((p: { id: string }) => p.id).sort()).toEqual([salesHead.id, deputy.id].sort());
+    await deputy.agent.post(`/api/hr/cases/${created.id}/decision`).send({ decision: 'approve' }).expect(200);
+    const atPsy = (await psychologist.agent.get(`/api/hr/cases/${created.id}`).expect(200)).body;
+    expect(atPsy.currentStep).toBe('psychologist');
+    // The sender cancels it; the waiting psychologist is told.
+    await designHead.agent.post(`/api/hr/cases/${created.id}/cancel`).send({ comment: 'منصرف شدیم' }).expect(200);
+    expect((await lastNote(psychologist.id))?.title).toContain('لغو شد');
+    const row = (await db.select().from(hrCases).where(eq(hrCases.id, created.id)))[0];
+    expect(row.status).toBe('cancelled');
+  });
+
+  it('lists what each person may read', async () => {
+    const mine = (await deputy.agent.get('/api/hr/cases').expect(200)).body.cases.map((c: { id: string }) => c.id);
+    expect(mine).toContain(transferId);
+    expect(mine).toContain(trainingId);
+    expect((await seller.agent.get('/api/hr/cases').expect(200)).body.cases).toEqual([]);
+    expect((await hrManager.agent.get('/api/hr/cases').expect(200)).body.cases).toHaveLength(3);
+  });
+});

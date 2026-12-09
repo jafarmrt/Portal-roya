@@ -56,6 +56,7 @@ import { createNotifications } from '../notify.js';
 import { loadOrgStructure, saveOrgStructure } from '../orgStructure.js';
 import { fullName } from '../serializers.js';
 import { ensureSettings } from '../settings.js';
+import { caseWaitingItems } from './hrCases.js';
 import { activePeople, type People, person, shorten, workdaysBetween } from './recruitment.js';
 
 // «اداری و منابع انسانی»: the forms colleagues send, their approval chains, and the advance list HR sends
@@ -587,7 +588,8 @@ hrRouter.get(
   route(async (req, res) => {
     const viewer = currentUser(req);
     const access = await accessOf(viewer);
-    const items = await waitingItems(access);
+    // The managers' forms («ویژهٔ مدیران», routes/hrCases.ts) that wait on this person count here too.
+    const items = [...(await waitingItems(access)), ...(await caseWaitingItems(viewer))].sort((a, b) => a.since.localeCompare(b.since));
     const today = toJalali(new Date());
     const portal = await ensureSettings();
     // The person's own requests still on their way, for the dashboard card.

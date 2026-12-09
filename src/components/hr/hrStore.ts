@@ -10,7 +10,7 @@ export interface NamedPerson {
 
 export interface WaitingItem {
   id: string;
-  kind: 'request' | 'batch';
+  kind: 'request' | 'batch' | 'case';
   title: string;
   detail: string;
   since: string;
