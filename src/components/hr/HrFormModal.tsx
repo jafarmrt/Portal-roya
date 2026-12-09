@@ -1,6 +1,6 @@
 import React, { useId, useMemo, useState } from 'react';
 import toast from 'react-hot-toast';
-import { Banknote, Plane, Plus, Send, Trash2 } from 'lucide-react';
+import { Banknote, Plane, Send } from 'lucide-react';
 import { usePortal } from '../../context/PortalContext';
 import { Modal, inputClass, labelClass, primaryButtonClass, secondaryButtonClass } from '../common/Modal';
 import { JalaliDateInput } from '../common/JalaliDateInput';
@@ -15,7 +15,6 @@ import {
   HR_FORMS,
   type HrFormId,
   MISSION_COST_PRESETS,
-  MISSION_COSTS_MAX,
   type MissionCost,
   type MissionData,
   missionTotal,
@@ -25,6 +24,7 @@ import {
 } from '../../../shared/hrServices';
 import { hrChanged, type HrRequestView, type HrSummary, useChainPreview } from './hrStore';
 import { AmountInput, ChainPreviewList, monthLabel, monthsFrom } from './parts';
+import { CostRows, emptyCost, filledCosts } from './CostRows';
 
 const Section: React.FC<{ title: string; children: React.ReactNode; hint?: string }> = ({ title, children, hint }) => (
   <section className="space-y-3">
@@ -58,7 +58,6 @@ const WhoBox: React.FC<{ name: string; code: string; department: string; positio
   </div>
 );
 
-const emptyCost = (title = ''): MissionCost => ({ title, basis: '', amount: 0, note: '' });
 
 /**
  * A new request, or a returned one being corrected: «مساعدهٔ حقوق» (F-FI-006) or «مأموریت برون‌شهری»
@@ -107,8 +106,6 @@ export const HrFormModal: React.FC<{
   const { data: preview } = useChainPreview(form, form === 'mission' ? subjectId || null : null);
   const blocked = !request && form === 'advance' ? summary.forms.advance.blocked : null;
 
-  const setCost = (i: number, next: Partial<MissionCost>) => setCosts(costs.map((c, j) => (j === i ? { ...c, ...next } : c)));
-  const unusedPresets = MISSION_COST_PRESETS.filter((p) => !costs.some((c) => c.title === p));
 
   const send = async () => {
     if (form === 'advance' && amount <= 0) {
@@ -135,7 +132,7 @@ export const HrFormModal: React.FC<{
             purpose: purpose.trim(),
             fromDate,
             toDate,
-            costs: costs.filter((c) => c.title.trim() && (c.amount > 0 || c.basis.trim() || c.note.trim())).map((c) => ({ ...c, title: c.title.trim(), basis: c.basis.trim(), note: c.note.trim() })),
+            costs: filledCosts(costs),
           };
     setBusy(true);
     try {
@@ -277,55 +274,7 @@ export const HrFormModal: React.FC<{
             </Section>
 
             <Section title="مساعدهٔ مأموریت" hint="هزینه‌های برآوردی را بنویسید؛ جمع آن‌ها مساعدهٔ پیشنهادی شماست. مدیر واحد، معاونت و منابع انسانی می‌توانند آن را اصلاح کنند. بدون مبلغ، مأموریت فقط تأیید می‌شود.">
-              <ul className="space-y-3">
-                {costs.map((c, i) => (
-                  <li key={i} className="p-3 rounded-2xl border border-line space-y-2">
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                      <div>
-                        <label htmlFor={`${id}-ct${i}`} className={labelClass}>
-                          شرح هزینه
-                        </label>
-                        <input id={`${id}-ct${i}`} list={`${id}-presets`} value={c.title} maxLength={SHORT_MAX} onChange={(e) => setCost(i, { title: e.target.value })} className={inputClass} />
-                      </div>
-                      <div>
-                        <label htmlFor={`${id}-cb${i}`} className={labelClass}>
-                          مبنای محاسبه (اختیاری)
-                        </label>
-                        <input id={`${id}-cb${i}`} value={c.basis} maxLength={SHORT_MAX} placeholder="مثلاً ۳ شب × …" onChange={(e) => setCost(i, { basis: e.target.value })} className={inputClass} />
-                      </div>
-                    </div>
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 items-start">
-                      <AmountInput id={`${id}-ca${i}`} label="مبلغ" value={c.amount} onChange={(v) => setCost(i, { amount: v })} compact />
-                      <div>
-                        <label htmlFor={`${id}-cn${i}`} className={labelClass}>
-                          توضیح (اختیاری)
-                        </label>
-                        <input id={`${id}-cn${i}`} value={c.note} maxLength={SHORT_MAX} onChange={(e) => setCost(i, { note: e.target.value })} className={inputClass} />
-                      </div>
-                    </div>
-                    <button type="button" onClick={() => setCosts(costs.filter((_, j) => j !== i))} className="flex items-center gap-1 text-xs font-bold text-red-800 hover:underline">
-                      <Trash2 className="w-3.5 h-3.5" /> حذف این هزینه
-                    </button>
-                  </li>
-                ))}
-              </ul>
-              <datalist id={`${id}-presets`}>
-                {MISSION_COST_PRESETS.map((p) => (
-                  <option key={p} value={p} />
-                ))}
-              </datalist>
-              {costs.length < MISSION_COSTS_MAX && (
-                <div className="flex flex-wrap gap-2">
-                  {unusedPresets.map((p) => (
-                    <button key={p} type="button" onClick={() => setCosts([...costs, emptyCost(p)])} className={secondaryButtonClass}>
-                      <Plus className="w-3.5 h-3.5" /> {p}
-                    </button>
-                  ))}
-                  <button type="button" onClick={() => setCosts([...costs, emptyCost()])} className={secondaryButtonClass}>
-                    <Plus className="w-3.5 h-3.5" /> هزینهٔ دیگر
-                  </button>
-                </div>
-              )}
+              <CostRows costs={costs} onChange={setCosts} basisLabel="مبنای محاسبه (اختیاری)" basisPlaceholder="مثلاً ۳ شب × …" />
               <p className="p-3 rounded-xl bg-surface text-sm">
                 جمع مساعدهٔ پیشنهادی: <b className="tabular-nums">{formatRial(total)} ریال</b>
                 {total > 0 && <span className="block text-xs text-muted">{rialWords(total)}</span>}
