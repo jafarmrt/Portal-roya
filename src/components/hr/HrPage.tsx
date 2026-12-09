@@ -13,6 +13,11 @@ import { HrFormModal } from './HrFormModal';
 import { HrRequestModal } from './HrRequestModal';
 import { AdvanceListsView, BatchModal } from './AdvanceListsView';
 import { HrSettingsView } from './HrSettingsView';
+import type { CaseFormId } from '../../../shared/hrCases';
+import type { CaseSummary, CaseView } from './cases/caseStore';
+import { CaseFormModal } from './cases/CaseFormModal';
+import { CaseModal } from './cases/CaseModal';
+import { CaseCards, CaseList, useManagerCases } from './cases/ManagerForms';
 import { HrFrame, type HrTab } from './HrFrame';
 import { useHrSection } from './hrSection';
 import { DelegationBar } from './Delegations';
@@ -70,11 +75,16 @@ const GroupTitle: React.FC<{ id: string; children: React.ReactNode }> = ({ id, c
 );
 
 /**
- * «درخواست تازه»: the forms this part runs, then the managers' own forms (a new hire), and where
- * the others are asked for.
+ * «درخواست تازه»: the forms this part runs, then the managers' own forms (a new hire, unit training,
+ * transfer, salary change, clearance and handover), and where the others are asked for.
  */
-const Catalog: React.FC<{ summary: HrSummary; onStart: (form: HrFormId) => void; onStaffRequest: (() => void) | null }> = ({ summary, onStart, onStaffRequest }) => {
-  const managers = Boolean(onStaffRequest);
+const Catalog: React.FC<{
+  summary: HrSummary;
+  onStart: (form: HrFormId) => void;
+  onStaffRequest: (() => void) | null;
+  cases: { summary: CaseSummary | null; onStart: (form: CaseFormId) => void };
+}> = ({ summary, onStart, onStaffRequest, cases }) => {
+  const managers = Boolean(onStaffRequest) || Boolean(cases.summary?.canStart);
   return (
   <div className="space-y-4" role="tabpanel">
     <section aria-labelledby={managers ? 'hr-forms-all' : undefined} className="space-y-3">
@@ -84,18 +94,21 @@ const Catalog: React.FC<{ summary: HrSummary; onStart: (form: HrFormId) => void;
         <FormCard form="mission" blocked={summary.forms.mission.blocked} onStart={() => onStart('mission')} />
       </ul>
     </section>
-    {onStaffRequest && (
+    {managers && (
       <section aria-labelledby="hr-forms-managers" className="space-y-3">
         <GroupTitle id="hr-forms-managers">ویژهٔ مدیران</GroupTitle>
         <ul className="grid grid-cols-1 md:grid-cols-2 gap-4">
-          <CatalogCard
-            icon={<UserPlus className="w-6 h-6" />}
-            title="درخواست نیرو"
-            meta="F-HR-010 · برای واحدهای زیر نظر شما"
-            hint="نیروی تازه برای واحد خود. پس از تأییدها، منابع انسانی مسیر جذب را شروع می‌کند و پیشرفت آن در «جذب و استخدام» دیده می‌شود."
-            action="درخواست نیرو"
-            onStart={onStaffRequest}
-          />
+          {onStaffRequest && (
+            <CatalogCard
+              icon={<UserPlus className="w-6 h-6" />}
+              title="درخواست نیرو"
+              meta="F-HR-010 · برای واحدهای زیر نظر شما"
+              hint="نیروی تازه برای واحد خود. پس از تأییدها، منابع انسانی مسیر جذب را شروع می‌کند و پیشرفت آن در «جذب و استخدام» دیده می‌شود."
+              action="درخواست نیرو"
+              onStart={onStaffRequest}
+            />
+          )}
+          {cases.summary?.canStart && <CaseCards onStart={cases.onStart} />}
         </ul>
       </section>
     )}
@@ -170,7 +183,7 @@ const RequestCard: React.FC<{ request: HrRequestView; onOpen: () => void; select
 const order = (a: HrRequestView, b: HrRequestView) => Number(b.waitingOnMe) - Number(a.waitingOnMe) || b.createdAt.localeCompare(a.createdAt);
 
 /** «کارتابل»: what waits on this person, the requests in progress they can see, and all of them. */
-const Inbox_: React.FC<{ requests: HrRequestView[]; open: (id: string) => void }> = ({ requests, open }) => {
+const Inbox_: React.FC<{ requests: HrRequestView[]; open: (id: string) => void; extra?: React.ReactNode }> = ({ requests, open, extra }) => {
   const others = requests.filter((r) => !r.mine || r.waitingOnMe);
   const waiting = others.filter((r) => r.waitingOnMe);
   const [view, setView] = useState<InboxView>(waiting.length > 0 ? 'waiting' : 'open');
@@ -202,6 +215,7 @@ const Inbox_: React.FC<{ requests: HrRequestView[]; open: (id: string) => void }
   };
   return (
     <div className="space-y-3" role="tabpanel">
+      {extra}
       <div className="flex flex-wrap items-center gap-2">
         {views.map((v) => (
           <button
@@ -262,8 +276,9 @@ const Inbox_: React.FC<{ requests: HrRequestView[]; open: (id: string) => void }
   );
 };
 
-const MyRequests: React.FC<{ requests: HrRequestView[]; open: (id: string) => void; onNew: () => void }> = ({ requests, open, onNew }) => {
+const MyRequests: React.FC<{ requests: HrRequestView[]; open: (id: string) => void; onNew: () => void; extra?: React.ReactNode }> = ({ requests, open, onNew, extra }) => {
   const mine = requests.filter((r) => r.mine).sort(order);
+  if (mine.length === 0 && extra) return <div className="space-y-3" role="tabpanel">{extra}</div>;
   if (mine.length === 0) {
     return (
       <EmptyState
@@ -278,11 +293,14 @@ const MyRequests: React.FC<{ requests: HrRequestView[]; open: (id: string) => vo
     );
   }
   return (
-    <ul className="space-y-3" role="tabpanel">
-      {mine.map((r) => (
-        <RequestCard key={r.id} request={r} onOpen={() => open(r.id)} />
-      ))}
-    </ul>
+    <div className="space-y-3" role="tabpanel">
+      {extra}
+      <ul className="space-y-3">
+        {mine.map((r) => (
+          <RequestCard key={r.id} request={r} onOpen={() => open(r.id)} />
+        ))}
+      </ul>
+    </div>
   );
 };
 
@@ -294,7 +312,11 @@ const HrHome: React.FC<{ summary: HrSummary }> = ({ summary }) => {
   const requests = useMemo(() => data?.requests ?? [], [data]);
   const [tab, setTab] = useState<Tab | null>(null);
   const [form, setForm] = useState<{ form: HrFormId; request?: HrRequestView } | null>(null);
-  const showInbox = summary.approver || summary.waiting > 0 || requests.some((r) => !r.mine);
+  // «ویژهٔ مدیران» (cases/): the forms managers start; they show next to the requests in each tab.
+  const managers = useManagerCases(true);
+  const [caseForm, setCaseForm] = useState<{ form: CaseFormId; existing?: CaseView } | null>(null);
+  const caseId = focusId?.startsWith('case-') ? focusId.slice(5) : null;
+  const showInbox = summary.approver || summary.waiting > 0 || requests.some((r) => !r.mine) || Boolean(managers.summary?.approver) || managers.cases.some((c) => !c.mine);
   const myOpen = requests.some((r) => r.mine && (r.status === 'pending' || r.status === 'returned' || r.status === 'approved'));
   const batchId = focusId?.startsWith('list-') ? focusId.slice(5) : null;
   const current: Tab =
@@ -310,7 +332,7 @@ const HrHome: React.FC<{ summary: HrSummary }> = ({ summary }) => {
           : myOpen
             ? 'mine'
             : 'new');
-  const requestId = focusId && !['new', 'mine', 'inbox', 'list', 'settings', 'new-advance', 'new-mission'].includes(focusId) && !batchId ? focusId : null;
+  const requestId = focusId && !['new', 'mine', 'inbox', 'list', 'settings', 'new-advance', 'new-mission'].includes(focusId) && !batchId && !caseId ? focusId : null;
   const newForm: HrFormId | null = focusId === 'new-advance' ? 'advance' : focusId === 'new-mission' ? 'mission' : null;
   const openRequest = (id: string) => setActiveTab('hr', id);
   const start = (f: HrFormId) => setForm({ form: f });
@@ -326,7 +348,12 @@ const HrHome: React.FC<{ summary: HrSummary }> = ({ summary }) => {
       }}
     >
       {current === 'new' ? (
-        <Catalog summary={summary} onStart={start} onStaffRequest={canRequestStaff ? () => setActiveTab('recruitment', 'new') : null} />
+        <Catalog
+          summary={summary}
+          onStart={start}
+          onStaffRequest={canRequestStaff ? () => setActiveTab('recruitment', 'new') : null}
+          cases={{ summary: managers.summary, onStart: (f) => setCaseForm({ form: f }) }}
+        />
       ) : current === 'lists' ? (
         <AdvanceListsView openBatch={(id) => setActiveTab('hr', `list-${id}`)} />
       ) : !data ? (
@@ -336,10 +363,10 @@ const HrHome: React.FC<{ summary: HrSummary }> = ({ summary }) => {
       ) : current === 'inbox' ? (
         <div className="space-y-4">
           <DelegationBar />
-          <Inbox_ requests={requests} open={openRequest} />
+          <Inbox_ requests={requests} open={openRequest} extra={<CaseList cases={managers.cases} mode="inbox" />} />
         </div>
       ) : (
-        <MyRequests requests={requests} open={openRequest} onNew={() => setTab('new')} />
+        <MyRequests requests={requests} open={openRequest} onNew={() => setTab('new')} extra={<CaseList cases={managers.cases} mode="mine" />} />
       )}
 
       {requestId && (
@@ -348,6 +375,20 @@ const HrHome: React.FC<{ summary: HrSummary }> = ({ summary }) => {
           onClose={() => setActiveTab('hr')}
           onEdit={(detail) => {
             setForm({ form: detail.form, request: detail });
+          }}
+        />
+      )}
+      {caseId && <CaseModal id={caseId} onClose={() => setActiveTab('hr')} onEdit={(detail) => setCaseForm({ form: detail.form, existing: detail })} />}
+      {caseForm && managers.summary && (
+        <CaseFormModal
+          form={caseForm.form}
+          summary={managers.summary}
+          existing={caseForm.existing}
+          onClose={() => setCaseForm(null)}
+          onSaved={(id) => {
+            setCaseForm(null);
+            setTab('mine');
+            setActiveTab('hr', `case-${id}`);
           }}
         />
       )}

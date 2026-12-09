@@ -38,6 +38,7 @@ import type {
 } from '../../shared/candidates.js';
 import type { RecognitionTutorial } from '../../shared/recognitionTutorial.js';
 import type { BatchStatus, Delegation, HrAction, HrFormId, HrSettings, HrStatus, HrStep, StoredOrgStructure } from '../../shared/hrServices.js';
+import type { CaseFormId, CaseRoles, CaseSignature, CaseStatus, CaseValues } from '../../shared/hrCases.js';
 import type { MonthlySummary } from '../../shared/reports.js';
 import type { EntryKind, EventPhase, EventStatus, EventTheme, Format, IdeaKind, QuizState, RankBy, ScheduleItem, Scoring, ScreenState, StagePolicy, TieRule, WishStatus } from '../../shared/specialEvents.js';
 import type { SuggestionBoxNames } from '../../shared/suggestions.js';
@@ -841,6 +842,8 @@ export const settings = pgTable('settings', {
   orgStructure: jsonb('org_structure').$type<StoredOrgStructure>().notNull().default({}),
   /** «اداری و منابع انسانی»: the attendance link, the advance list's days and limits ({} = the defaults). */
   hrServices: jsonb('hr_services').$type<Partial<HrSettings> & { lastListReminder?: string; delegations?: Delegation[] }>().notNull().default({}),
+  /** «ویژهٔ مدیران»: the roles only the managers' forms need (clearance units, committee); see shared/hrCases.ts. */
+  hrCaseRoles: jsonb('hr_case_roles').$type<Partial<CaseRoles>>().notNull().default({}),
 });
 
 /** Who created, changed or deleted what in the portal's content, accounts and settings, for the admin. */
@@ -2174,7 +2177,7 @@ export const hrEvents = pgTable(
   'hr_events',
   {
     id: serial('id').primaryKey(),
-    recordType: text('record_type').$type<'request' | 'batch'>().notNull(),
+    recordType: text('record_type').$type<'request' | 'batch' | 'case'>().notNull(),
     recordId: text('record_id').notNull(),
     step: text('step').$type<HrStep>(),
     action: text('action').$type<HrAction>().notNull(),
@@ -2188,4 +2191,48 @@ export const hrEvents = pgTable(
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [index('hr_events_record_idx').on(t.recordType, t.recordId)],
+);
+
+/**
+ * A managers' form of «اداری و منابع انسانی» (shared/hrCases.ts): unit training, transfer, salary change,
+ * exit clearance or work handover, and where it is on its way. Its history is in hr_events (record type 'case').
+ */
+export const hrCases = pgTable(
+  'hr_cases',
+  {
+    id: text('id').primaryKey(),
+    form: text('form').$type<CaseFormId>().notNull(),
+    /** «۱۴۰۵/۰۰۳», unique for each form. */
+    number: text('number').notNull(),
+    requesterId: text('requester_id').references(() => employees.id, { onDelete: 'set null' }),
+    requesterName: text('requester_name').notNull(),
+    /** The colleague the case is about (none for unit training); their details at the time. */
+    subjectId: text('subject_id').references(() => employees.id, { onDelete: 'set null' }),
+    subjectName: text('subject_name').notNull().default(''),
+    subjectCode: text('subject_code').notNull().default(''),
+    subjectPosition: text('subject_position').notNull().default(''),
+    /** The colleague's unit, or the unit a training is for. */
+    department: text('department').notNull(),
+    requestDate: text('request_date').notNull(),
+    /** What the starter filled in. */
+    data: jsonb('data').$type<CaseValues>().notNull().default({}),
+    /** What each step's signer filled in, by the step's key. */
+    stepData: jsonb('step_data').$type<Record<string, CaseValues>>().notNull().default({}),
+    /** The parts of the step being signed now (several units in any order), by the part's key. */
+    signatures: jsonb('signatures').$type<Record<string, CaseSignature>>().notNull().default({}),
+    status: text('status').$type<CaseStatus>().notNull().default('pending'),
+    steps: text('steps').array().notNull().default([]),
+    stepIndex: integer('step_index').notNull().default(0),
+    stepSince: timestamp('step_since', { withTimezone: true }).notNull().defaultNow(),
+    remindedAt: timestamp('reminded_at', { withTimezone: true }),
+    formCode: text('form_code').notNull(),
+    formRevision: text('form_revision').notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex('hr_cases_form_number_idx').on(t.form, t.number),
+    index('hr_cases_status_idx').on(t.status),
+    index('hr_cases_subject_idx').on(t.subjectId),
+  ],
 );

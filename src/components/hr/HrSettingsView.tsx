@@ -20,6 +20,7 @@ import {
 import { PeoplePicker } from '../recruitment/parts';
 import { DeputyEditor, newDeputyship, UnitTable } from '../recruitment/RecruitmentSettingsView';
 import { hrChanged, type HrSettingsView as SettingsData, useHrSettings } from './hrStore';
+import { CaseRolesCard } from './cases/CaseRolesCard';
 import { DelegationsAdmin } from './Delegations';
 
 const Card: React.FC<{ title: string; hint?: string; children: React.ReactNode }> = ({ title, hint, children }) => (
@@ -126,6 +127,8 @@ export const HrSettingsView: React.FC = () => {
           ))}
         </div>
       </Card>
+
+      <CaseRolesCard />
 
       <Card title="معاونت‌ها" hint="مأموریت همکاران واحدهای زیر نظر یک معاونت، بعد از مدیر واحد، نزد معاون می‌رود. واحدهای دیگر این مرحله را ندارند. مساعدهٔ حقوق به معاونت نمی‌رود.">
         {org.deputies.map((d, i) => (
