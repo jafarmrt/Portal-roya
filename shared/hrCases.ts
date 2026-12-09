@@ -245,6 +245,8 @@ export interface CaseFormDef {
   steps: CaseStepDef[];
   /** What a finished case means, in a line. */
   doneText: string;
+  /** Forms about the same colleague shown alongside (a clearance and its handover). */
+  related?: CaseFormId[];
   /** Roles told when a case is done (payroll, for a salary change). */
   notifyDone?: ('payment' | 'hr')[];
 }
@@ -532,6 +534,7 @@ export const CASE_FORMS: Record<CaseFormId, CaseFormDef> = {
       },
     ],
     doneText: 'تسویه‌حساب تأیید شد. صفحهٔ دوم فرم (رسید و اثر انگشت) را چاپ کنید تا همکار امضا کند.',
+    related: ['handover'],
     notifyDone: ['payment', 'hr'],
   },
   handover: {
@@ -607,11 +610,12 @@ export const CASE_FORMS: Record<CaseFormId, CaseFormDef> = {
       },
     ],
     doneText: 'صورتجلسهٔ تحویل کار کامل شد.',
+    related: ['exit'],
   },
 };
 
 /** The forms live in the portal now, in the order of the catalog. */
-export const CASE_FORM_IDS: CaseFormId[] = ['training', 'transfer'];
+export const CASE_FORM_IDS: CaseFormId[] = ['training', 'transfer', 'salary', 'exit', 'handover'];
 export const isCaseForm = (value: unknown): value is CaseFormId => typeof value === 'string' && (CASE_FORM_IDS as string[]).includes(value);
 
 export const stepDef = (form: CaseFormId, key: string) => CASE_FORMS[form].steps.find((s) => s.key === key);

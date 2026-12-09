@@ -18,6 +18,7 @@ test.describe('managers’ forms', () => {
     await page.goto('/#hr');
     await page.getByRole('tab', { name: 'درخواست تازه' }).click();
     await expect(page.getByRole('heading', { name: 'ویژهٔ مدیران' })).toBeVisible();
+    for (const name of ['جابه‌جایی همکار', 'تعیین یا تغییر حقوق', 'تسویه‌حساب', 'تحویل کار']) await expect(page.getByRole('button', { name })).toBeVisible();
     await page.getByRole('button', { name: 'آموزش واحدی' }).click();
     const form = page.getByRole('dialog', { name: 'آموزش واحدی' });
     await form.getByLabel('واحد درخواست‌کننده').selectOption('فروش');

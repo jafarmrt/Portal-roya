@@ -1,6 +1,7 @@
 import React, { useId, useState } from 'react';
 import toast from 'react-hot-toast';
 import { AlertTriangle, Ban, Check, Circle, Clock, Pencil, Printer, RotateCcw, XCircle } from 'lucide-react';
+import { usePortal } from '../../../context/PortalContext';
 import { Modal, inputClass, labelClass, primaryButtonClass, secondaryButtonClass } from '../../common/Modal';
 import { Letterhead, PrintPortal } from '../../common/PrintSheet';
 import { api, errorMessage } from '../../../lib/api';
@@ -304,6 +305,52 @@ const currentRound = (events: CaseEventView[]) => {
   return events.slice(start);
 };
 
+const PAYMENTS = ['حقوق', 'سنوات', 'عیدی', 'بازخرید مرخصی', 'حق عضویت صندوق', 'سایر'];
+const DEDUCTIONS = ['مساعده', 'وام', 'علی‌الحساب', 'بدهی مرخصی', 'بیمه', 'مالیات', 'سایر'];
+
+/** Page 2 of F-HR-008: the colleague's receipt, signed and fingerprinted on paper. */
+const ExitReceipt: React.FC<{ detail: CaseDetail }> = ({ detail }) => {
+  const work = detail.stepData.work ?? {};
+  const pay = detail.stepData.pay?.payAmount;
+  const line = '…………………………';
+  return (
+    <section className="staff-box" style={{ breakBefore: 'page' }}>
+      <div className="staff-box-title">فرم تسویه حساب، صفحهٔ ۲ از ۲ (رسید همکار)</div>
+      <div className="staff-box-body">
+        <p>
+          اینجانب {detail.subject?.name ?? line} از پرسنل شرکت رویا طرح داخلی واحد {detail.department} به کد ملی {line} صادره از {line} کلیهٔ حقوق و مزایای ناشی از روابط کار و
+          مزایای قطع رابطهٔ کارگری و کارفرمایی خود را از شرکت از تاریخ {work.fromDate ? toPersianDigits(String(work.fromDate)) : line} لغایت{' '}
+          {work.toDate ? toPersianDigits(String(work.toDate)) : line} به شرح ذیل دریافت و هیچ‌گونه ادعایی نسبت به موارد ذکرشده ندارم.
+        </p>
+        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0 2rem' }}>
+          <div>
+            <b>پرداختی‌ها</b>
+            {PAYMENTS.map((p, i) => (
+              <p key={p}>
+                {toPersianDigits(i + 1)}- {p}: {line} ریال
+              </p>
+            ))}
+            <p>جمع پرداخت‌ها: {line} ریال</p>
+          </div>
+          <div>
+            <b>کسورات</b>
+            {DEDUCTIONS.map((p, i) => (
+              <p key={p}>
+                {toPersianDigits(i + 1)}- {p}: {line} ریال
+              </p>
+            ))}
+            <p>جمع کسورات: {line} ریال</p>
+          </div>
+        </div>
+        <p>
+          مبلغ قابل پرداخت: <b>{typeof pay === 'number' ? `${formatRial(pay)} ریال` : `${line} ریال`}</b>
+        </p>
+        <span className="staff-sign-empty">تاریخ، امضا و اثر انگشت</span>
+      </div>
+    </section>
+  );
+};
+
 /** The form as paper: its head, its fields, and each step's electronic signature. */
 const CaseSheet: React.FC<{ detail: CaseDetail }> = ({ detail }) => {
   const def = CASE_FORMS[detail.form];
@@ -340,6 +387,7 @@ const CaseSheet: React.FC<{ detail: CaseDetail }> = ({ detail }) => {
           </section>
         );
       })}
+      {detail.form === 'exit' && <ExitReceipt detail={detail} />}
       <p className="staff-foot">این برگه از پرتال رویا چاپ شده است. تأییدها به‌صورت الکترونیکی و با نام، زمان و نظر هر تأییدکننده در پرتال ثبت شده‌اند.</p>
     </div>
   );
@@ -347,6 +395,7 @@ const CaseSheet: React.FC<{ detail: CaseDetail }> = ({ detail }) => {
 
 /** One managers' form: where it is, what it says, what this person may do with it now, and its history. */
 export const CaseModal: React.FC<{ id: string; onClose: () => void; onEdit: (detail: CaseDetail) => void }> = ({ id, onClose, onEdit }) => {
+  const { setActiveTab } = usePortal();
   const { data: detail, error } = useCase(id);
   if (!detail) {
     return (
@@ -406,6 +455,24 @@ export const CaseModal: React.FC<{ id: string; onClose: () => void; onEdit: (det
               <Pencil className="w-4 h-4" /> اصلاح و ارسال دوباره
             </button>
           </Box>
+        )}
+
+        {detail.related.length > 0 && (
+          <ul className="space-y-1.5" aria-label="فرم‌های مرتبط">
+            {detail.related.map((r) => (
+              <li key={r.id}>
+                <button type="button" onClick={() => setActiveTab('hr', `case-${r.id}`)} className="flex flex-wrap items-center gap-2 w-full text-right p-3 rounded-xl border border-line hover:border-red-300 text-xs">
+                  <span className="font-bold text-ink">
+                    {CASE_FORMS[r.form].label} شمارهٔ {toPersianDigits(r.number)}
+                  </span>
+                  <CaseStatusPill status={r.status} />
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
+        {detail.form === 'exit' && detail.subject && detail.related.length === 0 && detail.status === 'pending' && (
+          <p className="text-xs text-muted p-3 rounded-xl bg-surface">برای این همکار هنوز «صورتجلسهٔ تحویل کار» (F-HR-050) فرستاده نشده است.</p>
         )}
 
         <Details detail={detail} />
