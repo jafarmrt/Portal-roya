@@ -65,6 +65,8 @@ export interface CaseEventView {
 
 export interface CaseDetail extends CaseView {
   events: CaseEventView[];
+  /** Forms about the same colleague (a clearance and its handover). */
+  related: { id: string; form: CaseFormId; number: string; status: CaseStatus }[];
   can: { decide: boolean; decisions: CaseDecision[]; edit: boolean; cancel: boolean };
 }
 
