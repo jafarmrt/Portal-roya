@@ -122,12 +122,33 @@ export function useLive<T>(enabled: boolean, load: () => Promise<T>, extra?: unk
 }
 
 /** Whether this person sees «جذب و استخدام» and what waits on them; only managers and the people of a request do. */
+// The menu, the phone bar and «اداری و منابع انسانی» all read the summary, so they share one request.
+let sharedSummary: { key: string; at: number; promise: Promise<RecruitmentSummary> } | null = null;
+const SUMMARY_FRESH_MS = 30_000;
+if (typeof window !== 'undefined') {
+  // Registered before any page listens, so a change empties the cache before the pages ask again.
+  window.addEventListener(RECRUITMENT_EVENT, () => {
+    sharedSummary = null;
+  });
+}
+function loadSummary(key: string) {
+  if (!sharedSummary || sharedSummary.key !== key || Date.now() - sharedSummary.at > SUMMARY_FRESH_MS) {
+    const promise = api.get<RecruitmentSummary>('/api/recruitment/summary');
+    sharedSummary = { key, at: Date.now(), promise };
+    promise.catch(() => {
+      if (sharedSummary?.promise === promise) sharedSummary = null;
+    });
+  }
+  return sharedSummary.promise;
+}
+
 export function useRecruitmentSummary(): RecruitmentSummary | null {
   const { currentUser, featureOn, notifications } = usePortal();
   const enabled = Boolean(currentUser) && featureOn('recruitment');
   // A notification of this part means something changed for this person.
   const latest = notifications.find((n) => n.type === 'recruitment')?.id;
-  return useLive(enabled, () => api.get<RecruitmentSummary>('/api/recruitment/summary'), `${currentUser?.id}:${latest}`).data;
+  const key = `${currentUser?.id}:${latest}`;
+  return useLive(enabled, () => loadSummary(key), key).data;
 }
 
 export function useRequestList(enabled: boolean) {

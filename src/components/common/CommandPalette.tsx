@@ -1,9 +1,10 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { usePortal } from '../../context/PortalContext';
-import { Search, Users, ExternalLink, Newspaper, Calendar, GraduationCap, Vote, PhoneCall, ArrowRight, X, FolderOpen, LifeBuoy, Building2, Banknote, Plane, FileSignature, ShieldPlus } from 'lucide-react';
+import { Search, Users, ExternalLink, Newspaper, Calendar, GraduationCap, Vote, PhoneCall, ArrowRight, X, FolderOpen, LifeBuoy, Building2, Banknote, Plane, FileSignature, UserPlus, ShieldPlus } from 'lucide-react';
 import { HR_FORM_IDS, HR_FORMS } from '../../../shared/hrServices';
 import { matches } from '../../lib/search';
 import { tabOn } from '../../lib/features';
+import { useHrSection } from '../hr/hrSection';
 
 interface CommandPaletteProps {
   isOpen: boolean;
@@ -26,6 +27,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({ isOpen, onClose 
   const [query, setQuery] = useState('');
   const [selectedIndex, setSelectedIndex] = useState(0);
   const inputRef = useRef<HTMLInputElement>(null);
+  const section = useHrSection();
 
   useEffect(() => {
     if (isOpen) {
@@ -142,7 +144,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({ isOpen, onClose 
         }))
     : [];
 
-  // The forms of «اداری و منابع انسانی»: «مساعده», «مأموریت» or «بیمه» opens the form itself.
+  // The forms of «اداری و منابع انسانی»: «مساعده» or «مأموریت» opens the form itself.
   const hrOn = !isGuest && featureOn('hrServices') && tabOn(appSettings, 'hr');
   const formResults = cleanQ && hrOn
     ? HR_FORM_IDS.filter(f => hit(HR_FORMS[f].label, HR_FORMS[f].title, HR_FORMS[f].code, ...HR_FORMS[f].keywords))
@@ -158,6 +160,20 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({ isOpen, onClose 
           }
         }))
     : [];
+  // A unit head's «درخواست نیرو» is one of these forms too, once recruitment lives in the section.
+  if (cleanQ && section.hostsRecruitment && section.recruitment?.canCreate && hit('درخواست نیرو', 'نیروی تازه', 'استخدام', 'جذب', 'F-HR-010')) {
+    formResults.push({
+      id: 'form-staff',
+      type: 'فرم' as const,
+      title: 'درخواست نیرو',
+      subtitle: 'F-HR-010 · اداری و منابع انسانی',
+      icon: <UserPlus className="w-4 h-4 text-emerald-700" />,
+      action: () => {
+        setActiveTab('recruitment', 'new');
+        onClose();
+      }
+    });
+  }
 
   const navigationResults = [
     { id: 'nav-dashboard', type: 'ناوبری' as const, title: 'داشبورد اصلی', subtitle: 'مشاهده صفحه اصلی و رویدادهای روز', icon: <ArrowRight className="w-4 h-4 text-zinc-500" />, action: () => { setActiveTab('dashboard'); onClose(); } },
