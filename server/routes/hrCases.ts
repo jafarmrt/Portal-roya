@@ -7,7 +7,6 @@ import {
   CASE_FORMS,
   CASE_ROLE_MAX,
   CASE_ROLES,
-  CASE_STATUS_LABELS,
   type CaseFormDef,
   type CaseFormId,
   caseNumber,
@@ -599,8 +598,11 @@ hrCasesRouter.get(
       .from(hrEvents)
       .where(and(eq(hrEvents.recordType, 'case'), eq(hrEvents.recordId, c.id)))
       .orderBy(asc(hrEvents.createdAt), asc(hrEvents.id));
+    // A clearance shows the colleague's handover (and the other way round), so the unit head signs knowing it.
+    const related = CASE_FORMS[c.form].related && c.subjectId ? (await casesAbout(c.subjectId, CASE_FORMS[c.form].related!)).filter((r) => r.id !== c.id) : [];
     res.json({
       ...serialize(access, c),
+      related: related.map((r) => ({ id: r.id, form: r.form, number: r.number, status: r.status })),
       events: events.map((e) => ({ id: e.id, step: e.step, action: e.action, actorName: e.actorName, actorPosition: e.actorPosition, comment: e.comment, at: e.createdAt.toISOString() })),
       can: allowed(access, c),
     });
@@ -826,9 +828,6 @@ export async function processCaseReminders(now = new Date()) {
   }
   return reminded;
 }
-
-/** The status in words, for the pages that only have the row. */
-export const caseStatusLabel = (status: CaseStatus) => CASE_STATUS_LABELS[status];
 
 /** The cases about one colleague (for other parts that want to link them, e.g. a clearance to its handover). */
 export async function casesAbout(subjectId: string, forms: CaseFormId[]) {
