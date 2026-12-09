@@ -20,6 +20,7 @@ import { CaseModal } from './cases/CaseModal';
 import { CaseCards, CaseList, useManagerCases } from './cases/ManagerForms';
 import { HrFrame, type HrTab } from './HrFrame';
 import { useHrSection } from './hrSection';
+import { DelegationBar } from './Delegations';
 
 type Tab = Exclude<HrTab, 'recruitment'>;
 type InboxView = 'waiting' | 'open' | 'all';
@@ -360,7 +361,10 @@ const HrHome: React.FC<{ summary: HrSummary }> = ({ summary }) => {
           {error ? 'فهرست درخواست‌ها دریافت نشد.' : 'در حال دریافت…'}
         </p>
       ) : current === 'inbox' ? (
-        <Inbox_ requests={requests} open={openRequest} extra={<CaseList cases={managers.cases} mode="inbox" />} />
+        <div className="space-y-4">
+          <DelegationBar />
+          <Inbox_ requests={requests} open={openRequest} extra={<CaseList cases={managers.cases} mode="inbox" />} />
+        </div>
       ) : (
         <MyRequests requests={requests} open={openRequest} onNew={() => setTab('new')} extra={<CaseList cases={managers.cases} mode="mine" />} />
       )}

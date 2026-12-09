@@ -37,7 +37,7 @@ import type {
   Verdict,
 } from '../../shared/candidates.js';
 import type { RecognitionTutorial } from '../../shared/recognitionTutorial.js';
-import type { BatchStatus, HrAction, HrFormId, HrSettings, HrStatus, HrStep, StoredOrgStructure } from '../../shared/hrServices.js';
+import type { BatchStatus, Delegation, HrAction, HrFormId, HrSettings, HrStatus, HrStep, StoredOrgStructure } from '../../shared/hrServices.js';
 import type { CaseFormId, CaseRoles, CaseSignature, CaseStatus, CaseValues } from '../../shared/hrCases.js';
 import type { MonthlySummary } from '../../shared/reports.js';
 import type { EntryKind, EventPhase, EventStatus, EventTheme, Format, IdeaKind, QuizState, RankBy, ScheduleItem, Scoring, ScreenState, StagePolicy, TieRule, WishStatus } from '../../shared/specialEvents.js';
@@ -841,7 +841,7 @@ export const settings = pgTable('settings', {
    */
   orgStructure: jsonb('org_structure').$type<StoredOrgStructure>().notNull().default({}),
   /** «اداری و منابع انسانی»: the attendance link, the advance list's days and limits ({} = the defaults). */
-  hrServices: jsonb('hr_services').$type<Partial<HrSettings> & { lastListReminder?: string }>().notNull().default({}),
+  hrServices: jsonb('hr_services').$type<Partial<HrSettings> & { lastListReminder?: string; delegations?: Delegation[] }>().notNull().default({}),
   /** «ویژهٔ مدیران»: the roles only the managers' forms need (clearance units, committee); see shared/hrCases.ts. */
   hrCaseRoles: jsonb('hr_case_roles').$type<Partial<CaseRoles>>().notNull().default({}),
 });
