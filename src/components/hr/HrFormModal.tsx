@@ -8,6 +8,7 @@ import { SearchableSelect } from '../common/SearchableSelect';
 import { api, errorMessage } from '../../lib/api';
 import { toJalali, toPersianDigits } from '../../lib/jalali';
 import {
+  ADVANCE_CAP_HINT,
   type AdvanceData,
   COMMENT_MAX,
   formatRial,
@@ -179,7 +180,7 @@ export const HrFormModal: React.FC<{
         {form === 'advance' ? (
           <Section title="درخواست" hint={info.hint}>
             {currentUser && <WhoBox name={`${currentUser.firstName} ${currentUser.lastName}`} code={currentUser.employeeCode ?? ''} department={currentUser.department} position={currentUser.position} />}
-            <AmountInput id={`${id}-amount`} label="مبلغ مساعده" value={amount} onChange={setAmount} hint="حداکثر نصف حقوق ماه." />
+            <AmountInput id={`${id}-amount`} label="مبلغ مساعده" value={amount} onChange={setAmount} hint={`${ADVANCE_CAP_HINT}.`} />
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
                 <label htmlFor={`${id}-month`} className={labelClass}>
