@@ -44,6 +44,17 @@ import {
   REMIND_HOUR,
   SHORT_MAX,
 } from '../../shared/hrServices.js';
+import {
+  INSURANCE_DEPENDENTS_MAX,
+  INSURANCE_PLANS_MAX,
+  INSURANCE_RELATIONS,
+  INSURANCE_TEXT_MAX,
+  type InsuranceData,
+  isValidNationalId,
+  isValidSheba,
+  normalizeSheba,
+  plainDigits,
+} from '../../shared/hrInsurance.js';
 import { DEPUTIES_MAX, DEPUTY_TITLE_MAX } from '../../shared/recruitment.js';
 import { audit } from '../audit.js';
 import { can, type SessionUser } from '../auth.js';
@@ -73,7 +84,7 @@ export async function loadHrSettings(): Promise<HrSettings & { lastListReminder?
 }
 
 /** What one person may do in this part, worked out once per request. */
-interface Access {
+export interface Access {
   viewer: SessionUser;
   org: OrgStructure;
   hr: HrSettings;
@@ -92,7 +103,7 @@ interface Access {
   deputyOf: string[];
 }
 
-async function accessOf(viewer: SessionUser): Promise<Access> {
+export async function accessOf(viewer: SessionUser): Promise<Access> {
   const [org, hr, people, pages] = await Promise.all([
     loadOrgStructure(),
     loadHrSettings(),
@@ -258,7 +269,7 @@ async function requestOf(id: string) {
 }
 
 /** The request if this viewer may read it; otherwise «not found», so its existence is not given away. */
-async function visibleRequest(access: Access, id: string) {
+export async function visibleRequest(access: Access, id: string) {
   const r = await requestOf(id);
   if (!r || !sees(access, r, await actedOn(access.viewer.id))) throw new HttpError(404, 'این درخواست پیدا نشد.');
   return r;
@@ -432,7 +443,42 @@ const missionSchema = z.object({
     .max(MISSION_COSTS_MAX),
 });
 
-const formSchema = z.discriminatedUnion('form', [advanceSchema, missionSchema]);
+const insuranceText = (message: string) => z.string().trim().min(1, message).max(INSURANCE_TEXT_MAX);
+const nationalIdField = z
+  .string()
+  .transform(plainDigits)
+  .refine(isValidNationalId, 'کد ملی درست نیست؛ ده رقم آن را دوباره ببینید.');
+const insuredFields = {
+  fatherName: insuranceText('نام پدر را بنویسید.'),
+  nationalId: nationalIdField,
+  issuePlace: insuranceText('محل صدور شناسنامه را بنویسید.'),
+  idNumber: z
+    .string()
+    .transform(plainDigits)
+    .refine((v) => /^\d{1,10}$/.test(v), 'شمارهٔ شناسنامه را با رقم بنویسید.'),
+  birthDate: dateField,
+  plan: z.string().trim().max(INSURANCE_TEXT_MAX).optional().default(''),
+};
+
+/** F-HR-032: the colleague, the people they support, the account their share is settled from, and the authorisation. */
+const insuranceSchema = z.object({
+  form: z.literal('insurance'),
+  ...insuredFields,
+  accountNumber: z
+    .string()
+    .transform(plainDigits)
+    .refine((v) => /^[\d.]{4,30}$/.test(v), 'شمارهٔ حساب را با رقم بنویسید.'),
+  sheba: z
+    .string()
+    .transform(normalizeSheba)
+    .refine(isValidSheba, 'شمارهٔ شبا درست نیست؛ IR و ۲۴ رقم آن را دوباره ببینید.'),
+  dependents: z
+    .array(z.object({ name: insuranceText('نام هر فرد تحت تکفل را بنویسید.'), relation: z.enum(INSURANCE_RELATIONS, { error: 'نسبت هر فرد را انتخاب کنید.' }), ...insuredFields }))
+    .max(INSURANCE_DEPENDENTS_MAX, `حداکثر ${toPersianDigits(INSURANCE_DEPENDENTS_MAX)} نفر تحت تکفل در یک فرم ثبت می‌شود.`),
+  consent: z.literal(true, { error: 'برای ثبت، متن وکالت کسر حق بیمه را بخوانید و بپذیرید.' }),
+});
+
+const formSchema = z.discriminatedUnion('form', [advanceSchema, missionSchema, insuranceSchema]);
 type FormInput = z.infer<typeof formSchema>;
 const resubmitSchema = z.intersection(formSchema, z.object({ comment: z.string().trim().max(COMMENT_MAX).optional().default('') }));
 
@@ -488,13 +534,45 @@ function advanceBlocked(access: Access, subject: Pick<SessionUser, 'hireDate'>) 
 
 interface Built {
   subject: { id: string; firstName: string; lastName: string; position: string; department: string; employeeCode: string };
-  data: AdvanceData | MissionData;
+  data: AdvanceData | MissionData | InsuranceData;
   amount: number;
+}
+
+const INSURANCE_WAITING = 'فرم بیمهٔ تکمیلی قبلی شما هنوز در جریان است. اگر چیزی را می‌خواهید عوض کنید، همان را لغو کنید و دوباره بفرستید.';
+
+/** The reason a colleague cannot send another insurance form yet: the last one is still on its way. */
+async function insuranceWaiting(subjectId: string, except?: string) {
+  const rows = await db
+    .select({ id: hrRequests.id })
+    .from(hrRequests)
+    .where(and(eq(hrRequests.form, 'insurance'), eq(hrRequests.subjectId, subjectId), inArray(hrRequests.status, ['pending', 'returned'])));
+  return rows.some((r) => r.id !== except) ? INSURANCE_WAITING : null;
+}
+
+/** F-HR-032's fields checked together: the plans HR offers, and no one insured twice. */
+async function buildInsurance(access: Access, input: z.infer<typeof insuranceSchema>, except?: RequestRow): Promise<Built> {
+  const viewer = access.viewer;
+  if (except?.subjectId && except.subjectId !== viewer.id) throw new HttpError(403, 'فرم بیمهٔ تکمیلی را فقط خود همکار می‌فرستد.');
+  const waiting = await insuranceWaiting(viewer.id, except?.id);
+  if (waiting) throw new HttpError(400, waiting);
+  const plans = access.hr.insurancePlans;
+  const people = [{ ...input, label: 'خودتان' }, ...input.dependents.map((d) => ({ ...d, label: d.name }))];
+  for (const p of people) {
+    if (plans.length > 0 && !plans.includes(p.plan)) throw new HttpError(400, `طرح بیمهٔ ${p.label} را از فهرست طرح‌ها انتخاب کنید.`);
+    if (plans.length === 0 && !p.plan) throw new HttpError(400, `طرح انتخابی ${p.label} را بنویسید.`);
+  }
+  if (new Set(people.map((p) => p.nationalId)).size !== people.length) throw new HttpError(400, 'یک کد ملی دو بار در فرم آمده است.');
+  for (const parent of ['پدر', 'مادر'] as const) {
+    if (input.dependents.filter((d) => d.relation === parent).length > 1) throw new HttpError(400, `«${parent}» فقط یک بار ثبت می‌شود.`);
+  }
+  const { form: _form, consent: _consent, ...fields } = input;
+  return { subject: viewer, data: { ...fields, consentAt: new Date().toISOString() }, amount: 0 };
 }
 
 /** Checks a form's fields and works out whom it is for and its amount. */
 async function build(access: Access, input: FormInput, except?: RequestRow): Promise<Built> {
   const viewer = access.viewer;
+  if (input.form === 'insurance') return buildInsurance(access, input, except);
   if (input.form === 'advance') {
     const subject = except?.subjectId && except.subjectId !== viewer.id ? undefined : viewer;
     if (!subject) throw new HttpError(403, 'مساعده را فقط خود همکار درخواست می‌کند.');
@@ -608,7 +686,9 @@ hrRouter.get(
       forms: {
         advance: { blocked: advanceBlocked(access, viewer) ?? (await advanceWaiting(viewer.id)) },
         mission: { blocked: null },
+        insurance: { blocked: await insuranceWaiting(viewer.id) },
       },
+      insurancePlans: access.hr.insurancePlans,
       fileFor: fileForDepartments(access, portal.departments),
       listDays: access.hr.listDays,
       nextListDate: nextListDay(access.hr.listDays, today),
@@ -664,7 +744,7 @@ hrRouter.get(
   '/hr/preview',
   route(async (req, res) => {
     const access = await accessOf(currentUser(req));
-    const form = req.query.form === 'mission' ? 'mission' : 'advance';
+    const form = req.query.form === 'mission' ? 'mission' : req.query.form === 'insurance' ? 'insurance' : 'advance';
     const subjectId = typeof req.query.subjectId === 'string' && req.query.subjectId ? req.query.subjectId : access.viewer.id;
     const [subject] = await db.select().from(employees).where(eq(employees.id, subjectId));
     if (!subject) throw new HttpError(404, 'همکار پیدا نشد.');
@@ -1152,6 +1232,7 @@ const settingsSchema = z.object({
     listDays: z.array(z.number().int().min(1).max(LIST_DAY_MAX)).min(1, 'دست‌کم یک روز برای بستن فهرست مساعده بگذارید.').max(LIST_DAYS_MAX),
     maxPerMonth: z.number().int().min(1).max(MAX_PER_MONTH_LIMIT),
     probationMonths: z.number().int().min(0).max(PROBATION_MONTHS_MAX),
+    insurancePlans: z.array(z.string().trim().min(1).max(INSURANCE_TEXT_MAX)).max(INSURANCE_PLANS_MAX).optional().default([]),
   }),
 });
 
@@ -1209,6 +1290,7 @@ hrRouter.put(
         `مساعده از حقوق هر ماه: حداکثر ${hr.maxPerMonth} بار`,
         `بدون مساعده در ${hr.probationMonths} ماه اول`,
         `سامانهٔ حضور و غیاب: ${hr.attendanceUrl || 'تعیین نشده'}`,
+        `طرح‌های بیمهٔ تکمیلی: ${hr.insurancePlans.join('، ') || 'دستی'}`,
       ].join(' | '),
     });
     broadcastChange('hr');

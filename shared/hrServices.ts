@@ -6,9 +6,9 @@
 import { type Deputyship, recruitmentSettings, type RecruitmentSettings } from './recruitment.js';
 import { JALALI_MONTH_NAMES, toPersianDigits } from './jalali.js';
 
-export type HrFormId = 'advance' | 'mission';
-export const HR_FORM_IDS: HrFormId[] = ['advance', 'mission'];
-export const isHrForm = (value: unknown): value is HrFormId => value === 'advance' || value === 'mission';
+export type HrFormId = 'advance' | 'mission' | 'insurance';
+export const HR_FORM_IDS: HrFormId[] = ['advance', 'mission', 'insurance'];
+export const isHrForm = (value: unknown): value is HrFormId => HR_FORM_IDS.includes(value as HrFormId);
 
 export interface HrFormInfo {
   id: HrFormId;
@@ -45,6 +45,16 @@ export const HR_FORMS: Record<HrFormId, HrFormInfo> = {
     hint: 'مأموریت به شهر یا کشور دیگر، با برآورد هزینه‌ها و مساعدهٔ مأموریت.',
     minutes: 3,
     keywords: ['مأموریت', 'ماموریت', 'سفر', 'مساعدهٔ مأموریت', 'مساعده ماموریت', 'برون‌شهری', 'برون شهری'],
+  },
+  insurance: {
+    id: 'insurance',
+    code: 'F-HR-032',
+    revision: '01',
+    title: 'فرم درخواست بیمه تکمیلی',
+    label: 'بیمهٔ تکمیلی',
+    hint: 'ثبت‌نام خودتان و افراد تحت تکفل در بیمهٔ تکمیلی شرکت؛ سهم شما از حقوق کسر می‌شود.',
+    minutes: 4,
+    keywords: ['بیمه', 'بیمه تکمیلی', 'بیمهٔ تکمیلی', 'درمان', 'تکمیلی', 'افراد تحت تکفل', 'خانواده'],
   },
 };
 
@@ -85,7 +95,7 @@ export const HR_STEP_SIGNERS: Record<HrStep, string> = {
   receipt: 'دریافت‌کننده',
 };
 /** The steps whose approver may change the amount (F-HR-009: «موافقت و مبلغ … تعیین می‌گردد»). */
-export const AMOUNT_STEPS: Record<HrFormId, HrStep[]> = { advance: ['hr'], mission: ['unitHead', 'deputy', 'hr'] };
+export const AMOUNT_STEPS: Record<HrFormId, HrStep[]> = { advance: ['hr'], mission: ['unitHead', 'deputy', 'hr'], insurance: [] };
 /** Forms an approver may approve several of at once from the inbox. */
 export const BULK_FORMS: HrFormId[] = ['advance'];
 
@@ -106,7 +116,7 @@ export function hrStatusLabel(form: HrFormId, status: HrStatus, listed = false):
     case 'approved':
       return listed ? 'در فهرست مساعده، نزد مالی' : 'تأیید شد، منتظر فهرست مساعده';
     case 'done':
-      return form === 'advance' ? 'واریز شد' : 'انجام شد';
+      return form === 'advance' ? 'واریز شد' : form === 'insurance' ? 'ثبت شد' : 'انجام شد';
   }
 }
 
@@ -211,10 +221,10 @@ export const deputyshipFor = (org: Pick<OrgStructure, 'deputies'>, department: s
 /**
  * The steps a request goes through. A mission passes its unit's head (when the unit has one), its deputy
  * (only for units under a deputyship), HR, and then finance, the payment and the colleague's receipt; an
- * advance passes HR and then goes to finance in the list.
+ * advance passes HR and then goes to finance in the list; supplementary insurance (no money) passes HR only.
  */
 export function hrChain(form: HrFormId, org: Pick<OrgStructure, 'deputies'>, department: string, unitHasHead: boolean): HrStep[] {
-  if (form === 'advance') return ['hr'];
+  if (form === 'advance' || form === 'insurance') return ['hr'];
   return [...(unitHasHead ? (['unitHead'] as const) : []), ...(deputyshipFor(org, department) ? (['deputy'] as const) : []), 'hr', 'finance', 'payment', 'receipt'];
 }
 
@@ -229,6 +239,8 @@ export interface HrSettings {
   maxPerMonth: number;
   /** No advance in the first months after the hire date (the probation period). */
   probationMonths: number;
+  /** The supplementary insurance's plans a colleague picks from («طرح انتخابی»); [] = typed by hand. */
+  insurancePlans: string[];
 }
 
 export const LIST_DAYS_DEFAULT = [15, 25];
@@ -238,7 +250,7 @@ export const LIST_DAYS_MAX = 4;
 export const MAX_PER_MONTH_LIMIT = 4;
 export const PROBATION_MONTHS_MAX = 12;
 
-export const DEFAULT_HR_SETTINGS: HrSettings = { attendanceUrl: '', listDays: LIST_DAYS_DEFAULT, maxPerMonth: 2, probationMonths: 3 };
+export const DEFAULT_HR_SETTINGS: HrSettings = { attendanceUrl: '', listDays: LIST_DAYS_DEFAULT, maxPerMonth: 2, probationMonths: 3, insurancePlans: [] };
 
 /** The stored settings with the defaults for whatever was never saved. */
 export function hrSettings(stored: Partial<HrSettings> | null | undefined): HrSettings {
@@ -252,6 +264,9 @@ export function hrSettings(stored: Partial<HrSettings> | null | undefined): HrSe
     listDays: days.length > 0 ? days : LIST_DAYS_DEFAULT,
     maxPerMonth: within(stored?.maxPerMonth, 1, MAX_PER_MONTH_LIMIT, DEFAULT_HR_SETTINGS.maxPerMonth),
     probationMonths: within(stored?.probationMonths, 0, PROBATION_MONTHS_MAX, DEFAULT_HR_SETTINGS.probationMonths),
+    insurancePlans: Array.isArray(stored?.insurancePlans)
+      ? [...new Set(stored.insurancePlans.filter((p): p is string => typeof p === 'string').map((p) => p.trim()).filter(Boolean))].slice(0, 8)
+      : [],
   };
 }
 

@@ -1,6 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import toast from 'react-hot-toast';
-import { AlertTriangle, Banknote, CalendarClock, CheckCheck, ClipboardList, ExternalLink, FileText, Inbox, Plane, Plus, Settings2, UserRound } from 'lucide-react';
+import { AlertTriangle, Banknote, CalendarClock, CheckCheck, ClipboardList, ExternalLink, FileText, Inbox, Plane, Plus, Settings2, ShieldPlus, Smile, UserRound } from 'lucide-react';
 import { usePortal } from '../../context/PortalContext';
 import { PageHeader } from '../common/PageHeader';
 import { EmptyState } from '../common/Placeholder';
@@ -9,17 +9,20 @@ import { api, errorMessage } from '../../lib/api';
 import { featureInPreview } from '../../lib/features';
 import { toPersianDigits } from '../../lib/jalali';
 import { BULK_FORMS, formatRial, HR_FORMS, type HrFormId } from '../../../shared/hrServices';
-import { hrChanged, type HrRequestView, type HrSummary, useHrRequests, useHrSummary } from './hrStore';
+import { RATING_LABELS, type RatingScore } from '../../../shared/hrRating';
+import { hrChanged, type HrRequestView, type HrSummary, useHrRequests, useHrSummary, useMyRatings } from './hrStore';
 import { HrStatusPill, ProgressLine, requestTitle, whereItIs } from './parts';
 import { HrFormModal } from './HrFormModal';
 import { HrRequestModal } from './HrRequestModal';
 import { AdvanceListsView, BatchModal } from './AdvanceListsView';
 import { HrSettingsView } from './HrSettingsView';
+import { InsuranceFormModal } from './InsuranceFormModal';
+import { RatingReportModal } from './RatingParts';
 
 type Tab = 'new' | 'mine' | 'inbox' | 'lists';
 type InboxView = 'waiting' | 'open' | 'all';
 
-const FORM_ICONS: Record<HrFormId, React.ReactNode> = { advance: <Banknote className="w-6 h-6" />, mission: <Plane className="w-6 h-6" /> };
+const FORM_ICONS: Record<HrFormId, React.ReactNode> = { advance: <Banknote className="w-6 h-6" />, mission: <Plane className="w-6 h-6" />, insurance: <ShieldPlus className="w-6 h-6" /> };
 
 /** One form of the catalog: what it is for, how long it takes, and why it cannot be sent now. */
 const FormCard: React.FC<{ form: HrFormId; blocked: string | null; onStart: () => void }> = ({ form, blocked, onStart }) => {
@@ -47,9 +50,10 @@ const FormCard: React.FC<{ form: HrFormId; blocked: string | null; onStart: () =
 /** «درخواست تازه»: the forms this part runs, and where the others are asked for. */
 const Catalog: React.FC<{ summary: HrSummary; onStart: (form: HrFormId) => void }> = ({ summary, onStart }) => (
   <div className="space-y-4" role="tabpanel">
-    <ul className="grid grid-cols-1 md:grid-cols-2 gap-4">
+    <ul className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
       <FormCard form="advance" blocked={summary.forms.advance.blocked} onStart={() => onStart('advance')} />
       <FormCard form="mission" blocked={summary.forms.mission.blocked} onStart={() => onStart('mission')} />
+      <FormCard form="insurance" blocked={summary.forms.insurance?.blocked ?? null} onStart={() => onStart('insurance')} />
     </ul>
     <ul className="grid grid-cols-1 md:grid-cols-2 gap-4">
       {summary.attendanceUrl && (
@@ -85,7 +89,12 @@ const Catalog: React.FC<{ summary: HrSummary; onStart: (form: HrFormId) => void 
   </div>
 );
 
-const RequestCard: React.FC<{ request: HrRequestView; onOpen: () => void; selectable?: { checked: boolean; onChange: (v: boolean) => void } }> = ({ request: r, onOpen, selectable }) => {
+const RequestCard: React.FC<{ request: HrRequestView; onOpen: () => void; selectable?: { checked: boolean; onChange: (v: boolean) => void }; rating?: RatingScore | 'pending' }> = ({
+  request: r,
+  onOpen,
+  selectable,
+  rating,
+}) => {
   const where = whereItIs(r);
   return (
     <li className={`flex items-stretch rounded-2xl border bg-white transition-colors hover:border-red-300 ${where.mine ? 'border-amber-300' : 'border-line'}`}>
@@ -112,6 +121,15 @@ const RequestCard: React.FC<{ request: HrRequestView; onOpen: () => void; select
               <AlertTriangle className="w-3.5 h-3.5" /> نیاز به تنظیم
             </span>
           )}
+          {rating === 'pending' ? (
+            <span className="flex items-center gap-1 px-2 py-0.5 rounded-full bg-violet-100 text-violet-900 text-xs font-bold">
+              <Smile className="w-3.5 h-3.5" /> امتیاز بدهید
+            </span>
+          ) : rating ? (
+            <span className="flex items-center gap-1 text-xs text-muted">
+              <Smile className="w-3.5 h-3.5" /> نظر شما: {RATING_LABELS[rating]}
+            </span>
+          ) : null}
         </div>
       </button>
     </li>
@@ -215,6 +233,8 @@ const Inbox_: React.FC<{ requests: HrRequestView[]; open: (id: string) => void }
 
 const MyRequests: React.FC<{ requests: HrRequestView[]; open: (id: string) => void; onNew: () => void }> = ({ requests, open, onNew }) => {
   const mine = requests.filter((r) => r.mine).sort(order);
+  const { data: ratings } = useMyRatings(mine.length > 0);
+  const ratingOf = (id: string): RatingScore | 'pending' | undefined => (ratings?.pending.includes(id) ? 'pending' : ratings?.scores[id]);
   if (mine.length === 0) {
     return (
       <EmptyState
@@ -231,7 +251,7 @@ const MyRequests: React.FC<{ requests: HrRequestView[]; open: (id: string) => vo
   return (
     <ul className="space-y-3" role="tabpanel">
       {mine.map((r) => (
-        <RequestCard key={r.id} request={r} onOpen={() => open(r.id)} />
+        <RequestCard key={r.id} request={r} onOpen={() => open(r.id)} rating={ratingOf(r.id)} />
       ))}
     </ul>
   );
@@ -259,8 +279,10 @@ const HrHome: React.FC<{ summary: HrSummary }> = ({ summary }) => {
             : 'new');
   const listsWaiting = summary.items.filter((i) => i.kind === 'batch').length;
   const requestsWaiting = summary.waiting - listsWaiting;
-  const requestId = focusId && !['list', 'settings', 'new-advance', 'new-mission'].includes(focusId) && !batchId ? focusId : null;
-  const newForm: HrFormId | null = focusId === 'new-advance' ? 'advance' : focusId === 'new-mission' ? 'mission' : null;
+  const requestId = focusId && !['list', 'settings', 'ratings', 'new-advance', 'new-mission', 'new-insurance'].includes(focusId) && !batchId ? focusId : null;
+  const newForm: HrFormId | null = focusId === 'new-advance' ? 'advance' : focusId === 'new-mission' ? 'mission' : focusId === 'new-insurance' ? 'insurance' : null;
+  // A new insurance form starts from the colleague's last one: the family and the account rarely change.
+  const lastInsurance = requests.find((r) => r.mine && r.form === 'insurance' && r.subject.id === r.requester.id);
   const openRequest = (id: string) => setActiveTab('hr', id);
   const start = (f: HrFormId) => setForm({ form: f });
 
@@ -289,8 +311,13 @@ const HrHome: React.FC<{ summary: HrSummary }> = ({ summary }) => {
 
   return (
     <div className="space-y-6">
-      <PageHeader icon={<ClipboardList />} title="اداری و منابع انسانی" description="مساعدهٔ حقوق، مأموریت برون‌شهری و پیگیری درخواست‌ها؛ از ارسال تا پرداخت.">
+      <PageHeader icon={<ClipboardList />} title="اداری و منابع انسانی" description="مساعدهٔ حقوق، مأموریت برون‌شهری، بیمهٔ تکمیلی و پیگیری درخواست‌ها؛ از ارسال تا پرداخت.">
         {featureInPreview(appSettings, 'hrServices') && <span className="self-center px-2 py-0.5 text-xs font-bold bg-violet-100 text-violet-800 rounded-full">پیش‌نمایش</span>}
+        {summary.canPrepareList && (
+          <button type="button" onClick={() => setActiveTab('hr', 'ratings')} className={secondaryButtonClass}>
+            <Smile className="w-4 h-4" /> رضایت همکاران
+          </button>
+        )}
         {summary.canManage && (
           <button type="button" onClick={() => setActiveTab('hr', 'settings')} className={secondaryButtonClass}>
             <Settings2 className="w-4 h-4" /> تنظیمات
@@ -342,7 +369,24 @@ const HrHome: React.FC<{ summary: HrSummary }> = ({ summary }) => {
         />
       )}
       {batchId && <BatchModal id={batchId} onClose={() => setActiveTab('hr')} onOpenRequest={openRequest} />}
-      {(form || newForm) && (
+      {focusId === 'ratings' && summary.canPrepareList && <RatingReportModal onClose={() => setActiveTab('hr')} />}
+      {(form?.form ?? newForm) === 'insurance' && (
+        <InsuranceFormModal
+          summary={summary}
+          request={form?.request}
+          previous={lastInsurance}
+          onClose={() => {
+            setForm(null);
+            if (newForm) setActiveTab('hr');
+          }}
+          onSaved={(id) => {
+            setForm(null);
+            setTab('mine');
+            setActiveTab('hr', id);
+          }}
+        />
+      )}
+      {(form || newForm) && (form?.form ?? newForm) !== 'insurance' && (
         <HrFormModal
           form={form?.form ?? newForm!}
           summary={summary}

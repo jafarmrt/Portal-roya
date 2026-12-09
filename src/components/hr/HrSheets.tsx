@@ -15,6 +15,7 @@ import {
   missionTotal,
   rialWords,
 } from '../../../shared/hrServices';
+import { type InsuranceData, insuranceConsent } from '../../../shared/hrInsurance';
 import type { BatchDetail, HrEventView, HrRequestDetail } from './hrStore';
 import { monthLabel } from './parts';
 
@@ -307,6 +308,95 @@ export const AdvanceListSheet: React.FC<{ batch: BatchDetail }> = ({ batch }) =>
           واریز: {paid.comment} · ثبت: {paid.actorName}
         </p>
       )}
+      <Foot />
+    </div>
+  );
+};
+
+/** F-HR-032 as the paper lays it out: the colleague, up to six people they support, the authorisation, and HR's check. */
+export const InsuranceSheet: React.FC<{ detail: HrRequestDetail }> = ({ detail }) => {
+  const round = currentRound(detail.events);
+  const sent = round[0];
+  const data = detail.data as unknown as InsuranceData;
+  const rows = Array.from({ length: Math.max(6, data.dependents.length) }, (_, i) => data.dependents[i]);
+  return (
+    <div className="sheet-page staff-form">
+      <Letterhead title={HR_FORMS.insurance.title} />
+      <Meta detail={detail} />
+      <section className="staff-box">
+        <div className="staff-box-title">بیمه‌شدهٔ اصلی</div>
+        <table className="staff-head">
+          <tbody>
+            <tr>
+              <td>نام و نام خانوادگی: <b>{detail.subject.name}</b></td>
+              <td>نام پدر: <b>{data.fatherName}</b></td>
+              <td>کد پرسنلی: <b>{toPersianDigits(detail.subject.code) || '—'}</b></td>
+            </tr>
+            <tr>
+              <td>کد ملی: <b>{toPersianDigits(data.nationalId)}</b></td>
+              <td>شماره شناسنامه: <b>{toPersianDigits(data.idNumber)}</b></td>
+              <td>محل صدور: <b>{data.issuePlace}</b></td>
+            </tr>
+            <tr>
+              <td>تاریخ تولد: <b>{toPersianDigits(data.birthDate)}</b></td>
+              <td>شماره حساب: <b>{toPersianDigits(data.accountNumber)}</b></td>
+              <td>طرح انتخابی: <b>{data.plan}</b></td>
+            </tr>
+            <tr>
+              <td colSpan={3}>
+                شماره شبا: <b dir="ltr">{data.sheba}</b>
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </section>
+      <section className="staff-box">
+        <div className="staff-box-title">افراد تحت تکفل</div>
+        <div className="staff-box-body">
+          <table className="staff-grid">
+            <thead>
+              <tr>
+                <th>ردیف</th>
+                <th>نام و نام خانوادگی</th>
+                <th>نام پدر</th>
+                <th>کد ملی</th>
+                <th>محل صدور</th>
+                <th>شماره شناسنامه</th>
+                <th>تاریخ تولد</th>
+                <th>نسبت به بیمه‌شدهٔ اصلی</th>
+                <th>طرح انتخابی</th>
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map((p, i) => (
+                <tr key={i}>
+                  <td>{toPersianDigits(i + 1)}</td>
+                  <td>{p?.name}</td>
+                  <td>{p?.fatherName}</td>
+                  <td>{p ? toPersianDigits(p.nationalId) : ''}</td>
+                  <td>{p?.issuePlace}</td>
+                  <td>{p ? toPersianDigits(p.idNumber) : ''}</td>
+                  <td>{p ? toPersianDigits(p.birthDate) : ''}</td>
+                  <td>{p?.relation}</td>
+                  <td>{p?.plan}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </section>
+      <section className="staff-box">
+        <div className="staff-box-body">
+          <p>{insuranceConsent(detail.subject.name)}</p>
+        </div>
+        <div className="staff-sign">
+          <span>
+            پذیرش الکترونیکی: {detail.subject.name}
+            {data.consentAt ? ` · ${formatDateTime(data.consentAt)}` : sent ? ` · ${formatDateTime(sent.at)}` : ''}
+          </span>
+        </div>
+      </section>
+      <StepBox index={2} step="hr" events={round.filter((e) => e.step === 'hr' && e.action !== 'submitted' && e.action !== 'resubmitted')} />
       <Foot />
     </div>
   );

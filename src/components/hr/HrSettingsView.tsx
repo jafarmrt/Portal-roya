@@ -20,6 +20,7 @@ import {
 import { PeoplePicker } from '../recruitment/parts';
 import { DeputyEditor, newDeputyship, UnitTable } from '../recruitment/RecruitmentSettingsView';
 import { hrChanged, type HrSettingsView as SettingsData, useHrSettings } from './hrStore';
+import { InsurancePlansEditor } from './InsurancePlansEditor';
 
 const Card: React.FC<{ title: string; hint?: string; children: React.ReactNode }> = ({ title, hint, children }) => (
   <section className="bg-white rounded-3xl border border-line p-5 space-y-3">
@@ -214,6 +215,10 @@ export const HrSettingsView: React.FC = () => {
           </div>
         </div>
         <p className="text-xs text-muted">سقف مساعده نصف حقوق ناخالص ماه است. پرتال آن را فقط به همکار و به منابع انسانی یادآوری می‌کند و منابع انسانی هنگام تأیید خودش بررسی می‌کند.</p>
+      </Card>
+
+      <Card title="بیمهٔ تکمیلی (F-HR-032)" hint="طرح‌هایی که همکاران برای خودشان و افراد تحت تکفل انتخاب می‌کنند. فرم را مدیر اداری و منابع انسانی بررسی و ثبت می‌کند.">
+        <InsurancePlansEditor plans={hr.insurancePlans ?? []} onChange={(insurancePlans) => setHr({ ...hr, insurancePlans })} readOnly={readOnly} />
       </Card>
 
       <Card title="سامانهٔ حضور و غیاب" hint="مرخصی، اضافه‌کار و مأموریت درون‌شهری در این سامانه ثبت می‌شود. با گذاشتن آدرس، کارت آن در صفحهٔ «درخواست تازه» دیده می‌شود.">

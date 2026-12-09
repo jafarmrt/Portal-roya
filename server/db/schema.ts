@@ -2189,3 +2189,24 @@ export const hrEvents = pgTable(
   },
   (t) => [index('hr_events_record_idx').on(t.recordType, t.recordId)],
 );
+
+/**
+ * The satisfaction rating of a closed request (shared/hrRating.ts), in place of the paper survey F-HR-045:
+ * one per request, given by the person it was for. HR reads them together, without the raters' names.
+ */
+export const hrRatings = pgTable(
+  'hr_ratings',
+  {
+    requestId: text('request_id')
+      .primaryKey()
+      .references(() => hrRequests.id, { onDelete: 'cascade' }),
+    raterId: text('rater_id').references(() => employees.id, { onDelete: 'set null' }),
+    form: text('form').$type<HrFormId>().notNull(),
+    /** 5 = «عالی» … 1 = «خیلی ضعیف». */
+    score: integer('score').notNull(),
+    comment: text('comment').notNull().default(''),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index('hr_ratings_form_idx').on(t.form)],
+);
