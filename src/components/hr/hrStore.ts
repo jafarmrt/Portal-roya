@@ -6,6 +6,24 @@ import type { BatchStatus, HrAction, HrFormId, HrSettings, HrStatus, HrStep, Org
 export interface NamedPerson {
   id: string;
   name: string;
+  /** For a substitute: whose place they take today. */
+  for?: string;
+}
+
+/** «جانشین»: whom an away approver named to act for them, and for which days. */
+export interface DelegationView {
+  id: string;
+  person: NamedPerson;
+  substitute: NamedPerson;
+  from: string;
+  to: string;
+  note: string;
+  active: boolean;
+  /** The viewer is the one away. */
+  mine: boolean;
+  /** The viewer is the substitute. */
+  standing: boolean;
+  canCancel: boolean;
 }
 
 export interface WaitingItem {
@@ -72,6 +90,10 @@ export interface HrRequestView {
   nextListDate: string | null;
   paymentRef: string;
   paidAt: string | null;
+  /** The mission advance the colleague received (0 until finance recorded the payment). */
+  advancePaid: number;
+  /** After the trip's report: what finance settles (positive: paid to the colleague; negative: returned). */
+  balance: number | null;
   formCode: string;
   formRevision: string;
   createdAt: string;
@@ -91,7 +113,20 @@ export interface HrEventView {
 
 export interface HrRequestDetail extends HrRequestView {
   events: HrEventView[];
-  can: { decide: boolean; setAmount: boolean; pay: boolean; receive: boolean; edit: boolean; cancel: boolean };
+  can: {
+    decide: boolean;
+    setAmount: boolean;
+    /** Lower the approved costs of a mission's settlement. */
+    setApproved: boolean;
+    pay: boolean;
+    receive: boolean;
+    /** Send (or correct) the settlement report after the trip. */
+    report: boolean;
+    /** Record the final settlement in finance. */
+    settle: boolean;
+    edit: boolean;
+    cancel: boolean;
+  };
 }
 
 export interface BatchView {
@@ -204,6 +239,10 @@ export function useHrRequests(enabled: boolean) {
 export function useHrRequest(id: string | null) {
   const load = useCallback(() => api.get<HrRequestDetail>(`/api/hr/requests/${encodeURIComponent(id ?? '')}`), [id]);
   return useHrLive(Boolean(id), load, id);
+}
+
+export function useHrDelegations(enabled: boolean) {
+  return useHrLive(enabled, () => api.get<{ delegations: DelegationView[]; canSetForOthers: boolean }>('/api/hr/delegations'));
 }
 
 export function useAdvanceLists(enabled: boolean) {

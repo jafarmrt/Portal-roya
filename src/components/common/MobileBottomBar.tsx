@@ -1,8 +1,7 @@
 import React from 'react';
 import { usePortal } from '../../context/PortalContext';
 import { LayoutDashboard, ExternalLink, Users, Newspaper, Calendar, LogIn, FileSignature } from 'lucide-react';
-import { useHrSummary } from '../hr/hrStore';
-import { tabOn } from '../../lib/features';
+import { useHrSection } from '../hr/hrSection';
 import { toPersianDigits } from '../../lib/jalali';
 import { ActiveTab } from '../../types';
 import { Avatar } from './Avatar';
@@ -18,8 +17,10 @@ export const MobileBottomBar: React.FC = () => {
   } = usePortal();
   const directoryHidden = isGuest && !appSettings?.guestDirectory;
   // «اداری»: requests are sent and approved from the phone too, so it gets its own button once it is on.
-  const hr = useHrSummary();
-  const hrOn = Boolean(hr) && !isGuest && tabOn(appSettings, 'hr');
+  // Recruitment lives inside it then, so its pages light up the same button.
+  const section = useHrSection();
+  const hrOn = section.hrOn;
+  const current: ActiveTab = activeTab === 'recruitment' && section.hostsRecruitment ? 'hr' : activeTab;
 
   const navButtons: { id: ActiveTab; label: string; icon: React.ReactNode; badge?: number }[] = [
     { id: 'dashboard', label: 'داشبورد', icon: <LayoutDashboard className="w-5 h-5" /> },
@@ -27,7 +28,7 @@ export const MobileBottomBar: React.FC = () => {
     directoryHidden
       ? { id: 'calendar', label: 'تقویم', icon: <Calendar className="w-5 h-5" /> }
       : { id: 'colleagues', label: 'همکاران', icon: <Users className="w-5 h-5" /> },
-    ...(hrOn ? [{ id: 'hr' as ActiveTab, label: 'اداری', icon: <FileSignature className="w-5 h-5" />, badge: hr?.waiting ?? 0 }] : []),
+    ...(hrOn ? [{ id: 'hr' as ActiveTab, label: 'اداری', icon: <FileSignature className="w-5 h-5" />, badge: section.waiting }] : []),
     { id: 'news', label: 'اخبار', icon: <Newspaper className="w-5 h-5" /> },
   ];
 
@@ -39,7 +40,7 @@ export const MobileBottomBar: React.FC = () => {
     >
       <div className="flex items-stretch justify-around">
         {navButtons.map((btn) => {
-          const isActive = activeTab === btn.id;
+          const isActive = current === btn.id;
           return (
             <button
               key={btn.id}

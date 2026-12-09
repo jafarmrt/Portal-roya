@@ -58,8 +58,8 @@ describe('«اداری و منابع انسانی»: the rules (shared)', () => 
   it('builds the chains: the unit head only when there is one, the deputy only under a deputyship', () => {
     const org = orgStructure({ deputies: [{ id: 's', title: 'معاونت فروش', personId: 'p', departments: [SALES] }] });
     expect(hrChain('advance', org, SALES, true)).toEqual(['hr']);
-    expect(hrChain('mission', org, SALES, true)).toEqual(['unitHead', 'deputy', 'hr', 'finance', 'payment', 'receipt']);
-    expect(hrChain('mission', org, DESIGN, false)).toEqual(['hr', 'finance', 'payment', 'receipt']);
+    expect(hrChain('mission', org, SALES, true)).toEqual(['unitHead', 'deputy', 'hr', 'finance', 'payment', 'receipt', 'report', 'reportHead', 'reportHr', 'settle']);
+    expect(hrChain('mission', org, DESIGN, false)).toEqual(['hr', 'finance', 'payment', 'receipt', 'report', 'reportHr', 'settle']);
     expect(missionTotal([{ amount: 5 }, { amount: 7 }])).toBe(12);
   });
   it('takes the structure from the recruitment settings until it is saved here, and fills in defaults', () => {
@@ -138,7 +138,7 @@ describe('«اداری و منابع انسانی»: the forms and their chains'
 
   it('shows the chain with names before a form is sent', async () => {
     const preview = (await seller.agent.get('/api/hr/preview?form=mission').expect(200)).body.steps;
-    expect(preview.map((s: { step: string }) => s.step)).toEqual(['unitHead', 'deputy', 'hr', 'finance', 'payment', 'receipt']);
+    expect(preview.map((s: { step: string }) => s.step)).toEqual(['unitHead', 'deputy', 'hr', 'finance', 'payment', 'receipt', 'report', 'reportHead', 'reportHr', 'settle']);
     expect(preview[0].approvers[0].id).toBe(salesHead.id);
   });
 
@@ -236,21 +236,96 @@ describe('«اداری و منابع انسانی»: the forms and their chains'
     const paid = (await payer.agent.post(`/api/hr/requests/${missionId}/paid`).send({ reference: '۴۵۶' }).expect(200)).body;
     expect(paid).toMatchObject({ currentStep: 'receipt', paymentRef: '۴۵۶' });
     expect((await hrNotifications(seller.id)).at(-1)?.title).toBe('مساعدهٔ مأموریت پرداخت شد');
-    const done = (await seller.agent.post(`/api/hr/requests/${missionId}/received`).send({}).expect(200)).body;
-    expect(done.status).toBe('done');
+    const received = (await seller.agent.post(`/api/hr/requests/${missionId}/received`).send({}).expect(200)).body;
+    // Received: now the trip, and after it the settlement report.
+    expect(received).toMatchObject({ status: 'pending', currentStep: 'report', waitingOnMe: true, advancePaid: 45_000_000, balance: null });
     expect(await historyOf(missionId)).toEqual(['submitted', 'approved:unitHead', 'approved:deputy', 'approved:hr', 'approved:finance', 'paid:payment', 'received:receipt']);
     const events = await db.select().from(hrEvents).where(eq(hrEvents.recordId, missionId)).orderBy(asc(hrEvents.id));
     expect(events.map((e) => e.amount)).toEqual([60_000_000, 50_000_000, null, 45_000_000, null, 45_000_000, 45_000_000]);
+    // The trip is still ahead, so the report waits on nobody yet: no badge, no notice.
+    const summary = (await seller.agent.get('/api/hr/summary').expect(200)).body;
+    expect(summary.items.some((i: { id: string }) => i.id === missionId)).toBe(false);
+    expect((await hrNotifications(seller.id)).at(-1)?.title).toBe('مساعدهٔ مأموریت پرداخت شد');
+  });
+
+  it('after the trip: the colleague reports the costs, the unit head and HR approve them, finance settles the difference', async () => {
+    // Paid out, so it is settled rather than cancelled.
+    const detail = (await seller.agent.get(`/api/hr/requests/${missionId}`).expect(200)).body;
+    expect(detail.can).toMatchObject({ report: true, cancel: false, decide: false });
+    await seller.agent.post(`/api/hr/requests/${missionId}/cancel`).send({ comment: 'x' }).expect(403);
+    await salesHead.agent.post(`/api/hr/requests/${missionId}/report`).send({ costs: [] }).expect(403);
+    const reported = (
+      await seller.agent
+        .post(`/api/hr/requests/${missionId}/report`)
+        .send({
+          costs: [
+            { title: 'هزینهٔ ایاب و ذهاب', basis: 'بلیت رفت و برگشت', amount: 38_000_000, note: '' },
+            { title: 'هزینهٔ اقامت', basis: 'فاکتور هتل', amount: 14_000_000, note: 'دو شب' },
+          ],
+          note: 'یک روز زودتر برگشتم',
+        })
+        .expect(200)
+    ).body;
+    expect(reported).toMatchObject({ currentStep: 'reportHead', balance: 7_000_000, data: { settlement: { reportedTotal: 52_000_000, approvedTotal: 52_000_000 } } });
+    expect((await hrNotifications(salesHead.id)).at(-1)?.title).toContain('تسویهٔ');
+    // A settlement is lowered or sent back, never rejected; and not raised above what was reported.
+    await salesHead.agent.post(`/api/hr/requests/${missionId}/decision`).send({ decision: 'reject', comment: 'نه' }).expect(400);
+    await salesHead.agent.post(`/api/hr/requests/${missionId}/decision`).send({ decision: 'approve', amount: 60_000_000 }).expect(400);
+    const lowered = (await salesHead.agent.post(`/api/hr/requests/${missionId}/decision`).send({ decision: 'approve', amount: 50_000_000, comment: 'سقف اقامت' }).expect(200)).body;
+    expect(lowered).toMatchObject({ currentStep: 'reportHr', balance: 5_000_000, data: { settlement: { reportedTotal: 52_000_000, approvedTotal: 50_000_000 } } });
+    // HR sends it back for a voucher; the colleague corrects it and it starts the settlement again.
+    const back = (await hrManager.agent.post(`/api/hr/requests/${missionId}/decision`).send({ decision: 'return', comment: 'شمارهٔ فاکتور هتل را بنویسید' }).expect(200)).body;
+    expect(back).toMatchObject({ status: 'pending', currentStep: 'report' });
+    expect((await hrNotifications(seller.id)).at(-1)?.title).toBe('گزارش تسویهٔ مأموریت برای اصلاح برگشت');
+    await seller.agent
+      .post(`/api/hr/requests/${missionId}/report`)
+      .send({
+        costs: [
+          { title: 'هزینهٔ ایاب و ذهاب', basis: 'بلیت رفت و برگشت', amount: 38_000_000, note: '' },
+          { title: 'هزینهٔ اقامت', basis: 'فاکتور هتل ۹۱۲', amount: 12_000_000, note: '' },
+        ],
+      })
+      .expect(200);
+    await salesHead.agent.post(`/api/hr/requests/${missionId}/decision`).send({ decision: 'approve' }).expect(200);
+    const approved = (await hrManager.agent.post(`/api/hr/requests/${missionId}/decision`).send({ decision: 'approve' }).expect(200)).body;
+    expect(approved).toMatchObject({ currentStep: 'settle', balance: 5_000_000, waitingOn: [{ id: payer.id }] });
+    expect((await hrNotifications(payer.id)).at(-1)?.title).toContain('منتظر تسویه');
+    await seller.agent.post(`/api/hr/requests/${missionId}/settled`).send({ reference: 'x' }).expect(403);
+    const settled = (await payer.agent.post(`/api/hr/requests/${missionId}/settled`).send({ reference: '۸۸۰' }).expect(200)).body;
+    expect(settled).toMatchObject({ status: 'done', data: { settlement: { reference: '۸۸۰', approvedTotal: 50_000_000 } } });
+    expect((await hrNotifications(seller.id)).at(-1)?.title).toBe('مأموریت برون‌شهری تسویه شد');
+    expect(await historyOf(missionId)).toEqual([
+      'submitted',
+      'approved:unitHead',
+      'approved:deputy',
+      'approved:hr',
+      'approved:finance',
+      'paid:payment',
+      'received:receipt',
+      'reported:report',
+      'approved:reportHead',
+      'returned:reportHr',
+      'reported:report',
+      'approved:reportHead',
+      'approved:reportHr',
+      'settled:settle',
+    ]);
   });
 
   it('the unit head sends a mission for a colleague of the unit; their own step passes, others cannot send for someone else', async () => {
     const created = (await salesHead.agent.post('/api/hr/requests').send(mission({ subjectId: seller2.id, costs: [] })).expect(201)).body;
     expect(created).toMatchObject({ currentStep: 'deputy', amount: 0, subject: { id: seller2.id } });
     expect(await historyOf(created.id)).toEqual(['submitted', 'auto_approved:unitHead']);
-    // Without an advance there is nothing for finance: HR's approval ends it.
+    // Without an advance there is nothing for finance before the trip: after HR it waits for the report.
     await deputy.agent.post(`/api/hr/requests/${created.id}/decision`).send({ decision: 'approve' }).expect(200);
+    const atReport = (await hrManager.agent.post(`/api/hr/requests/${created.id}/decision`).send({ decision: 'approve' }).expect(200)).body;
+    expect(atReport).toMatchObject({ status: 'pending', currentStep: 'report', waitingOn: [{ id: seller2.id }] });
+    // No costs: the unit head (who sent it, but did not report it) still checks it; nothing is left to settle.
+    await seller2.agent.post(`/api/hr/requests/${created.id}/report`).send({ costs: [] }).expect(200);
+    await salesHead.agent.post(`/api/hr/requests/${created.id}/decision`).send({ decision: 'approve' }).expect(200);
     const done = (await hrManager.agent.post(`/api/hr/requests/${created.id}/decision`).send({ decision: 'approve' }).expect(200)).body;
-    expect(done.status).toBe('done');
+    expect(done).toMatchObject({ status: 'done', balance: 0 });
+    expect(done.steps.find((s: { step: string }) => s.step === 'settle').state).toBe('skipped');
     await seller.agent.post('/api/hr/requests').send(mission({ subjectId: seller2.id })).expect(403);
     await salesHead.agent.post('/api/hr/requests').send(mission({ subjectId: designer.id })).expect(403);
   });
@@ -264,8 +339,24 @@ describe('«اداری و منابع انسانی»: the forms and their chains'
     await finance.agent.post(`/api/hr/requests/${created.id}/decision`).send({ decision: 'approve' }).expect(200);
     const paid = (await payer.agent.post(`/api/hr/requests/${created.id}/paid`).send({ reference: '77' }).expect(200)).body;
     expect(paid).toMatchObject({ currentStep: 'receipt', waitingOn: [{ id: salesHead.id }] });
-    const done = (await salesHead.agent.post(`/api/hr/requests/${created.id}/received`).send({}).expect(200)).body;
-    expect(done.status).toBe('done');
+    const received = (await salesHead.agent.post(`/api/hr/requests/${created.id}/received`).send({}).expect(200)).body;
+    expect(received).toMatchObject({ currentStep: 'report', waitingOn: [{ id: salesHead.id }] });
+    // The sender reports the costs too, so their own settlement check passes on to HR.
+    const reported = (await salesHead.agent.post(`/api/hr/requests/${created.id}/report`).send({ costs: [{ title: 'هزینهٔ غذا', amount: 2_000_000 }] }).expect(200)).body;
+    expect(reported).toMatchObject({ currentStep: 'reportHr', balance: 2_000_000 - 60_000_000 });
+    expect((await historyOf(created.id)).slice(-2)).toEqual(['reported:report', 'auto_approved:reportHead']);
+  });
+
+  it('asks for the settlement report once the trip is over, and counts it as waiting then', async () => {
+    const created = (await designer.agent.post('/api/hr/requests').send(mission({ fromDate: '1405/01/10', toDate: '1405/01/12', costs: [] })).expect(201)).body;
+    const atReport = (await hrManager.agent.post(`/api/hr/requests/${created.id}/decision`).send({ decision: 'approve' }).expect(200)).body;
+    expect(atReport.currentStep).toBe('report');
+    expect((await hrNotifications(designer.id)).at(-1)?.title).toBe('گزارش تسویهٔ مأموریت را بفرستید');
+    const summary = (await designer.agent.get('/api/hr/summary').expect(200)).body;
+    expect(summary.items.find((i: { id: string }) => i.id === created.id)).toMatchObject({ detail: 'گزارش تسویهٔ مأموریت' });
+    // Not paid out, so a trip that did not happen can still be cancelled.
+    expect((await designer.agent.get(`/api/hr/requests/${created.id}`).expect(200)).body.can.cancel).toBe(true);
+    await designer.agent.post(`/api/hr/requests/${created.id}/cancel`).send({ comment: 'سفر انجام نشد' }).expect(200);
   });
 
   it('a unit outside any deputyship and without a head goes straight to HR', async () => {
@@ -307,6 +398,42 @@ describe('«اداری و منابع انسانی»: the forms and their chains'
     expect(head.every((r: { form: string }) => r.form === 'mission')).toBe(true);
     const all = (await hrExpert.agent.get('/api/hr/requests').expect(200)).body.requests;
     expect(all.length).toBeGreaterThan(head.length);
+  });
+
+  it('a substitute acts for an away approver: in their inbox, signing «به جانشینی از …», until it is cancelled', async () => {
+    const sub = await createEmployee(admin, { username: 'hr.substitute', department: 'd' });
+    const everyone = [hrExpert, hrManager, finance, payer, salesHead, deputy, seller, seller2, designer, newcomer, sub].map((p) => p.id);
+    await admin.put('/api/settings/pilot').send({ roles: [], userIds: everyone }).expect(200);
+    const today = toJalali(new Date());
+    // Only HR names someone else's substitute; nobody is their own; the days are checked.
+    await seller.agent.post('/api/hr/delegations').send({ personId: hrManager.id, substituteId: sub.id, from: today, to: today }).expect(403);
+    await hrManager.agent.post('/api/hr/delegations').send({ substituteId: hrManager.id, from: today, to: today }).expect(400);
+    await hrManager.agent.post('/api/hr/delegations').send({ substituteId: sub.id, from: '1400/01/01', to: '1400/01/02' }).expect(400);
+    await hrManager.agent.post('/api/hr/delegations').send({ substituteId: sub.id, from: '1405/01/01', to: '1405/12/29' }).expect(400);
+    const made = (await hrManager.agent.post('/api/hr/delegations').send({ substituteId: sub.id, from: today, to: today, note: 'مرخصی' }).expect(201)).body;
+    expect(made).toMatchObject({ active: true, mine: true, substitute: { id: sub.id } });
+    expect((await hrNotifications(sub.id)).at(-1)?.title).toContain('جانشین');
+    // Saving the settings keeps it.
+    await hrExpert.agent.put('/api/hr/settings').send(orgBody()).expect(200);
+    expect((await sub.agent.get('/api/hr/delegations').expect(200)).body.delegations).toMatchObject([{ id: made.id, standing: true, canCancel: false }]);
+
+    const created = (await designer.agent.post('/api/hr/requests').send(mission({ costs: [] })).expect(201)).body;
+    expect(created.waitingOn).toEqual(expect.arrayContaining([expect.objectContaining({ id: hrManager.id }), expect.objectContaining({ id: sub.id, for: expect.any(String) })]));
+    const summary = (await sub.agent.get('/api/hr/summary').expect(200)).body;
+    expect(summary).toMatchObject({ approver: true });
+    expect(summary.items.some((i: { id: string }) => i.id === created.id)).toBe(true);
+    await sub.agent.post(`/api/hr/requests/${created.id}/decision`).send({ decision: 'approve', comment: 'مدارک کامل است' }).expect(200);
+    const [signed] = await db.select().from(hrEvents).where(and(eq(hrEvents.recordId, created.id), eq(hrEvents.step, 'hr')));
+    expect(signed).toMatchObject({ action: 'approved', actorId: sub.id });
+    expect(signed.comment).toMatch(/^به جانشینی از .+ · مدارک کامل است$/);
+
+    // The substitute does not cancel it; the person (or HR) does, and the substitute's part ends.
+    await sub.agent.delete(`/api/hr/delegations/${made.id}`).expect(403);
+    await hrManager.agent.delete(`/api/hr/delegations/${made.id}`).expect(200);
+    const next = (await designer.agent.post('/api/hr/requests').send(mission({ costs: [] })).expect(201)).body;
+    expect(next.waitingOn.map((p: { id: string }) => p.id)).toEqual([hrManager.id]);
+    await sub.agent.get(`/api/hr/requests/${next.id}`).expect(404);
+    await designer.agent.post(`/api/hr/requests/${next.id}/cancel`).send({ comment: 'آزمون' }).expect(200);
   });
 
   it('reminds approvers after two working days, once', async () => {
