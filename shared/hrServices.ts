@@ -32,7 +32,7 @@ export const HR_FORMS: Record<HrFormId, HrFormInfo> = {
     revision: '01',
     title: 'فرم درخواست مساعده',
     label: 'مساعدهٔ حقوق',
-    hint: 'پیش‌پرداخت از حقوق، تا نصف حقوق. با تأیید منابع انسانی در فهرست مساعدهٔ بعدی برای مالی می‌رود.',
+    hint: 'پیش‌پرداخت از حقوق، تا نصف حقوق ناخالص. با تأیید منابع انسانی در فهرست مساعدهٔ بعدی برای مالی می‌رود.',
     minutes: 1,
     keywords: ['مساعده', 'مساعدهٔ حقوق', 'علی‌الحساب', 'پیش‌پرداخت', 'پیش پرداخت', 'وام', 'حقوق'],
   },
@@ -47,6 +47,12 @@ export const HR_FORMS: Record<HrFormId, HrFormInfo> = {
     keywords: ['مأموریت', 'ماموریت', 'سفر', 'مساعدهٔ مأموریت', 'مساعده ماموریت', 'برون‌شهری', 'برون شهری'],
   },
 };
+
+/**
+ * The cap on an advance: half the gross monthly pay. The portal only reminds of it; HR checks it by hand when
+ * approving (the user's decision, 2026-12-09), so no payroll data is needed for it.
+ */
+export const ADVANCE_CAP_HINT = 'حداکثر نصف حقوق ناخالص ماه';
 
 /** The list HR sends to finance once or twice a month. */
 export const ADVANCE_LIST_FORM = { code: 'F-FI-007', revision: '01', title: 'لیست درخواست مساعده ماه' } as const;
