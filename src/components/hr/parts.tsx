@@ -1,8 +1,21 @@
 import React, { useId } from 'react';
 import { Check, Circle, Clock, MinusCircle } from 'lucide-react';
 import { inputClass, labelClass } from '../common/Modal';
-import { JALALI_MONTH_NAMES, toLatinDigits, toPersianDigits } from '../../lib/jalali';
-import { AMOUNT_MAX, batchLabel, formatRial, HR_FORMS, HR_STEP_LABELS, HR_STEP_SIGNERS, type HrFormId, type HrStatus, hrStatusLabel, rialWords } from '../../../shared/hrServices';
+import { JALALI_MONTH_NAMES, toJalali, toLatinDigits, toPersianDigits } from '../../lib/jalali';
+import {
+  AMOUNT_MAX,
+  batchLabel,
+  formatRial,
+  HR_FORMS,
+  HR_STEP_LABELS,
+  HR_STEP_SIGNERS,
+  type HrFormId,
+  type HrStatus,
+  hrStatusLabel,
+  isSettlementStep,
+  type MissionData,
+  rialWords,
+} from '../../../shared/hrServices';
 import type { ChainPreview, HrRequestView, HrStepView } from './hrStore';
 
 /** «آذر ۱۴۰۵» for 'YYYY/MM'. */
@@ -74,20 +87,42 @@ const STATUS_STYLES: Record<HrStatus, string> = {
   done: 'bg-emerald-100 text-emerald-900',
 };
 
-export const HrStatusPill: React.FC<{ request: Pick<HrRequestView, 'form' | 'status' | 'batch'> }> = ({ request: r }) => (
-  <span className={`shrink-0 px-2 py-0.5 rounded-full text-xs font-bold ${STATUS_STYLES[r.status]}`}>{hrStatusLabel(r.form, r.status, Boolean(r.batch))}</span>
+export const HrStatusPill: React.FC<{ request: Pick<HrRequestView, 'form' | 'status' | 'batch' | 'currentStep'> }> = ({ request: r }) => (
+  <span className={`shrink-0 px-2 py-0.5 rounded-full text-xs font-bold ${STATUS_STYLES[r.status]}`}>{hrStatusLabel(r.form, r.status, Boolean(r.batch), r.currentStep)}</span>
 );
+
+/** Whether a mission's last day is behind; its settlement report is asked for after it. */
+export const tripOver = (r: Pick<HrRequestView, 'data'>) => {
+  const toDate = (r.data as Partial<MissionData>).toDate;
+  return !toDate || toDate < toJalali(new Date());
+};
 
 /** One short line on where a request is: with whom and for how long, or what happened to it. */
 export function whereItIs(r: HrRequestView): { text: string; mine: boolean } {
   if (r.status === 'returned') return { text: r.waitingOnMe ? 'برای اصلاح نزد شماست' : 'برگشت برای اصلاح', mine: r.waitingOnMe };
   if (r.status === 'pending' && r.currentStep) {
+    if (r.currentStep === 'report' && !tripOver(r)) {
+      const until = toPersianDigits((r.data as Partial<MissionData>).toDate ?? '');
+      return { text: r.waitingOnMe ? `پس از برگشت (${until})، گزارش تسویه را بفرستید` : `در مأموریت تا ${until}`, mine: false };
+    }
     if (r.waitingOnMe) {
-      const text = r.currentStep === 'receipt' ? 'دریافت مساعده را تأیید کنید' : r.currentStep === 'payment' ? 'منتظر پرداخت شما' : 'منتظر تأیید شما';
+      const text =
+        r.currentStep === 'receipt'
+          ? 'دریافت مساعده را تأیید کنید'
+          : r.currentStep === 'payment'
+            ? 'منتظر پرداخت شما'
+            : r.currentStep === 'report'
+              ? 'گزارش تسویهٔ مأموریت را بفرستید'
+              : r.currentStep === 'settle'
+                ? 'منتظر تسویهٔ شما'
+                : r.currentStep === 'reportHead' || r.currentStep === 'reportHr'
+                  ? 'هزینه‌های مأموریت منتظر تأیید شما'
+                  : 'منتظر تأیید شما';
       return { text, mine: true };
     }
     if (r.stuck) return { text: `${HR_STEP_SIGNERS[r.currentStep]} تعیین نشده است`, mine: false };
     const who = r.waitingOn.map((p) => p.name).join('، ');
+    if (r.currentStep === 'report') return { text: `منتظر گزارش تسویهٔ ${who || r.subject.name}`, mine: false };
     const days = r.daysWaiting > 0 ? ` · ${toPersianDigits(r.daysWaiting)} روز` : '';
     return { text: `نزد ${who || HR_STEP_SIGNERS[r.currentStep]}${days}`, mine: false };
   }
@@ -138,10 +173,19 @@ export const ProgressLine: React.FC<{ request: HrRequestView; compact?: boolean 
       <li className="flex items-center gap-1 text-xs text-emerald-800 font-bold">
         <StepIcon state="done" /> {compact ? '' : 'ارسال'}
       </li>
-      {steps.map((s) => {
+      {steps.map((s, i) => {
         const state = ended && s.state !== 'done' ? 'later' : s.state;
+        // The settlement after the trip reads as its own stretch of the way.
+        const settlementStarts = isSettlementStep(s.step) && (i === 0 || !isSettlementStep(steps[i - 1].step));
         return (
-          <li key={s.step} className="flex items-center gap-1 text-xs min-w-0">
+          <React.Fragment key={s.step}>
+          {settlementStarts && !compact && (
+            <li className="flex items-center gap-1 text-xs font-bold text-muted pr-1" aria-hidden="true">
+              <span className="h-0.5 w-4 bg-line-strong" />
+              تسویه:
+            </li>
+          )}
+          <li className="flex items-center gap-1 text-xs min-w-0">
             <span className={`h-0.5 ${compact ? 'w-3' : 'w-4'} ${state === 'done' ? 'bg-emerald-600' : 'bg-line-strong'}`} aria-hidden="true" />
             <StepIcon state={state} />
             {!compact && (
@@ -151,6 +195,7 @@ export const ProgressLine: React.FC<{ request: HrRequestView; compact?: boolean 
               {HR_STEP_LABELS[s.step]}: {state === 'done' ? 'انجام شد' : state === 'current' ? 'در جریان' : 'بعداً'}
             </span>
           </li>
+          </React.Fragment>
         );
       })}
     </ol>
@@ -160,7 +205,8 @@ export const ProgressLine: React.FC<{ request: HrRequestView; compact?: boolean 
 /** Before a form is sent: who it will go past, by name. */
 export const ChainPreviewList: React.FC<{ preview: ChainPreview | null; hasMoney: boolean; form: HrFormId }> = ({ preview, hasMoney, form }) => {
   if (!preview) return <p className="text-xs text-muted">در حال دریافت مسیر…</p>;
-  const steps = preview.steps.filter((s) => hasMoney || !['finance', 'payment', 'receipt'].includes(s.step));
+  const steps = preview.steps.filter((s) => (hasMoney || !['finance', 'payment', 'receipt'].includes(s.step)) && !isSettlementStep(s.step));
+  const settles = preview.steps.some((s) => isSettlementStep(s.step));
   return (
     <ol className="space-y-1.5" aria-label="مسیر تأیید">
       {steps.map((s, i) => (
@@ -174,6 +220,15 @@ export const ChainPreviewList: React.FC<{ preview: ChainPreview | null; hasMoney
           </span>
         </li>
       ))}
+      {settles && (
+        <li className="flex items-start gap-2 text-xs">
+          <span className="w-5 h-5 rounded-full bg-surface-strong text-ink font-bold flex items-center justify-center shrink-0">{toPersianDigits(steps.length + 1)}</span>
+          <span>
+            <span className="font-bold text-ink">بعد از برگشت: گزارش هزینه‌ها و تسویه</span>
+            <span className="block text-muted">هزینه‌های واقعی را می‌نویسید؛ مدیر واحد و منابع انسانی تأیید می‌کنند و مالی تفاوت با مساعده را تسویه می‌کند.</span>
+          </span>
+        </li>
+      )}
       {form === 'advance' && (
         <li className="flex items-start gap-2 text-xs">
           <span className="w-5 h-5 rounded-full bg-surface-strong text-ink font-bold flex items-center justify-center shrink-0">{toPersianDigits(steps.length + 1)}</span>

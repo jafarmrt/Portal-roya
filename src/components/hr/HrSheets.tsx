@@ -11,6 +11,8 @@ import {
   HR_STEP_SIGNERS,
   type HrStep,
   hrStatusLabel,
+  balanceLabel,
+  isSettlementStep,
   type MissionData,
   missionTotal,
   rialWords,
@@ -28,7 +30,7 @@ export function currentRound(events: HrEventView[]): HrEventView[] {
   return events.slice(start);
 }
 
-const SIGNED = new Set(['approved', 'auto_approved', 'list_approved', 'paid', 'list_paid', 'received']);
+const SIGNED = new Set(['approved', 'auto_approved', 'list_approved', 'paid', 'list_paid', 'received', 'settled']);
 
 const Signatures: React.FC<{ events: HrEventView[]; signer: string }> = ({ events, signer }) => {
   const signed = events.filter((e) => SIGNED.has(e.action) || e.action === 'rejected' || e.action === 'list_removed');
@@ -141,7 +143,10 @@ export const MissionSheet: React.FC<{ detail: HrRequestDetail }> = ({ detail }) 
   const sent = round[0];
   const data = detail.data as unknown as MissionData;
   const at = (step: HrStep) => round.filter((e) => e.step === step && e.action !== 'submitted' && e.action !== 'resubmitted');
-  const steps = detail.steps.filter((s) => s.state !== 'skipped');
+  const steps = detail.steps.filter((s) => s.state !== 'skipped' && !isSettlementStep(s.step));
+  const settlementSteps = detail.steps.filter((s) => s.state !== 'skipped' && isSettlementStep(s.step) && s.step !== 'report');
+  const settlement = data.settlement;
+  const reported = [...round].reverse().find((e) => e.action === 'reported');
   return (
     <div className="sheet-page staff-form">
       <Letterhead title={HR_FORMS.mission.title} />
@@ -222,6 +227,62 @@ export const MissionSheet: React.FC<{ detail: HrRequestDetail }> = ({ detail }) 
         <p className="staff-meta">
           مبلغ نهایی مساعدهٔ مأموریت: {formatRial(detail.amount)} ریال ({rialWords(detail.amount)})
         </p>
+      )}
+      {settlement && (
+        <>
+          <section className="staff-box">
+            <div className="staff-box-title">گزارش تسویه مأموریت</div>
+            <div className="staff-box-body">
+              {settlement.costs.length > 0 ? (
+                <table className="staff-grid">
+                  <thead>
+                    <tr>
+                      <th>ردیف</th>
+                      <th>شرح هزینه</th>
+                      <th>مستند</th>
+                      <th>مبلغ (ریال)</th>
+                      <th>توضیحات</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {settlement.costs.map((c, i) => (
+                      <tr key={i}>
+                        <td>{toPersianDigits(i + 1)}</td>
+                        <td>{c.title}</td>
+                        <td>{c.basis}</td>
+                        <td>{formatRial(c.amount)}</td>
+                        <td>{c.note}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              ) : (
+                <p>هزینه‌ای گزارش نشده است.</p>
+              )}
+              <p>
+                مبلغ علی‌الحساب دریافتی: <b>{formatRial(detail.advancePaid)} ریال</b> · مجموع هزینه‌های گزارش‌شده: <b>{formatRial(settlement.reportedTotal)} ریال</b>
+              </p>
+              <p>
+                مجموع هزینه‌های تأیید شده: <b>{formatRial(settlement.approvedTotal)} ریال</b> ({rialWords(settlement.approvedTotal)})
+              </p>
+              <p>
+                وضعیت نهایی: <b>{balanceLabel(detail.balance ?? 0)}</b>
+              </p>
+              {settlement.note && <p>{settlement.note}</p>}
+            </div>
+            <div className="staff-sign">
+              <span>
+                گزارش الکترونیکی: {reported?.actorName ?? detail.subject.name}
+                {reported ? ` · ${formatDateTime(reported.at)}` : ''}
+              </span>
+            </div>
+          </section>
+          {settlementSteps.map((s, i) => (
+            <StepBox key={s.step} index={i + 1} step={s.step} events={at(s.step).filter((e) => e.action !== 'reported')}>
+              {s.step === 'settle' && settlement.reference && <p>شمارهٔ سند تسویه: {toPersianDigits(settlement.reference)}</p>}
+            </StepBox>
+          ))}
+        </>
       )}
       <Foot />
     </div>

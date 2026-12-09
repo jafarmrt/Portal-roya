@@ -7,6 +7,7 @@ import {
   AMOUNT_STEPS,
   type AdvanceData,
   type BatchStatus,
+  balanceLabel,
   BULK_FORMS,
   COMMENT_MAX,
   batchLabel,
@@ -25,12 +26,14 @@ import {
   inProbation,
   isApprovalStep,
   isListDay,
+  isSettlementStep,
   JALALI_MONTH_RE,
   LIST_DAY_MAX,
   LIST_DAYS_MAX,
   MAX_PER_MONTH_LIMIT,
   MISSION_COSTS_MAX,
   type MissionData,
+  type MissionSettlement,
   missionTotal,
   MONEY_STEPS,
   nextListDay,
@@ -42,6 +45,8 @@ import {
   REFERENCE_MAX,
   REMIND_AFTER_WORKDAYS,
   REMIND_HOUR,
+  SETTLEMENT_REVIEW_STEPS,
+  settlementBalance,
   SHORT_MAX,
 } from '../../shared/hrServices.js';
 import {
@@ -137,21 +142,32 @@ function approversOf(access: Access, r: Pick<RequestRow, 'department' | 'subject
       ? [access.heads.get(r.department)]
       : step === 'deputy'
         ? [org.deputies.find((d) => d.personId && d.departments.includes(r.department))?.personId]
-        : step === 'hr'
+        : step === 'hr' || step === 'reportHr'
           ? org.hrManagerIds
-          : step === 'finance'
-            ? org.financeManagerIds
-            : step === 'payment'
-              ? org.paymentIds
-              : // A colleague without a portal account cannot confirm; whoever sent the mission for them does.
-                [r.subjectId && access.people.has(r.subjectId) ? r.subjectId : r.requesterId];
+          : step === 'reportHead'
+            ? [access.heads.get(r.department)]
+            : step === 'finance'
+              ? org.financeManagerIds
+              : step === 'payment' || step === 'settle'
+                ? org.paymentIds
+                : // receipt, report: a colleague without a portal account cannot confirm; whoever sent the mission for them does.
+                  [reporterOf(access, r)];
   return [...new Set(ids.filter((id): id is string => Boolean(id) && access.people.has(id!)))];
 }
 
-/** Who signs a step: nobody approves a request they sent or that is for them. */
+/** Whoever confirms the advance and reports the trip's costs: the colleague, or the sender for one without an account. */
+const reporterOf = (access: Access, r: Pick<RequestRow, 'subjectId' | 'requesterId'>) => (r.subjectId && access.people.has(r.subjectId) ? r.subjectId : r.requesterId);
+
+/**
+ * Who signs a step: nobody approves a request they sent or that is for them. The settlement checks the costs
+ * the colleague reported, so there only the one who reported them is left out (a unit head who sent the
+ * mission for a colleague still checks the colleague's costs).
+ */
 function signersOf(access: Access, r: Pick<RequestRow, 'department' | 'subjectId' | 'requesterId'>, step: HrStep) {
   const approvers = approversOf(access, r, step);
-  return isApprovalStep(step) ? approvers.filter((id) => id !== r.requesterId && id !== r.subjectId) : approvers;
+  if (!isApprovalStep(step)) return approvers;
+  if (isSettlementStep(step)) return approvers.filter((id) => id !== reporterOf(access, r) && id !== r.subjectId);
+  return approvers.filter((id) => id !== r.requesterId && id !== r.subjectId);
 }
 
 /** An approval step whose only approvers are the requester or the person it is for passes on to the next one. */
@@ -163,6 +179,12 @@ function passesItself(access: Access, r: Pick<RequestRow, 'department' | 'subjec
 
 const currentStep = (r: Pick<RequestRow, 'status' | 'steps' | 'stepIndex'>): HrStep | null => (r.status === 'pending' ? (r.steps[r.stepIndex] ?? null) : null);
 
+/** Whether a mission's last day is behind (its return date, Jalali); the settlement report is asked for after it. */
+const tripOver = (r: Pick<RequestRow, 'data'>, today = toJalali(new Date())) => {
+  const toDate = (r.data as Partial<MissionData>).toDate;
+  return !toDate || toDate < today;
+};
+
 /** Who the request waits on now: the signers of its step, or its requester when it came back for correction. */
 function waitingOn(access: Access, r: RequestRow): string[] {
   if (r.status === 'returned') return r.requesterId && access.people.has(r.requesterId) ? [r.requesterId] : [];
@@ -170,8 +192,26 @@ function waitingOn(access: Access, r: RequestRow): string[] {
   return step ? signersOf(access, r, step) : [];
 }
 
-/** A money step of a request with no money is passed over. */
-const skipped = (r: Pick<RequestRow, 'amount'>, step: HrStep) => MONEY_STEPS.includes(step) && r.amount <= 0;
+/** The settlement a mission's colleague reported after the trip, if they have. */
+const settlementOf = (r: Pick<RequestRow, 'form'> & { data?: RequestRow['data'] }) =>
+  r.form === 'mission' ? ((r.data as Partial<MissionData> | undefined)?.settlement ?? null) : null;
+
+/** The advance the colleague really received: only once finance recorded the payment. */
+const advancePaid = (r: Pick<RequestRow, 'amount'> & { paidAt?: Date | null }) => (r.paidAt ? r.amount : 0);
+
+/** What finance settles after the trip: the approved costs less the advance received. */
+type MoneyShape = Pick<RequestRow, 'form' | 'amount'> & { data?: RequestRow['data']; paidAt?: Date | null };
+const balanceOf = (r: MoneyShape) => {
+  const settlement = settlementOf(r);
+  return settlement ? settlementBalance(settlement.approvedTotal, advancePaid(r)) : null;
+};
+
+/**
+ * A money step of a request with no money is passed over, and so is the final settlement when the approved
+ * costs equal the advance (nothing to pay or return).
+ */
+const skipped = (r: MoneyShape, step: HrStep) =>
+  (MONEY_STEPS.includes(step) && r.amount <= 0) || (step === 'settle' && balanceOf(r) === 0);
 
 const isMine = (access: Access, r: Pick<RequestRow, 'requesterId' | 'subjectId'>) => r.requesterId === access.viewer.id || r.subjectId === access.viewer.id;
 
@@ -184,7 +224,7 @@ function sees(access: Access, r: RequestRow, acted: Set<string>) {
   const me = access.viewer.id;
   // The steps it got to: all of them once it is through, up to the one it stopped at otherwise.
   const reached = r.status === 'approved' || r.status === 'done' ? r.steps : r.steps.slice(0, r.stepIndex + 1);
-  if (reached.some((step) => step !== 'receipt' && approversOf(access, r, step).includes(me))) return true;
+  if (reached.some((step) => step !== 'receipt' && step !== 'report' && approversOf(access, r, step).includes(me))) return true;
   return Boolean(r.batchId) && (access.financeManager || access.payer);
 }
 
@@ -233,6 +273,9 @@ function serialize(r: RequestRow, access: Access, batches: Map<string, BatchRow>
     nextListDate: r.form === 'advance' && r.status === 'approved' && !r.batchId ? nextListDay(access.hr.listDays, toJalali(now)) : null,
     paymentRef: r.paymentRef,
     paidAt: r.paidAt?.toISOString() ?? null,
+    // After the trip: the advance received and what finance settles (null until the colleague reported).
+    advancePaid: advancePaid(r),
+    balance: balanceOf(r),
     formCode: r.formCode,
     formRevision: r.formRevision,
     createdAt: r.createdAt.toISOString(),
@@ -245,12 +288,20 @@ function allowed(access: Access, r: RequestRow) {
   const step = currentStep(r);
   const waitsOnMe = waitingOn(access, r).includes(access.viewer.id);
   const mine = r.requesterId === access.viewer.id;
-  const cancellable = r.status === 'pending' || r.status === 'returned' || (r.form === 'advance' && r.status === 'approved' && !r.batchId);
+  // Once money went out (or the costs were reported) a mission is not cancelled: it is settled, with a report
+  // of no costs if the trip did not happen.
+  const settling = Boolean(step && isSettlementStep(step) && step !== 'report');
+  const cancellable =
+    ((r.status === 'pending' || r.status === 'returned') && !r.paidAt && !settling) || (r.form === 'advance' && r.status === 'approved' && !r.batchId);
   return {
     decide: Boolean(step && isApprovalStep(step) && waitsOnMe),
     setAmount: Boolean(step && waitsOnMe && AMOUNT_STEPS[r.form].includes(step)),
+    /** Lower the approved costs of the settlement. */
+    setApproved: Boolean(step && waitsOnMe && SETTLEMENT_REVIEW_STEPS.includes(step)),
     pay: step === 'payment' && waitsOnMe,
     receive: step === 'receipt' && waitsOnMe,
+    report: step === 'report' && waitsOnMe,
+    settle: step === 'settle' && waitsOnMe,
     edit: r.status === 'returned' && mine,
     cancel: cancellable && (mine || access.manage),
   };
@@ -365,12 +416,50 @@ async function announce(r: RequestRow, actor: SessionUser, access: Access) {
     return;
   }
   if (r.status === 'done') {
-    await tell([r.requesterId, r.subjectId], r.id, `${label} انجام شد`, `درخواست ${titleOf(r)} همهٔ مرحله‌ها را گذراند.`, actor.id);
+    const settlement = settlementOf(r);
+    await tell(
+      [r.requesterId, r.subjectId],
+      r.id,
+      settlement ? `${label} تسویه شد` : `${label} انجام شد`,
+      settlement
+        ? `${titleOf(r)} تسویه شد: هزینه‌های تأییدشده ${formatRial(settlement.approvedTotal)} ریال؛ ${balanceLabel(balanceOf(r) ?? 0)}.`
+        : `درخواست ${titleOf(r)} همهٔ مرحله‌ها را گذراند.`,
+      actor.id,
+    );
     return;
   }
   const step = currentStep(r);
   if (!step) return;
   const waiting = waitingOn(access, r);
+  if (step === 'report') {
+    // Asked for once the trip is over; before that the reminders wait for the return date.
+    if (!tripOver(r)) return;
+    await tell(waiting, r.id, 'گزارش تسویهٔ مأموریت را بفرستید', `هزینه‌های واقعی ${titleOf(r)} را با مستندهایشان بنویسید تا مأموریت تسویه شود.`, actor.id);
+    return;
+  }
+  if (step === 'settle') {
+    await tell(
+      waiting,
+      r.id,
+      `منتظر تسویه: ${label} ${r.subjectName}`,
+      `هزینه‌های ${titleOf(r)} تصویب شد؛ ${balanceLabel(balanceOf(r) ?? 0)}. بعد از تسویه، «تسویه شد» را با شمارهٔ سند بزنید.`,
+      actor.id,
+      true,
+    );
+    return;
+  }
+  if (step === 'reportHead' || step === 'reportHr') {
+    const settlement = settlementOf(r);
+    await tell(
+      waiting,
+      r.id,
+      `منتظر تأیید شما: تسویهٔ ${label} ${r.subjectName}`,
+      `${r.subjectName} هزینه‌های ${titleOf(r)} را ${formatRial(settlement?.reportedTotal ?? 0)} ریال گزارش کرده است. برای تأیید یا برگشت، «اداری و منابع انسانی» را باز کنید.`,
+      actor.id,
+      true,
+    );
+    return;
+  }
   if (step === 'receipt') {
     await tell(waiting, r.id, 'مساعدهٔ مأموریت پرداخت شد', `مبلغ ${formatRial(r.amount)} ریال برای ${titleOf(r)} پرداخت شد. وقتی آن را گرفتید «دریافت شد» را بزنید.`);
     return;
@@ -395,11 +484,19 @@ const STEP_ROLE_LABELS: Record<HrStep, string> = {
   finance: 'مدیر مالی',
   payment: 'ثبت پرداخت در مالی',
   receipt: 'دریافت‌کننده',
+  report: 'گزارش مأمور',
+  reportHead: 'مسئول واحد',
+  reportHr: 'مدیر اداری و منابع انسانی',
+  settle: 'ثبت پرداخت در مالی',
 };
 
-/** Every step a request will need someone for has someone before it is sent. */
+/**
+ * Every step a request will need someone for has someone before it is sent. The colleague's own steps need
+ * nobody, and the final settlement of a mission without an advance may never be needed (when it is stuck,
+ * the request shows it so the settings are fixed).
+ */
 function requireApprovers(access: Access, r: Pick<RequestRow, 'form' | 'department' | 'subjectId' | 'requesterId' | 'steps' | 'amount'>) {
-  const needed = r.steps.filter((s) => s !== 'receipt' && !skipped(r, s));
+  const needed = r.steps.filter((s) => s !== 'receipt' && s !== 'report' && !(s === 'settle' && r.amount <= 0) && !skipped(r, s));
   // An advance goes to finance in the list, so finance must be there too.
   if (r.form === 'advance') needed.push('finance', 'payment');
   for (const step of needed) {
@@ -617,11 +714,26 @@ async function waitingItems(access: Access) {
   for (const r of open) {
     if (!waitingOn(access, r).includes(access.viewer.id)) continue;
     const step = currentStep(r);
+    // The settlement report waits on nobody while the colleague is still on the trip.
+    if (step === 'report' && !tripOver(r)) continue;
     items.push({
       id: r.id,
       kind: 'request',
       title: `${HR_FORMS[r.form].label} ${r.subjectName}`,
-      detail: r.status === 'returned' ? 'برگشت برای اصلاح' : step === 'receipt' ? 'تأیید دریافت مساعده' : step === 'payment' ? 'منتظر پرداخت' : 'منتظر تأیید شما',
+      detail:
+        r.status === 'returned'
+          ? 'برگشت برای اصلاح'
+          : step === 'receipt'
+            ? 'تأیید دریافت مساعده'
+            : step === 'payment'
+              ? 'منتظر پرداخت'
+              : step === 'report'
+                ? 'گزارش تسویهٔ مأموریت'
+                : step === 'settle'
+                  ? 'منتظر تسویهٔ نهایی'
+                  : step === 'reportHead' || step === 'reportHr'
+                    ? 'تأیید هزینه‌های مأموریت'
+                    : 'منتظر تأیید شما',
       since: r.stepSince.toISOString(),
       returned: r.status === 'returned',
     });
@@ -853,6 +965,7 @@ async function decide(access: Access, r: RequestRow, input: z.infer<typeof decis
   if (input.decision !== 'approve' && !input.comment) {
     throw new HttpError(400, input.decision === 'reject' ? 'علت رد را بنویسید.' : 'بنویسید چه چیزی باید اصلاح شود.');
   }
+  if (isSettlementStep(step)) return decideSettlement(access, r, step, input);
   if (input.decision === 'approve') {
     const changed = input.amount !== undefined && input.amount !== r.amount;
     if (changed && !can.setAmount) throw new HttpError(403, 'در این مرحله مبلغ عوض نمی‌شود.');
@@ -886,6 +999,52 @@ async function decide(access: Access, r: RequestRow, input: z.infer<typeof decis
     viewer.id,
   );
   return row;
+}
+
+/**
+ * A decision on a mission's settlement: the costs are approved (lowered where an approver thinks so), or go
+ * back to the colleague to correct the report. The trip happened, so a settlement is never rejected.
+ */
+async function decideSettlement(access: Access, r: RequestRow, step: HrStep, input: z.infer<typeof decisionSchema>) {
+  const viewer = access.viewer;
+  const settlement = settlementOf(r);
+  if (!settlement) throw conflict();
+  if (input.decision === 'reject') throw new HttpError(400, 'گزارش تسویه رد نمی‌شود؛ اگر چیزی درست نیست آن را برای اصلاح برگردانید یا مبلغ تأییدشده را کم کنید.');
+  if (input.decision === 'return') {
+    const reportAt = r.steps.indexOf('report');
+    const now = new Date();
+    const [row] = await db
+      .update(hrRequests)
+      .set({ stepIndex: reportAt, stepSince: now, remindedAt: null, updatedAt: now })
+      .where(and(eq(hrRequests.id, r.id), eq(hrRequests.status, 'pending'), eq(hrRequests.stepIndex, r.stepIndex)))
+      .returning();
+    if (!row) throw conflict();
+    await addEvent('request', row.id, viewer, 'returned', { step, comment: input.comment });
+    await tell(
+      approversOf(access, r, 'report'),
+      r.id,
+      'گزارش تسویهٔ مأموریت برای اصلاح برگشت',
+      `${fullName(viewer)} (${HR_STEP_SIGNERS[step]}): «${shorten(input.comment, 200)}»`,
+      viewer.id,
+    );
+    return row;
+  }
+  const changed = input.amount !== undefined && input.amount !== settlement.approvedTotal;
+  if (changed && input.amount! > settlement.reportedTotal) {
+    throw new HttpError(400, `هزینه‌های تأییدشده از هزینه‌های گزارش‌شده (${formatRial(settlement.reportedTotal)} ریال) بیشتر نمی‌شود.`);
+  }
+  const approvedTotal = changed ? input.amount! : settlement.approvedTotal;
+  const moved = await enterStep(
+    r,
+    r.stepIndex + 1,
+    viewer,
+    access,
+    { status: 'pending', stepIndex: r.stepIndex },
+    changed ? { data: { ...r.data, settlement: { ...settlement, approvedTotal } } } : {},
+    { action: 'approved', step, comment: input.comment, amount: changed ? approvedTotal : null },
+  );
+  await announce(moved, viewer, access);
+  return moved;
 }
 
 hrRouter.post(
@@ -960,6 +1119,79 @@ hrRouter.post(
     const r = await visibleRequest(access, req.params.id);
     if (!allowed(access, r).receive) throw new HttpError(403, 'این درخواست منتظر تأیید دریافت شما نیست.');
     const moved = await enterStep(r, r.stepIndex + 1, viewer, access, { status: 'pending', stepIndex: r.stepIndex }, {}, { action: 'received', step: 'receipt', comment: input.comment, amount: r.amount });
+    await announce(moved, viewer, access);
+    broadcastChange('hr');
+    res.json(serialize(moved, access, new Map()));
+  }),
+);
+
+const costLine = z.object({
+  title: z.string().trim().min(1, 'شرح هر هزینه را بنویسید.').max(SHORT_MAX),
+  basis: z.string().trim().max(SHORT_MAX).optional().default(''),
+  amount: amountField,
+  note: z.string().trim().max(SHORT_MAX).optional().default(''),
+});
+const reportSchema = z.object({
+  costs: z.array(costLine).max(MISSION_COSTS_MAX),
+  note: z.string().trim().max(NOTE_MAX).optional().default(''),
+});
+
+/**
+ * Back from the trip, the colleague reports what it really cost (F-HR-009: «گزارش تسویه مأموریت»), line by
+ * line with its voucher; with no costs at all, the advance simply comes back. Sent again after a return.
+ */
+hrRouter.post(
+  '/hr/requests/:id/report',
+  route(async (req, res) => {
+    const viewer = currentUser(req);
+    const input = parse(reportSchema, req.body);
+    const access = await accessOf(viewer);
+    const r = await visibleRequest(access, req.params.id);
+    if (!allowed(access, r).report) throw new HttpError(403, 'این مأموریت منتظر گزارش تسویهٔ شما نیست.');
+    const costs = input.costs.filter((c) => c.amount > 0 || c.basis || c.note);
+    const total = missionTotal(costs);
+    const before = settlementOf(r);
+    const settlement: MissionSettlement = { costs, note: input.note, reportedTotal: total, approvedTotal: total, reportedAt: new Date().toISOString() };
+    const moved = await enterStep(
+      r,
+      r.stepIndex + 1,
+      viewer,
+      access,
+      { status: 'pending', stepIndex: r.stepIndex },
+      { data: { ...r.data, settlement } },
+      { action: 'reported', step: 'report', comment: [before ? 'گزارش اصلاح‌شده' : '', input.note].filter(Boolean).join(' · '), amount: total },
+    );
+    await announce(moved, viewer, access);
+    broadcastChange('hr');
+    res.json(serialize(moved, access, new Map()));
+  }),
+);
+
+/** Finance records how the difference was settled: paid to the colleague, or returned by them. */
+hrRouter.post(
+  '/hr/requests/:id/settled',
+  route(async (req, res) => {
+    const viewer = currentUser(req);
+    const input = parse(paidSchema, req.body);
+    const access = await accessOf(viewer);
+    const r = await visibleRequest(access, req.params.id);
+    const settlement = settlementOf(r);
+    if (!allowed(access, r).settle || !settlement) throw new HttpError(403, 'این مأموریت منتظر تسویه از طرف شما نیست.');
+    const balance = balanceOf(r) ?? 0;
+    const moved = await enterStep(
+      r,
+      r.stepIndex + 1,
+      viewer,
+      access,
+      { status: 'pending', stepIndex: r.stepIndex },
+      { data: { ...r.data, settlement: { ...settlement, reference: input.reference, settledAt: new Date().toISOString() } } },
+      {
+        action: 'settled',
+        step: 'settle',
+        comment: [balanceLabel(balance), input.reference && `سند ${input.reference}`, input.comment].filter(Boolean).join(' · '),
+        amount: Math.abs(balance),
+      },
+    );
     await announce(moved, viewer, access);
     broadcastChange('hr');
     res.json(serialize(moved, access, new Map()));
@@ -1323,6 +1555,8 @@ export async function processHrReminders(now = new Date()) {
   const cache = new Map<string, boolean>();
   let reminded = 0;
   for (const r of pending) {
+    // The settlement report is asked for only after the trip's last day.
+    if (currentStep(r) === 'report' && !tripOver(r, today)) continue;
     if ((await workdaysBetween(r.remindedAt ?? r.stepSince, now, cache)) < REMIND_AFTER_WORKDAYS) continue;
     const [claimed] = await db
       .update(hrRequests)
@@ -1335,10 +1569,16 @@ export async function processHrReminders(now = new Date()) {
     await tell(
       waitingOn(access, r),
       r.id,
-      step === 'receipt' ? 'یادآوری: دریافت مساعدهٔ مأموریت را تأیید کنید' : `یادآوری: ${HR_FORMS[r.form].label} منتظر شما است`,
-      `درخواست ${titleOf(r)} ${toPersianDigits(days)} روز کاری است منتظر شما است.`,
+      step === 'receipt'
+        ? 'یادآوری: دریافت مساعدهٔ مأموریت را تأیید کنید'
+        : step === 'report'
+          ? 'یادآوری: گزارش تسویهٔ مأموریت را بفرستید'
+          : `یادآوری: ${HR_FORMS[r.form].label} منتظر شما است`,
+      step === 'report'
+        ? `مأموریت ${titleOf(r)} تمام شده است؛ هزینه‌های واقعی را بنویسید تا تسویه شود.`
+        : `درخواست ${titleOf(r)} ${toPersianDigits(days)} روز کاری است منتظر شما است.`,
       undefined,
-      step !== 'receipt',
+      step !== 'receipt' && step !== 'report',
     );
     reminded++;
   }

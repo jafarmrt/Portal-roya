@@ -1,6 +1,6 @@
 import React, { useId, useState } from 'react';
 import toast from 'react-hot-toast';
-import { AlertTriangle, Ban, Banknote, Check, CheckCircle2, Pencil, Plane, Printer, RotateCcw, ShieldPlus, XCircle } from 'lucide-react';
+import { AlertTriangle, Ban, Banknote, Check, CheckCircle2, Pencil, Plane, Printer, Receipt, RotateCcw, Scale, ShieldPlus, XCircle } from 'lucide-react';
 import { Modal, inputClass, labelClass, primaryButtonClass, secondaryButtonClass } from '../common/Modal';
 import { PrintPortal } from '../common/PrintSheet';
 import { api, errorMessage } from '../../lib/api';
@@ -8,6 +8,7 @@ import { formatDateTime, toPersianDigits } from '../../lib/jalali';
 import {
   ADVANCE_CAP_HINT,
   type AdvanceData,
+  balanceLabel,
   batchLabel,
   COMMENT_MAX,
   formatRial,
@@ -15,12 +16,18 @@ import {
   HR_FORMS,
   HR_STEP_SIGNERS,
   type HrDecision,
+  isSettlementStep,
+  type MissionCost,
   type MissionData,
+  missionTotal,
+  NOTE_MAX,
   REFERENCE_MAX,
   rialWords,
+  settlementBalance,
 } from '../../../shared/hrServices';
 import { hrChanged, type HrRequestDetail, useHrRequest } from './hrStore';
-import { AmountInput, HrStatusPill, monthLabel, ProgressLine, requestTitle, whereItIs } from './parts';
+import { AmountInput, HrStatusPill, monthLabel, ProgressLine, requestTitle, tripOver, whereItIs } from './parts';
+import { CostRows, emptyCost, filledCosts } from './CostRows';
 import { AdvanceSheet, InsuranceSheet, MissionSheet } from './HrSheets';
 import { InsuranceDetails } from './InsuranceDetails';
 import { RatingBox } from './RatingParts';
@@ -103,40 +110,167 @@ const Details: React.FC<{ detail: HrRequestDetail }> = ({ detail }) => {
         {amountField}
         {detail.paymentRef && <Field label="شمارهٔ سند پرداخت">{toPersianDigits(detail.paymentRef)}</Field>}
       </dl>
-      {d.costs.length > 0 && (
-        <div className="overflow-x-auto">
-          <table className="w-full text-xs">
-            <thead>
-              <tr className="text-right text-muted border-b border-line">
-                <th className="py-1.5 font-bold">شرح هزینه</th>
-                <th className="py-1.5 font-bold">مبنا</th>
-                <th className="py-1.5 font-bold">مبلغ (ریال)</th>
-              </tr>
-            </thead>
-            <tbody>
-              {d.costs.map((c, i) => (
-                <tr key={i} className="border-b border-line last:border-0">
-                  <td className="py-1.5">
-                    {c.title}
-                    {c.note && <span className="block text-muted">{c.note}</span>}
-                  </td>
-                  <td className="py-1.5 text-ink-soft">{c.basis || '—'}</td>
-                  <td className="py-1.5 tabular-nums font-bold">{formatRial(c.amount)}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      )}
+      {d.costs.length > 0 && <CostTable costs={d.costs} basis="مبنا" caption="برآورد هزینه‌ها پیش از سفر" />}
+      {d.settlement && <SettlementView detail={detail} />}
     </div>
+  );
+};
+
+const CostTable: React.FC<{ costs: MissionCost[]; basis: string; caption: string }> = ({ costs, basis, caption }) => (
+  <div className="overflow-x-auto">
+    <table className="w-full text-xs">
+      <caption className="text-right text-xs font-bold text-muted pb-1">{caption}</caption>
+      <thead>
+        <tr className="text-right text-muted border-b border-line">
+          <th className="py-1.5 font-bold">شرح هزینه</th>
+          <th className="py-1.5 font-bold">{basis}</th>
+          <th className="py-1.5 font-bold">مبلغ (ریال)</th>
+        </tr>
+      </thead>
+      <tbody>
+        {costs.map((c, i) => (
+          <tr key={i} className="border-b border-line last:border-0">
+            <td className="py-1.5">
+              {c.title}
+              {c.note && <span className="block text-muted">{c.note}</span>}
+            </td>
+            <td className="py-1.5 text-ink-soft">{c.basis || '—'}</td>
+            <td className="py-1.5 tabular-nums font-bold">{formatRial(c.amount)}</td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  </div>
+);
+
+/** F-HR-009's «گزارش تسویه مأموریت»: the real costs, the advance received, what was approved and what is left. */
+const SettlementView: React.FC<{ detail: HrRequestDetail }> = ({ detail }) => {
+  const s = (detail.data as unknown as MissionData).settlement!;
+  return (
+    <section className="space-y-3 p-4 rounded-2xl bg-surface" aria-label="گزارش تسویهٔ مأموریت">
+      <h4 className="text-sm font-black text-ink">گزارش تسویهٔ مأموریت</h4>
+      {s.costs.length > 0 ? <CostTable costs={s.costs} basis="مستند" caption="هزینه‌های واقعی" /> : <p className="text-xs text-muted">هزینه‌ای گزارش نشده است.</p>}
+      {s.note && <p className="text-xs text-ink-soft whitespace-pre-line">«{s.note}»</p>}
+      <dl className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        <Field label="مبلغ علی‌الحساب دریافتی">{formatRial(detail.advancePaid)} ریال</Field>
+        <Field label="هزینه‌های گزارش‌شده">{formatRial(s.reportedTotal)} ریال</Field>
+        <Field label="مجموع هزینه‌های تأییدشده">
+          <b>{formatRial(s.approvedTotal)} ریال</b>
+          {s.approvedTotal !== s.reportedTotal && <span className="block text-xs text-amber-800 font-bold">کمتر از گزارش؛ دلیل در تاریخچه است.</span>}
+        </Field>
+        <Field label="وضعیت نهایی">
+          <b>{balanceLabel(detail.balance ?? 0)}</b>
+          {s.settledAt && <span className="block text-xs text-emerald-800 font-bold">تسویه شد{s.reference ? ` · سند ${toPersianDigits(s.reference)}` : ''}</span>}
+        </Field>
+      </dl>
+    </section>
+  );
+};
+
+/**
+ * Back from the trip: the real costs with their vouchers. Lines start from the estimate's titles (amounts
+ * empty, so nothing is sent as spent by mistake); sent again after a return, they start from the last report.
+ */
+const ReportBox: React.FC<{ detail: HrRequestDetail }> = ({ detail }) => {
+  const id = useId();
+  const d = detail.data as unknown as MissionData;
+  const [costs, setCosts] = useState<MissionCost[]>(
+    d.settlement?.costs.length ? d.settlement.costs : d.costs.length ? d.costs.map((c) => emptyCost(c.title)) : [emptyCost()],
+  );
+  const [note, setNote] = useState(d.settlement?.note ?? '');
+  const [busy, setBusy] = useState(false);
+  const total = missionTotal(costs);
+  // The settlement's last word: sent back by an approver, or the report itself.
+  const lastReturn = [...detail.events].reverse().find((e) => e.action === 'reported' || (e.action === 'returned' && e.step && isSettlementStep(e.step)));
+  const send = async () => {
+    setBusy(true);
+    try {
+      await api.post(`/api/hr/requests/${detail.id}/report`, { costs: filledCosts(costs), note: note.trim() });
+      toast.success('گزارش تسویه فرستاده شد.');
+      hrChanged();
+    } catch (err) {
+      toast.error(errorMessage(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <Box title="گزارش تسویهٔ مأموریت">
+      {lastReturn?.action === 'returned' && (
+        <p className="text-sm text-orange-900 bg-orange-50 rounded-xl p-2.5">
+          برای اصلاح برگشت ({lastReturn.actorName}): «{lastReturn.comment}»
+        </p>
+      )}
+      {!tripOver(detail) && <p className="text-xs text-ink-soft">مأموریت تا {toPersianDigits(d.toDate)} است. گزارش را بعد از برگشت بفرستید؛ اگر زودتر برگشتید همین حالا هم می‌شود.</p>}
+      <p className="text-xs text-ink-soft">هزینه‌هایی را که واقعاً شد بنویسید، هر کدام با مستندش (شمارهٔ فاکتور، بلیت، رسید). مستندهای کاغذی را به مالی بدهید.</p>
+      <CostRows costs={costs} onChange={setCosts} basisLabel="مستند (فاکتور، بلیت، رسید)" basisPlaceholder="مثلاً فاکتور هتل ۹۱۲" />
+      <div>
+        <label htmlFor={`${id}-note`} className={labelClass}>
+          توضیح (اختیاری)
+        </label>
+        <textarea id={`${id}-note`} rows={2} value={note} maxLength={NOTE_MAX} onChange={(e) => setNote(e.target.value)} className={inputClass} />
+      </div>
+      <dl className="grid grid-cols-1 sm:grid-cols-3 gap-2 p-3 rounded-xl bg-white text-sm">
+        <Field label="جمع هزینه‌ها">{formatRial(total)} ریال</Field>
+        <Field label="مساعدهٔ دریافتی">{formatRial(detail.advancePaid)} ریال</Field>
+        <Field label="نتیجه">
+          <b>{balanceLabel(settlementBalance(total, detail.advancePaid))}</b>
+        </Field>
+      </dl>
+      <button type="button" onClick={send} disabled={busy} className={primaryButtonClass}>
+        <Receipt className="w-4 h-4" /> {total > 0 ? 'ارسال گزارش تسویه' : 'هزینه‌ای نداشتم؛ ارسال'}
+      </button>
+    </Box>
+  );
+};
+
+/** Finance records how the difference with the advance was settled, with its document in Rahkaran. */
+const SettleBox: React.FC<{ detail: HrRequestDetail }> = ({ detail }) => {
+  const id = useId();
+  const [reference, setReference] = useState('');
+  const [busy, setBusy] = useState(false);
+  const balance = detail.balance ?? 0;
+  const settle = async () => {
+    setBusy(true);
+    try {
+      await api.post(`/api/hr/requests/${detail.id}/settled`, { reference: reference.trim() });
+      toast.success('تسویه ثبت شد.');
+      hrChanged();
+    } catch (err) {
+      toast.error(errorMessage(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <Box title="تسویهٔ نهایی مأموریت">
+      <p className="text-sm">
+        {balanceLabel(balance)} ({detail.subject.name}).
+        {balance < 0 && <span className="block text-xs text-ink-soft">برگشت مبلغ یا کسر آن از حقوق را در راهکاران ثبت کنید.</span>}
+      </p>
+      <div>
+        <label htmlFor={`${id}-ref`} className={labelClass}>
+          شمارهٔ سند در راهکاران (اختیاری)
+        </label>
+        <input id={`${id}-ref`} value={reference} maxLength={REFERENCE_MAX} onChange={(e) => setReference(e.target.value)} className={`${inputClass} sm:w-60`} dir="ltr" />
+      </div>
+      <button type="button" onClick={settle} disabled={busy} className={primaryButtonClass}>
+        <Scale className="w-4 h-4" /> تسویه شد
+      </button>
+    </Box>
   );
 };
 
 /** The approver's box: the amount where this step may change it, a comment, and approve, return or reject. */
 const DecisionBox: React.FC<{ detail: HrRequestDetail }> = ({ detail }) => {
   const id = useId();
+  const step = detail.currentStep!;
+  // On a settlement the amount is the approved costs; it may only go down, and the settlement is never rejected.
+  const settlement = isSettlementStep(step) ? (detail.data as unknown as MissionData).settlement : undefined;
+  const base = settlement ? settlement.approvedTotal : detail.amount;
   const [comment, setComment] = useState('');
-  const [amount, setAmount] = useState(detail.amount);
+  const [amount, setAmount] = useState(base);
+  const canChange = settlement ? detail.can.setApproved : detail.can.setAmount;
   const [busy, setBusy] = useState<HrDecision | null>(null);
   const decide = async (decision: HrDecision) => {
     if (decision !== 'approve' && !comment.trim()) {
@@ -147,9 +281,13 @@ const DecisionBox: React.FC<{ detail: HrRequestDetail }> = ({ detail }) => {
       toast.error('مبلغ مساعده باید بیشتر از صفر باشد. برای نپذیرفتن، درخواست را رد کنید.');
       return;
     }
+    if (decision === 'approve' && settlement && amount > settlement.reportedTotal) {
+      toast.error('هزینه‌های تأییدشده از هزینه‌های گزارش‌شده بیشتر نمی‌شود.');
+      return;
+    }
     setBusy(decision);
     try {
-      await api.post(`/api/hr/requests/${detail.id}/decision`, { decision, comment: comment.trim(), ...(detail.can.setAmount && amount !== detail.amount ? { amount } : {}) });
+      await api.post(`/api/hr/requests/${detail.id}/decision`, { decision, comment: comment.trim(), ...(canChange && amount !== base ? { amount } : {}) });
       toast.success(decision === 'approve' ? 'تأیید شما ثبت شد.' : decision === 'reject' ? 'درخواست رد شد.' : 'درخواست برای اصلاح برگشت.');
       hrChanged();
     } catch (err) {
@@ -158,7 +296,33 @@ const DecisionBox: React.FC<{ detail: HrRequestDetail }> = ({ detail }) => {
       setBusy(null);
     }
   };
-  const step = detail.currentStep!;
+  if (settlement) {
+    return (
+      <Box title={`تأیید هزینه‌های مأموریت (${HR_STEP_SIGNERS[step]})`}>
+        <p className="text-xs text-ink-soft">هزینه‌های گزارش‌شده و مستندهایشان پایین‌تر آمده است. اگر بخشی پذیرفته نیست، مبلغ تأییدشده را کم کنید و دلیلش را بنویسید.</p>
+        {canChange && (
+          <AmountInput id={`${id}-approved`} label="مجموع هزینه‌های تأییدشده" value={amount} onChange={setAmount} hint={`گزارش‌شده: ${formatRial(settlement.reportedTotal)} ریال`} />
+        )}
+        <p className="text-sm">
+          نتیجه: <b>{balanceLabel(settlementBalance(amount, detail.advancePaid))}</b>
+        </p>
+        <div>
+          <label htmlFor={`${id}-comment`} className={labelClass}>
+            نظر (برای برگشت لازم است)
+          </label>
+          <textarea id={`${id}-comment`} rows={2} value={comment} maxLength={COMMENT_MAX} onChange={(e) => setComment(e.target.value)} className={inputClass} />
+        </div>
+        <div className="flex flex-wrap gap-2">
+          <button type="button" onClick={() => decide('approve')} disabled={busy !== null} className={primaryButtonClass}>
+            <Check className="w-4 h-4" /> {amount !== base ? 'تأیید با مبلغ کمتر' : 'تأیید هزینه‌ها'}
+          </button>
+          <button type="button" onClick={() => decide('return')} disabled={busy !== null} className={secondaryButtonClass}>
+            <RotateCcw className="w-4 h-4" /> برگشت به همکار برای اصلاح
+          </button>
+        </div>
+      </Box>
+    );
+  }
   return (
     <Box title={`تصمیم شما (${HR_STEP_SIGNERS[step]})`}>
       {detail.form === 'advance' && step === 'hr' && <p className="text-xs text-amber-900">یادآوری: {ADVANCE_CAP_HINT}. پیش از تأیید بررسی کنید.</p>}
@@ -367,6 +531,8 @@ export const HrRequestModal: React.FC<{ id: string; onClose: () => void; onEdit:
         {detail.can.decide && <DecisionBox key={`${detail.id}:${detail.updatedAt}`} detail={detail} />}
         {detail.can.pay && <PayBox detail={detail} />}
         {detail.can.receive && <ReceiveBox detail={detail} />}
+        {detail.can.report && <ReportBox key={`${detail.id}:${detail.updatedAt}`} detail={detail} />}
+        {detail.can.settle && <SettleBox detail={detail} />}
         {detail.can.edit && (
           <Box title="این درخواست برای اصلاح برگشته است">
             <p className="text-sm text-ink-soft">{[...detail.events].reverse().find((e) => e.action === 'returned')?.comment}</p>
