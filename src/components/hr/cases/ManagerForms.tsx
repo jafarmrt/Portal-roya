@@ -4,7 +4,7 @@ import { usePortal } from '../../../context/PortalContext';
 import { primaryButtonClass } from '../../common/Modal';
 import { toPersianDigits } from '../../../lib/jalali';
 import { CASE_FORM_IDS, CASE_FORMS, type CaseFormId } from '../../../../shared/hrCases';
-import { type CaseSummary, type CaseView, useCases, useCaseSummary } from './caseStore';
+import { type CaseView, useCases, useCaseSummary } from './caseStore';
 import { CASE_ICONS } from './CaseFormModal';
 import { CaseProgress, CaseStatusPill, caseTitle, caseWhere } from './CaseModal';
 
@@ -38,27 +38,14 @@ const CaseCard: React.FC<{ form: CaseFormId; onStart: () => void }> = ({ form, o
   );
 };
 
-/**
- * «ویژهٔ مدیران»: the forms unit heads, deputies and HR start about their unit or a colleague. Other parts
- * add their own cards to the group as children.
- */
-export const ManagerFormsGroup: React.FC<{ summary: CaseSummary | null; onStart: (form: CaseFormId) => void; children?: React.ReactNode }> = ({ summary, onStart, children }) => {
-  if (!summary?.canStart && !children) return null;
-  return (
-    <section className="space-y-3" aria-labelledby="hr-managers-group">
-      <div>
-        <h3 id="hr-managers-group" className="text-sm font-black text-ink">
-          ویژهٔ مدیران
-        </h3>
-        <p className="text-xs text-muted">مدیران واحدها، معاونت‌ها و منابع انسانی این فرم‌ها را برای واحد خود یا همکارانشان می‌فرستند.</p>
-      </div>
-      <ul className="grid grid-cols-1 md:grid-cols-2 gap-4">
-        {children}
-        {summary?.canStart && CASE_FORM_IDS.map((form) => <CaseCard key={form} form={form} onStart={() => onStart(form)} />)}
-      </ul>
-    </section>
-  );
-};
+/** The managers' forms of the «ویژهٔ مدیران» group of the catalog, as its cards. */
+export const CaseCards: React.FC<{ onStart: (form: CaseFormId) => void }> = ({ onStart }) => (
+  <>
+    {CASE_FORM_IDS.map((form) => (
+      <CaseCard key={form} form={form} onStart={() => onStart(form)} />
+    ))}
+  </>
+);
 
 const CaseRowCard: React.FC<{ c: CaseView; onOpen: () => void }> = ({ c, onOpen }) => {
   const where = caseWhere(c);

@@ -19,6 +19,8 @@ import { ApplicationModal } from './ApplicationModal';
 import { CommitteesView } from './CommitteesView';
 import { TrackerView } from './TrackerView';
 import { OnboardingView } from './OnboardingView';
+import { HrFrame } from '../hr/HrFrame';
+import { useHrSection } from '../hr/hrSection';
 
 type View = 'waiting' | 'open' | 'approved' | 'all' | 'candidates' | 'interviews' | 'committees' | 'tracker' | 'onboarding';
 
@@ -145,7 +147,7 @@ const MyInterviewsList: React.FC<{ interviews: MyInterview[] }> = ({ interviews 
 };
 
 /** The requests this person may read, with the ones waiting on them first, and a new request for unit heads. */
-const RequestsView: React.FC = () => {
+const RequestsView: React.FC<{ framed: boolean }> = ({ framed }) => {
   const { focusId, setActiveTab, appSettings } = usePortal();
   const summary = useRecruitmentSummary();
   const { data, error } = useRequestList(true);
@@ -177,7 +179,10 @@ const RequestsView: React.FC = () => {
   const shown = requests
     .filter(VIEWS.find((v) => v.id === current)?.matches ?? (() => false))
     .sort((a, b) => Number(b.waitingOnMe) - Number(a.waitingOnMe) || b.createdAt.localeCompare(a.createdAt));
-  const openId = focusId && focusId !== 'settings' && focusId !== 'interviews' && focusId !== 'committees' && !focusId.startsWith('onboarding') ? focusId : null;
+  const openId =
+    focusId && focusId !== 'settings' && focusId !== 'new' && focusId !== 'interviews' && focusId !== 'committees' && !focusId.startsWith('onboarding') ? focusId : null;
+  // «درخواست نیرو» in «اداری و منابع انسانی» opens the form straight away.
+  const wantsNew = focusId === 'new' && Boolean(data && data.departments.length > 0);
   const tab = (id: View, label: React.ReactNode) => (
     <button
       key={id}
@@ -185,73 +190,85 @@ const RequestsView: React.FC = () => {
       role="tab"
       aria-selected={current === id}
       onClick={() => setView(id)}
-      className={`px-3 py-1.5 rounded-xl text-xs font-bold border ${current === id ? 'bg-brand-deep text-white border-brand-deep' : 'bg-white text-ink border-line-strong hover:bg-surface'}`}
+      className={`px-3 py-1.5 rounded-xl text-xs font-bold border ${current === id ? 'bg-ink text-white border-ink' : 'bg-white text-ink border-line-strong hover:bg-surface'}`}
     >
       {label}
     </button>
   );
 
+  const actions = (
+    <>
+      {featureInPreview(appSettings, 'recruitment') && !(framed && featureInPreview(appSettings, 'hrServices')) && <span className="self-center px-2 py-0.5 text-xs font-bold bg-violet-100 text-violet-800 rounded-full">پیش‌نمایش</span>}
+      {summary?.canManage && (
+        <button type="button" onClick={() => setActiveTab('recruitment', 'settings')} className={secondaryButtonClass}>
+          <Settings2 className="w-4 h-4" /> تنظیمات جذب
+        </button>
+      )}
+      {data && data.departments.length > 0 && (
+        <button type="button" onClick={() => setForm({})} className={primaryButtonClass}>
+          <Plus className="w-4 h-4" /> درخواست نیروی تازه
+        </button>
+      )}
+    </>
+  );
+
   return (
     <div className="space-y-6">
-      <PageHeader
-        icon={<Briefcase />}
-        title="جذب و استخدام"
-        description="درخواست نیرو (F-HR-010)، طرح‌ریزی مسیر جذب (F-HR-011)، متقاضیان، مصاحبه‌ها، کمیته‌ها، وضعیت جذب (F-HR-024) و جامعه‌پذیری (F-HR-033)."
-      >
-        {featureInPreview(appSettings, 'recruitment') && <span className="self-center px-2 py-0.5 text-xs font-bold bg-violet-100 text-violet-800 rounded-full">پیش‌نمایش</span>}
-        {summary?.canManage && (
-          <button type="button" onClick={() => setActiveTab('recruitment', 'settings')} className={secondaryButtonClass}>
-            <Settings2 className="w-4 h-4" /> تنظیمات جذب
-          </button>
-        )}
-        {data && data.departments.length > 0 && (
-          <button type="button" onClick={() => setForm({})} className={primaryButtonClass}>
-            <Plus className="w-4 h-4" /> درخواست نیروی تازه
-          </button>
-        )}
-      </PageHeader>
+      {/* Inside «اداری و منابع انسانی» the section's head is above; only the actions stay, beside the filters. */}
+      {!framed && (
+        <PageHeader
+          icon={<Briefcase />}
+          title="جذب و استخدام"
+          description="درخواست نیرو (F-HR-010)، طرح‌ریزی مسیر جذب (F-HR-011)، متقاضیان، مصاحبه‌ها، کمیته‌ها، وضعیت جذب (F-HR-024) و جامعه‌پذیری (F-HR-033)."
+        >
+          {actions}
+        </PageHeader>
+      )}
 
-      <div className="flex flex-wrap gap-2" role="tablist" aria-label="درخواست‌ها">
-        {VIEWS.map((v) => {
-          const count = requests.filter(v.matches).length;
-          return (
+      <div className="flex flex-wrap items-start gap-2">
+        <div className="flex flex-wrap gap-2 flex-1" role="tablist" aria-label="درخواست‌ها">
+          {VIEWS.map((v) => {
+            const count = requests.filter(v.matches).length;
+            return (
+              <button
+                key={v.id}
+                type="button"
+                role="tab"
+                aria-selected={current === v.id}
+                onClick={() => setView(v.id)}
+                className={`px-3 py-1.5 rounded-xl text-xs font-bold border ${current === v.id ? 'bg-ink text-white border-ink' : 'bg-white text-ink border-line-strong hover:bg-surface'}`}
+              >
+                {v.label} {count > 0 && <span className="opacity-80">({toPersianDigits(count)})</span>}
+              </button>
+            );
+          })}
+          {applications.length > 0 && (
             <button
-              key={v.id}
               type="button"
               role="tab"
-              aria-selected={current === v.id}
-              onClick={() => setView(v.id)}
-              className={`px-3 py-1.5 rounded-xl text-xs font-bold border ${current === v.id ? 'bg-brand-deep text-white border-brand-deep' : 'bg-white text-ink border-line-strong hover:bg-surface'}`}
+              aria-selected={current === 'candidates'}
+              onClick={() => setView('candidates')}
+              className={`px-3 py-1.5 rounded-xl text-xs font-bold border ${current === 'candidates' ? 'bg-ink text-white border-ink' : 'bg-white text-ink border-line-strong hover:bg-surface'}`}
             >
-              {v.label} {count > 0 && <span className="opacity-80">({toPersianDigits(count)})</span>}
+              متقاضیان <span className="opacity-80">({toPersianDigits(applications.length)}{reviewsWaiting > 0 ? `، ${toPersianDigits(reviewsWaiting)} منتظر شما` : ''})</span>
             </button>
-          );
-        })}
-        {applications.length > 0 && (
-          <button
-            type="button"
-            role="tab"
-            aria-selected={current === 'candidates'}
-            onClick={() => setView('candidates')}
-            className={`px-3 py-1.5 rounded-xl text-xs font-bold border ${current === 'candidates' ? 'bg-brand-deep text-white border-brand-deep' : 'bg-white text-ink border-line-strong hover:bg-surface'}`}
-          >
-            متقاضیان <span className="opacity-80">({toPersianDigits(applications.length)}{reviewsWaiting > 0 ? `، ${toPersianDigits(reviewsWaiting)} منتظر شما` : ''})</span>
-          </button>
-        )}
-        {(myInterviews?.length ?? 0) > 0 && (
-          <button
-            type="button"
-            role="tab"
-            aria-selected={current === 'interviews'}
-            onClick={() => setView('interviews')}
-            className={`px-3 py-1.5 rounded-xl text-xs font-bold border ${current === 'interviews' ? 'bg-brand-deep text-white border-brand-deep' : 'bg-white text-ink border-line-strong hover:bg-surface'}`}
-          >
-            مصاحبه‌های من <span className="opacity-80">({toPersianDigits(myInterviews!.length)}{interviewsDue > 0 ? `، ${toPersianDigits(interviewsDue)} منتظر نتیجه` : ''})</span>
-          </button>
-        )}
-        {summary?.committees && tab('committees', 'کمیته‌ها')}
-        {summary?.tracker && tab('tracker', 'وضعیت جذب (F-HR-024)')}
-        {summary?.onboarding && tab('onboarding', 'جامعه‌پذیری')}
+          )}
+          {(myInterviews?.length ?? 0) > 0 && (
+            <button
+              type="button"
+              role="tab"
+              aria-selected={current === 'interviews'}
+              onClick={() => setView('interviews')}
+              className={`px-3 py-1.5 rounded-xl text-xs font-bold border ${current === 'interviews' ? 'bg-ink text-white border-ink' : 'bg-white text-ink border-line-strong hover:bg-surface'}`}
+            >
+              مصاحبه‌های من <span className="opacity-80">({toPersianDigits(myInterviews!.length)}{interviewsDue > 0 ? `، ${toPersianDigits(interviewsDue)} منتظر نتیجه` : ''})</span>
+            </button>
+          )}
+          {summary?.committees && tab('committees', 'کمیته‌ها')}
+          {summary?.tracker && tab('tracker', 'وضعیت جذب (F-HR-024)')}
+          {summary?.onboarding && tab('onboarding', 'جامعه‌پذیری')}
+        </div>
+        {framed && <div className="flex flex-wrap gap-2">{actions}</div>}
       </div>
 
       {current === 'onboarding' ? (
@@ -287,11 +304,14 @@ const RequestsView: React.FC = () => {
           onEdit={(detail) => setForm({ request: detail })}
         />
       )}
-      {form && data && (
+      {(form || wantsNew) && data && (
         <RequestFormModal
           departments={data.departments}
-          request={form.request}
-          onClose={() => setForm(null)}
+          request={form?.request}
+          onClose={() => {
+            setForm(null);
+            if (focusId === 'new') setActiveTab('recruitment');
+          }}
           onSaved={(id) => {
             setForm(null);
             setActiveTab('recruitment', id);
@@ -306,6 +326,7 @@ const RequestsView: React.FC = () => {
 export const RecruitmentPage: React.FC = () => {
   const { focusId, isGuest } = usePortal();
   const summary = useRecruitmentSummary();
+  const { hostsRecruitment } = useHrSection();
   if (isGuest) return null;
   if (summary === null) return <p className="text-sm text-muted text-center py-10" role="status">در حال دریافت…</p>;
   if (!summary.canSee && !summary.canManage) {
@@ -317,5 +338,13 @@ export const RecruitmentPage: React.FC = () => {
       />
     );
   }
-  return focusId === 'settings' ? <RecruitmentSettingsView /> : <RequestsView />;
+  if (focusId === 'settings') return <RecruitmentSettingsView />;
+  // Once «اداری و منابع انسانی» is on, this is one tab of it.
+  return hostsRecruitment ? (
+    <HrFrame current="recruitment">
+      <RequestsView framed />
+    </HrFrame>
+  ) : (
+    <RequestsView framed={false} />
+  );
 };
