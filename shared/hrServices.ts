@@ -256,6 +256,51 @@ export function hrChain(form: HrFormId, org: Pick<OrgStructure, 'deputies'>, dep
   ];
 }
 
+// ——— Delegation («جانشین») ———
+
+/**
+ * An approver away on leave names a colleague to act for them for some days: whatever waits on the approver
+ * (a request's step, an advance list) waits on the substitute too, and either may act. What the substitute
+ * signs is marked «به جانشینی از …». One hop only: a substitute's own substitute does not act for the first.
+ */
+export interface Delegation {
+  id: string;
+  /** The approver who is away. */
+  personId: string;
+  substituteId: string;
+  /** Jalali YYYY/MM/DD, both days included. */
+  from: string;
+  to: string;
+  note: string;
+  createdBy: string;
+  createdAt: string;
+}
+export const DELEGATION_DAYS_MAX = 90;
+export const DELEGATIONS_MAX = 200;
+
+/** The stored delegations, with anything malformed dropped. */
+export function delegationsOf(stored: unknown): Delegation[] {
+  if (!Array.isArray(stored)) return [];
+  const day = /^\d{4}\/\d{2}\/\d{2}$/;
+  return stored.filter(
+    (d): d is Delegation =>
+      Boolean(d) &&
+      typeof d.id === 'string' &&
+      typeof d.personId === 'string' &&
+      typeof d.substituteId === 'string' &&
+      typeof d.from === 'string' &&
+      day.test(d.from) &&
+      typeof d.to === 'string' &&
+      day.test(d.to),
+  );
+}
+
+/** The delegations in force on `today` (Jalali). */
+export const activeDelegations = (list: Delegation[], today: string) => list.filter((d) => d.from <= today && today <= d.to);
+
+/** Whether a delegation still matters: in force now or later. */
+export const delegationCurrent = (d: Pick<Delegation, 'to'>, today: string) => d.to >= today;
+
 // ——— The section's own settings ———
 
 export interface HrSettings {
