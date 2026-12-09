@@ -2,7 +2,7 @@ import { and, asc, desc, eq, inArray, isNotNull, like, or, sql } from 'drizzle-o
 import { Router } from 'express';
 import { z } from 'zod';
 import { toJalali, toPersianDigits } from '../../shared/jalali.js';
-import { type OrgStructure, REMIND_AFTER_WORKDAYS, REMIND_HOUR } from '../../shared/hrServices.js';
+import { activeDelegations, delegationsOf, type OrgStructure, REMIND_AFTER_WORKDAYS, REMIND_HOUR } from '../../shared/hrServices.js';
 import {
   CASE_FORMS,
   CASE_ROLE_MAX,
@@ -64,6 +64,18 @@ interface Access {
   headed: string[];
   deputyOf: string[];
   departments: string[];
+  /** Today's delegations («جانشین», set in the section): the away approver → their substitute. */
+  substitutes: Map<string, string>;
+}
+
+/** Who acts for whom today, as the colleagues' own requests read it (routes/hr.ts). */
+async function loadSubstitutes(people: People) {
+  const [row] = await db.select({ hr: settings.hrServices }).from(settings).where(eq(settings.id, 'global'));
+  const map = new Map<string, string>();
+  for (const d of activeDelegations(delegationsOf(row?.hr?.delegations), toJalali(new Date()))) {
+    if (people.has(d.personId) && people.has(d.substituteId) && d.personId !== d.substituteId) map.set(d.personId, d.substituteId);
+  }
+  return map;
 }
 
 async function accessOf(viewer: SessionUser): Promise<Access> {
@@ -77,6 +89,7 @@ async function accessOf(viewer: SessionUser): Promise<Access> {
   const heads = new Map(pages.filter((p) => p.headId && people.has(p.headId)).map((p) => [p.department, p.headId!]));
   const manage = can(viewer, 'hr.manage');
   return {
+    substitutes: await loadSubstitutes(people),
     viewer,
     org,
     roles,
@@ -122,8 +135,20 @@ function idsFor(access: Access, c: Shape, who: CaseWho): string[] {
                   : who === 'ceo'
                     ? org.ceoIds
                     : roles[who];
-  return [...new Set(ids.filter((id): id is string => Boolean(id) && access.people.has(id!)))];
+  const named = ids.filter((id): id is string => Boolean(id) && access.people.has(id!));
+  // An approver away on leave is stood in for by their substitute; either may sign.
+  return [...new Set(named.flatMap((id) => [id, access.substitutes.get(id)].filter((x): x is string => Boolean(x))))];
 }
+
+/** «به جانشینی از …» when the viewer signs only as someone's substitute. */
+function standingFor(access: Access, c: Shape, who: CaseWho[]) {
+  const me = access.viewer.id;
+  const own = new Set(who.flatMap((w) => idsFor({ ...access, substitutes: new Map() }, c, w)));
+  if (own.has(me)) return '';
+  const away = [...own].filter((id) => access.substitutes.get(id) === me);
+  return away.length ? `به جانشینی از ${away.map((id) => fullName(access.people.get(id)!)).join('، ')}` : '';
+}
+const withStanding = (note: string, comment: string) => (note ? (comment ? `${note}: ${comment}` : note) : comment);
 
 const approversOf = (access: Access, c: Shape, who: CaseWho[]) => [...new Set(who.flatMap((w) => idsFor(access, c, w)))];
 
@@ -146,7 +171,12 @@ function partsOf(access: Access, c: Shape, def: CaseStepDef): Part[] | null {
     });
   }
   if (def.everyone) {
-    return approversOf(access, c, def.who).map((id) => ({ key: id, label: fullName(access.people.get(id)!), ids: [id], signers: signersAmong(c, def.who, [id]) }));
+    // Each member signs once: the member, or their substitute while they are away.
+    const members = approversOf({ ...access, substitutes: new Map() }, c, def.who);
+    return members.map((id) => {
+      const ids = [id, access.substitutes.get(id)].filter((x): x is string => Boolean(x));
+      return { key: id, label: fullName(access.people.get(id)!), ids, signers: signersAmong(c, def.who, ids) };
+    });
   }
   return null;
 }
@@ -699,7 +729,7 @@ async function decide(access: Access, c: CaseRow, input: z.infer<typeof decision
       .where(and(eq(hrCases.id, c.id), eq(hrCases.status, 'pending'), eq(hrCases.stepIndex, c.stepIndex)))
       .returning();
     if (!row) throw conflict();
-    await addEvent(row.id, viewer, status, def.key, input.comment);
+    await addEvent(row.id, viewer, status, def.key, withStanding(standingFor(access, c, def.who), input.comment));
     await tell(
       [c.requesterId, ...(status === 'rejected' ? namedReaders(c) : [])],
       c,
@@ -722,7 +752,10 @@ async function decide(access: Access, c: CaseRow, input: z.infer<typeof decision
       .where(and(eq(hrCases.id, c.id), eq(hrCases.status, 'pending'), eq(hrCases.stepIndex, c.stepIndex)))
       .returning();
     if (!row) throw conflict();
-    for (const p of mine) await addEvent(row.id, viewer, 'approved', `${def.key}:${p.key}`, input.comment);
+    for (const p of mine) {
+      const who = def.parts?.find((x) => x.key === p.key)?.who ?? def.who;
+      await addEvent(row.id, viewer, 'approved', `${def.key}:${p.key}`, withStanding(def.everyone ? (p.key === viewer.id ? '' : `به جانشینی از ${p.label}`) : standingFor(access, c, who), input.comment));
+    }
     if (!parts.every((p) => row.signatures[p.key])) return row;
     try {
       const moved = await enterStep(access, row, row.stepIndex + 1, viewer, { status: 'pending', stepIndex: row.stepIndex });
@@ -744,7 +777,7 @@ async function decide(access: Access, c: CaseRow, input: z.infer<typeof decision
   const moved = await enterStep(access, c, c.stepIndex + 1, viewer, { status: 'pending', stepIndex: c.stepIndex }, def.fields ? { stepData } : {}, {
     action: 'approved',
     step: def.key,
-    comment: input.comment,
+    comment: withStanding(standingFor(access, c, def.who), input.comment),
   });
   await announce(access, moved, viewer);
   return moved;
@@ -800,6 +833,7 @@ export async function processCaseReminders(now = new Date()) {
     ensureSettings(),
   ]);
   const access = {
+    substitutes: await loadSubstitutes(people),
     org,
     roles,
     people,

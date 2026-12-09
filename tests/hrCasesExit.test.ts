@@ -2,6 +2,7 @@ import { and, asc, eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { db, pool } from '../server/db/index';
 import { hrEvents, notifications } from '../server/db/schema';
+import { toJalali } from '../shared/jalali';
 import { createEmployee, resetDatabase, setupAdmin } from './helpers';
 
 type Agent = Awaited<ReturnType<typeof setupAdmin>>;
@@ -92,7 +93,13 @@ describe('«ویژهٔ مدیران»: salary, clearance and handover', () => {
     const half = (await m2.agent.post(`/api/hr/cases/${salaryId}/decision`).send({ decision: 'approve' }).expect(200)).body;
     expect(half).toMatchObject({ status: 'pending', waitingOnMe: false });
     await m2.agent.post(`/api/hr/cases/${salaryId}/decision`).send({ decision: 'approve' }).expect(403);
-    const done = (await m1.agent.post(`/api/hr/cases/${salaryId}/decision`).send({ decision: 'approve', comment: 'امضا' }).expect(200)).body;
+    // m1 is away: their substitute signs for them.
+    const today = toJalali(new Date());
+    await m1.agent.post('/api/hr/delegations').send({ substituteId: designer.id, from: today, to: today }).expect(201);
+    expect((await designer.agent.get(`/api/hr/cases/${salaryId}`).expect(200)).body.waitingOnMe).toBe(true);
+    const done = (await designer.agent.post(`/api/hr/cases/${salaryId}/decision`).send({ decision: 'approve', comment: 'امضا' }).expect(200)).body;
+    const signed = (await db.select().from(hrEvents).where(and(eq(hrEvents.recordId, salaryId), eq(hrEvents.step, `committee:${m1.id}` as never))))[0];
+    expect(signed.comment).toContain('به جانشینی از');
     expect(done.status).toBe('done');
     // Payroll is told and reads it now.
     expect((await lastNote(payer.id))?.title).toContain('تأیید شد');
