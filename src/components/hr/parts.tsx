@@ -138,6 +138,11 @@ export function requestTitle(r: Pick<HrRequestView, 'form' | 'data' | 'amount' |
     const d = r.data as { destination?: string };
     return `${HR_FORMS.mission.label} به ${d.destination ?? ''}`;
   }
+  if (r.form === 'insurance') {
+    const d = r.data as { dependents?: unknown[] };
+    const count = 1 + (d.dependents?.length ?? 0);
+    return `${HR_FORMS.insurance.label} برای ${toPersianDigits(count)} نفر`;
+  }
   return `${HR_FORMS.advance.label} ${formatRial(r.amount)} ریال`;
 }
 

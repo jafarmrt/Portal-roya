@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { HR_EVENT, usePortal } from '../../context/PortalContext';
 import { api } from '../../lib/api';
 import type { BatchStatus, HrAction, HrFormId, HrSettings, HrStatus, HrStep, OrgStructure } from '../../../shared/hrServices';
+import type { RatingReport, RatingScore } from '../../../shared/hrRating';
 
 export interface NamedPerson {
   id: string;
@@ -54,6 +55,8 @@ export interface HrSummary {
   /** Approved advances waiting for the next list (for HR). */
   pool: number;
   attendanceUrl: string;
+  /** The supplementary insurance's plans; [] = typed by hand. */
+  insurancePlans: string[];
   /** The person's own requests still on their way (at most five). */
   mine: HrRequestView[];
   /** Set while the part is hidden from this person. */
@@ -265,4 +268,26 @@ export function useChainPreview(form: HrFormId, subjectId: string | null) {
     [form, subjectId],
   );
   return useHrLive(true, load, `${form}:${subjectId}`);
+}
+
+// ——— The satisfaction rating (F-HR-045) ———
+
+export interface RequestRating {
+  canRate: boolean;
+  rating: { score: RatingScore; comment: string; at: string } | null;
+}
+
+/** This person's rating of a request, and whether they may give it now. */
+export function useRequestRating(id: string, enabled: boolean) {
+  const load = useCallback(() => api.get<RequestRating>(`/api/hr/requests/${encodeURIComponent(id)}/rating`), [id]);
+  return useHrLive(enabled, load, `${id}:${enabled}`);
+}
+
+/** Closed requests of this person still waiting for a rating, and the scores they gave. */
+export function useMyRatings(enabled: boolean) {
+  return useHrLive(enabled, () => api.get<{ scores: Record<string, RatingScore>; pending: string[] }>('/api/hr/ratings/mine'));
+}
+
+export function useRatingReport(enabled: boolean) {
+  return useHrLive(enabled, () => api.get<RatingReport & { months: number }>('/api/hr/ratings'));
 }

@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { usePortal } from '../../context/PortalContext';
-import { Search, Users, ExternalLink, Newspaper, Calendar, GraduationCap, Vote, PhoneCall, ArrowRight, X, FolderOpen, LifeBuoy, Building2, Banknote, Plane, FileSignature, UserPlus } from 'lucide-react';
+import { Search, Users, ExternalLink, Newspaper, Calendar, GraduationCap, Vote, PhoneCall, ArrowRight, X, FolderOpen, LifeBuoy, Building2, Banknote, Plane, FileSignature, UserPlus, ShieldPlus } from 'lucide-react';
 import { HR_FORM_IDS, HR_FORMS } from '../../../shared/hrServices';
 import { matches } from '../../lib/search';
 import { tabOn } from '../../lib/features';
@@ -153,7 +153,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({ isOpen, onClose 
           type: 'فرم' as const,
           title: `درخواست ${HR_FORMS[f].label}`,
           subtitle: `${HR_FORMS[f].code} · اداری و منابع انسانی`,
-          icon: f === 'advance' ? <Banknote className="w-4 h-4 text-emerald-700" /> : <Plane className="w-4 h-4 text-emerald-700" />,
+          icon: f === 'advance' ? <Banknote className="w-4 h-4 text-emerald-700" /> : f === 'insurance' ? <ShieldPlus className="w-4 h-4 text-emerald-700" /> : <Plane className="w-4 h-4 text-emerald-700" />,
           action: () => {
             setActiveTab('hr', `new-${f}`);
             onClose();

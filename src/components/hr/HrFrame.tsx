@@ -1,5 +1,5 @@
 import React from 'react';
-import { ClipboardList, Settings2 } from 'lucide-react';
+import { ClipboardList, Settings2, Smile } from 'lucide-react';
 import { usePortal } from '../../context/PortalContext';
 import { PageHeader } from '../common/PageHeader';
 import { secondaryButtonClass } from '../common/Modal';
@@ -50,11 +50,16 @@ export const HrFrame: React.FC<{
         title="اداری و منابع انسانی"
         description={
           hostsRecruitment
-            ? 'مساعدهٔ حقوق، مأموریت برون‌شهری، درخواست نیرو و پیگیری درخواست‌ها؛ از ارسال تا پرداخت.'
-            : 'مساعدهٔ حقوق، مأموریت برون‌شهری و پیگیری درخواست‌ها؛ از ارسال تا پرداخت.'
+            ? 'مساعدهٔ حقوق، مأموریت برون‌شهری، بیمهٔ تکمیلی، درخواست نیرو و پیگیری درخواست‌ها؛ از ارسال تا پرداخت.'
+            : 'مساعدهٔ حقوق، مأموریت برون‌شهری، بیمهٔ تکمیلی و پیگیری درخواست‌ها؛ از ارسال تا پرداخت.'
         }
       >
         {featureInPreview(appSettings, 'hrServices') && <span className="self-center px-2 py-0.5 text-xs font-bold bg-violet-100 text-violet-800 rounded-full">پیش‌نمایش</span>}
+        {summary.canPrepareList && (
+          <button type="button" onClick={() => setActiveTab('hr', 'ratings')} className={secondaryButtonClass}>
+            <Smile className="w-4 h-4" /> رضایت همکاران
+          </button>
+        )}
         {summary.canManage && (
           <button type="button" onClick={() => setActiveTab('hr', 'settings')} className={secondaryButtonClass}>
             <Settings2 className="w-4 h-4" /> تنظیمات

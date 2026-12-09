@@ -20,6 +20,7 @@ import {
 import { PeoplePicker } from '../recruitment/parts';
 import { DeputyEditor, newDeputyship, UnitTable } from '../recruitment/RecruitmentSettingsView';
 import { hrChanged, type HrSettingsView as SettingsData, useHrSettings } from './hrStore';
+import { InsurancePlansEditor } from './InsurancePlansEditor';
 import { CaseRolesCard } from './cases/CaseRolesCard';
 import { DelegationsAdmin } from './Delegations';
 
@@ -218,6 +219,10 @@ export const HrSettingsView: React.FC = () => {
           </div>
         </div>
         <p className="text-xs text-muted">سقف مساعده نصف حقوق ناخالص ماه است. پرتال آن را فقط به همکار و به منابع انسانی یادآوری می‌کند و منابع انسانی هنگام تأیید خودش بررسی می‌کند.</p>
+      </Card>
+
+      <Card title="بیمهٔ تکمیلی (F-HR-032)" hint="طرح‌هایی که همکاران برای خودشان و افراد تحت تکفل انتخاب می‌کنند. فرم را مدیر اداری و منابع انسانی بررسی و ثبت می‌کند.">
+        <InsurancePlansEditor plans={hr.insurancePlans ?? []} onChange={(insurancePlans) => setHr({ ...hr, insurancePlans })} readOnly={readOnly} />
       </Card>
 
       <Card title="جانشین‌ها" hint="کسی که در مرخصی است جانشین می‌گذارد تا کارهای منتظر او در کارتابل جانشین هم بیاید. هر کس جانشین خودش را در کارتابل می‌گذارد؛ این‌جا منابع انسانی برای هر همکار هم می‌گذارد. این بخش بی‌نیاز از «ذخیره» همان لحظه ثبت می‌شود.">

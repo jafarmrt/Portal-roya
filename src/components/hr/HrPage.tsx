@@ -1,13 +1,14 @@
 import React, { useMemo, useState } from 'react';
 import toast from 'react-hot-toast';
-import { AlertTriangle, Banknote, CalendarClock, CheckCheck, ExternalLink, FileText, Inbox, Plane, Plus, UserPlus, UserRound } from 'lucide-react';
+import { AlertTriangle, Banknote, CalendarClock, CheckCheck, ExternalLink, FileText, Inbox, Plane, Plus, ShieldPlus, Smile, UserPlus, UserRound } from 'lucide-react';
 import { usePortal } from '../../context/PortalContext';
 import { EmptyState } from '../common/Placeholder';
 import { primaryButtonClass, secondaryButtonClass } from '../common/Modal';
 import { api, errorMessage } from '../../lib/api';
 import { toPersianDigits } from '../../lib/jalali';
 import { BULK_FORMS, formatRial, HR_FORMS, type HrFormId } from '../../../shared/hrServices';
-import { hrChanged, type HrRequestView, type HrSummary, useHrRequests, useHrSummary } from './hrStore';
+import { hrChanged, type HrRequestView, type HrSummary, useHrRequests, useHrSummary, useMyRatings } from './hrStore';
+
 import { HrStatusPill, ProgressLine, requestTitle, whereItIs } from './parts';
 import { HrFormModal } from './HrFormModal';
 import { HrRequestModal } from './HrRequestModal';
@@ -19,13 +20,16 @@ import { CaseFormModal } from './cases/CaseFormModal';
 import { CaseModal } from './cases/CaseModal';
 import { CaseCards, CaseList, useManagerCases } from './cases/ManagerForms';
 import { HrFrame, type HrTab } from './HrFrame';
+import { InsuranceFormModal } from './InsuranceFormModal';
+import { RatingReportModal } from './RatingParts';
+import { RATING_LABELS, type RatingScore } from '../../../shared/hrRating';
 import { useHrSection } from './hrSection';
 import { DelegationBar } from './Delegations';
 
 type Tab = Exclude<HrTab, 'recruitment'>;
 type InboxView = 'waiting' | 'open' | 'all';
 
-const FORM_ICONS: Record<HrFormId, React.ReactNode> = { advance: <Banknote className="w-6 h-6" />, mission: <Plane className="w-6 h-6" /> };
+const FORM_ICONS: Record<HrFormId, React.ReactNode> = { advance: <Banknote className="w-6 h-6" />, mission: <Plane className="w-6 h-6" />, insurance: <ShieldPlus className="w-6 h-6" /> };
 
 /** One card of the catalog: what it is for, how long it takes, and why it cannot be sent now. */
 const CatalogCard: React.FC<{ icon: React.ReactNode; title: string; meta: string; hint: string; blocked?: string | null; action: string; onStart: () => void }> = ({
@@ -92,6 +96,7 @@ const Catalog: React.FC<{
       <ul className="grid grid-cols-1 md:grid-cols-2 gap-4">
         <FormCard form="advance" blocked={summary.forms.advance.blocked} onStart={() => onStart('advance')} />
         <FormCard form="mission" blocked={summary.forms.mission.blocked} onStart={() => onStart('mission')} />
+        <FormCard form="insurance" blocked={summary.forms.insurance?.blocked ?? null} onStart={() => onStart('insurance')} />
       </ul>
     </section>
     {managers && (
@@ -147,7 +152,12 @@ const Catalog: React.FC<{
   );
 };
 
-const RequestCard: React.FC<{ request: HrRequestView; onOpen: () => void; selectable?: { checked: boolean; onChange: (v: boolean) => void } }> = ({ request: r, onOpen, selectable }) => {
+const RequestCard: React.FC<{ request: HrRequestView; onOpen: () => void; selectable?: { checked: boolean; onChange: (v: boolean) => void }; rating?: RatingScore | 'pending' }> = ({
+  request: r,
+  onOpen,
+  selectable,
+  rating,
+}) => {
   const where = whereItIs(r);
   return (
     <li className={`flex items-stretch rounded-2xl border bg-white transition-colors hover:border-red-300 ${where.mine ? 'border-amber-300' : 'border-line'}`}>
@@ -174,6 +184,15 @@ const RequestCard: React.FC<{ request: HrRequestView; onOpen: () => void; select
               <AlertTriangle className="w-3.5 h-3.5" /> نیاز به تنظیم
             </span>
           )}
+          {rating === 'pending' ? (
+            <span className="flex items-center gap-1 px-2 py-0.5 rounded-full bg-violet-100 text-violet-900 text-xs font-bold">
+              <Smile className="w-3.5 h-3.5" /> امتیاز بدهید
+            </span>
+          ) : rating ? (
+            <span className="flex items-center gap-1 text-xs text-muted">
+              <Smile className="w-3.5 h-3.5" /> نظر شما: {RATING_LABELS[rating]}
+            </span>
+          ) : null}
         </div>
       </button>
     </li>
@@ -278,6 +297,8 @@ const Inbox_: React.FC<{ requests: HrRequestView[]; open: (id: string) => void; 
 
 const MyRequests: React.FC<{ requests: HrRequestView[]; open: (id: string) => void; onNew: () => void; extra?: React.ReactNode }> = ({ requests, open, onNew, extra }) => {
   const mine = requests.filter((r) => r.mine).sort(order);
+  const { data: ratings } = useMyRatings(mine.length > 0);
+  const ratingOf = (id: string): RatingScore | 'pending' | undefined => (ratings?.pending.includes(id) ? 'pending' : ratings?.scores[id]);
   if (mine.length === 0 && extra) return <div className="space-y-3" role="tabpanel">{extra}</div>;
   if (mine.length === 0) {
     return (
@@ -297,7 +318,7 @@ const MyRequests: React.FC<{ requests: HrRequestView[]; open: (id: string) => vo
       {extra}
       <ul className="space-y-3">
         {mine.map((r) => (
-          <RequestCard key={r.id} request={r} onOpen={() => open(r.id)} />
+          <RequestCard key={r.id} request={r} onOpen={() => open(r.id)} rating={ratingOf(r.id)} />
         ))}
       </ul>
     </div>
@@ -332,8 +353,10 @@ const HrHome: React.FC<{ summary: HrSummary }> = ({ summary }) => {
           : myOpen
             ? 'mine'
             : 'new');
-  const requestId = focusId && !['new', 'mine', 'inbox', 'list', 'settings', 'new-advance', 'new-mission'].includes(focusId) && !batchId && !caseId ? focusId : null;
-  const newForm: HrFormId | null = focusId === 'new-advance' ? 'advance' : focusId === 'new-mission' ? 'mission' : null;
+  const requestId = focusId && !['new', 'mine', 'inbox', 'list', 'settings', 'ratings', 'new-advance', 'new-mission', 'new-insurance'].includes(focusId) && !batchId && !caseId ? focusId : null;
+  const newForm: HrFormId | null = focusId === 'new-advance' ? 'advance' : focusId === 'new-mission' ? 'mission' : focusId === 'new-insurance' ? 'insurance' : null;
+  // A new insurance form starts from the colleague's last one: the family and the account rarely change.
+  const lastInsurance = requests.find((r) => r.mine && r.form === 'insurance' && r.subject.id === r.requester.id);
   const openRequest = (id: string) => setActiveTab('hr', id);
   const start = (f: HrFormId) => setForm({ form: f });
 
@@ -393,7 +416,24 @@ const HrHome: React.FC<{ summary: HrSummary }> = ({ summary }) => {
         />
       )}
       {batchId && <BatchModal id={batchId} onClose={() => setActiveTab('hr')} onOpenRequest={openRequest} />}
-      {(form || newForm) && (
+      {focusId === 'ratings' && summary.canPrepareList && <RatingReportModal onClose={() => setActiveTab('hr')} />}
+      {(form?.form ?? newForm) === 'insurance' && (
+        <InsuranceFormModal
+          summary={summary}
+          request={form?.request}
+          previous={lastInsurance}
+          onClose={() => {
+            setForm(null);
+            if (newForm) setActiveTab('hr');
+          }}
+          onSaved={(id) => {
+            setForm(null);
+            setTab('mine');
+            setActiveTab('hr', id);
+          }}
+        />
+      )}
+      {(form || newForm) && (form?.form ?? newForm) !== 'insurance' && (
         <HrFormModal
           form={form?.form ?? newForm!}
           summary={summary}

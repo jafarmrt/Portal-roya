@@ -1,6 +1,6 @@
 import React, { useId, useState } from 'react';
 import toast from 'react-hot-toast';
-import { AlertTriangle, Ban, Banknote, Check, CheckCircle2, Pencil, Plane, Printer, Receipt, RotateCcw, Scale, XCircle } from 'lucide-react';
+import { AlertTriangle, Ban, Banknote, Check, CheckCircle2, Pencil, Plane, Printer, Receipt, RotateCcw, Scale, ShieldPlus, XCircle } from 'lucide-react';
 import { Modal, inputClass, labelClass, primaryButtonClass, secondaryButtonClass } from '../common/Modal';
 import { PrintPortal } from '../common/PrintSheet';
 import { usePortal } from '../../context/PortalContext';
@@ -29,7 +29,9 @@ import {
 import { hrChanged, type HrRequestDetail, useHrRequest } from './hrStore';
 import { AmountInput, HrStatusPill, monthLabel, ProgressLine, requestTitle, tripOver, whereItIs } from './parts';
 import { CostRows, emptyCost, filledCosts } from './CostRows';
-import { AdvanceSheet, MissionSheet } from './HrSheets';
+import { AdvanceSheet, InsuranceSheet, MissionSheet } from './HrSheets';
+import { InsuranceDetails } from './InsuranceDetails';
+import { RatingBox } from './RatingParts';
 
 const Field: React.FC<{ label: string; children: React.ReactNode; wide?: boolean }> = ({ label, children, wide }) => (
   <div className={wide ? 'sm:col-span-2' : undefined}>
@@ -47,6 +49,7 @@ const Box: React.FC<{ title: string; tone?: 'amber' | 'plain'; children: React.R
 
 /** What the request asks for: for an advance the months, for a mission the trip and its costs. */
 const Details: React.FC<{ detail: HrRequestDetail }> = ({ detail }) => {
+  if (detail.form === 'insurance') return <InsuranceDetails detail={detail} />;
   const changed = detail.amount !== detail.requestedAmount;
   const amountField = (
     <Field label={detail.form === 'advance' ? 'مبلغ مساعده' : 'مساعدهٔ مأموریت'}>
@@ -503,7 +506,7 @@ export const HrRequestModal: React.FC<{ id: string; onClose: () => void; onEdit:
     <Modal
       title={requestTitle(detail)}
       subtitle={`شمارهٔ ${toPersianDigits(detail.number)} · ${info.code} · ${toPersianDigits(detail.requestDate)}`}
-      icon={detail.form === 'advance' ? <Banknote className="w-5 h-5" /> : <Plane className="w-5 h-5" />}
+      icon={detail.form === 'advance' ? <Banknote className="w-5 h-5" /> : detail.form === 'insurance' ? <ShieldPlus className="w-5 h-5" /> : <Plane className="w-5 h-5" />}
       onClose={onClose}
       size="lg"
       footer={
@@ -546,6 +549,8 @@ export const HrRequestModal: React.FC<{ id: string; onClose: () => void; onEdit:
           </Box>
         )}
 
+        <RatingBox requestId={detail.id} enabled={detail.mine && (detail.status === 'done' || detail.status === 'rejected')} />
+
         <Details detail={detail} />
 
         <section className="space-y-2">
@@ -555,7 +560,9 @@ export const HrRequestModal: React.FC<{ id: string; onClose: () => void; onEdit:
 
         {detail.can.cancel && <CancelBox detail={detail} onDone={onClose} />}
       </div>
-      <PrintPortal>{detail.form === 'advance' ? <AdvanceSheet detail={detail} /> : <MissionSheet detail={detail} />}</PrintPortal>
+      <PrintPortal>
+        {detail.form === 'advance' ? <AdvanceSheet detail={detail} /> : detail.form === 'insurance' ? <InsuranceSheet detail={detail} /> : <MissionSheet detail={detail} />}
+      </PrintPortal>
     </Modal>
   );
 };
