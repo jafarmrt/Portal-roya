@@ -72,6 +72,10 @@ export interface HrRequestView {
   nextListDate: string | null;
   paymentRef: string;
   paidAt: string | null;
+  /** The mission advance the colleague received (0 until finance recorded the payment). */
+  advancePaid: number;
+  /** After the trip's report: what finance settles (positive: paid to the colleague; negative: returned). */
+  balance: number | null;
   formCode: string;
   formRevision: string;
   createdAt: string;
@@ -91,7 +95,20 @@ export interface HrEventView {
 
 export interface HrRequestDetail extends HrRequestView {
   events: HrEventView[];
-  can: { decide: boolean; setAmount: boolean; pay: boolean; receive: boolean; edit: boolean; cancel: boolean };
+  can: {
+    decide: boolean;
+    setAmount: boolean;
+    /** Lower the approved costs of a mission's settlement. */
+    setApproved: boolean;
+    pay: boolean;
+    receive: boolean;
+    /** Send (or correct) the settlement report after the trip. */
+    report: boolean;
+    /** Record the final settlement in finance. */
+    settle: boolean;
+    edit: boolean;
+    cancel: boolean;
+  };
 }
 
 export interface BatchView {
