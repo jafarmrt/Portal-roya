@@ -224,13 +224,40 @@ function merge<T extends { id: string; at: string }>(fresh: T[], freshNext: stri
   return older.length > 0 ? { items: [...fresh, ...older], next: oldNext } : { items: fresh, next: freshNext };
 }
 
+// The colleague's own choices («یادآوری ماهانه»، how they would rather be thanked) show at once. A wallet
+// that was asked for before a choice, or while one is on its way to the server, is older than the choice
+// and must not undo it on the screen.
+let walletChoices = 0;
+let walletSaving = 0;
+const keepChoices = (wallet: Wallet, asked: number): Wallet =>
+  state.wallet && (asked !== walletChoices || walletSaving > 0) ? { ...wallet, preference: state.wallet.preference, reminders: state.wallet.reminders } : wallet;
+
+/** Shows a choice at once and saves it; when saving fails, the wallet is read again from the server. */
+async function saveChoice(choice: Partial<Pick<Wallet, 'preference' | 'reminders'>>, save: () => Promise<unknown>, saved: string) {
+  if (state.wallet) set({ wallet: { ...state.wallet, ...choice } });
+  walletChoices++;
+  walletSaving++;
+  let failed = false;
+  try {
+    await save();
+    toast.success(saved);
+  } catch (err) {
+    failed = true;
+    toast.error(errorMessage(err));
+  } finally {
+    walletSaving--;
+  }
+  if (failed) void loadThanks();
+}
+
 /** Loads the wallet and both lists; quiet on failure (the card simply stays as it was). */
 export async function loadThanks() {
+  const asked = walletChoices;
   try {
     const [wallet, mine] = await Promise.all([api.get<Wallet>('/api/recognitions/wallet'), api.get<Mine>('/api/recognitions/mine')]);
     const received = merge(mine.received, mine.receivedNext, state.received, state.receivedNext);
     const given = merge(mine.given, mine.givenNext, state.given, state.givenNext);
-    set({ wallet, received: received.items, receivedNext: received.next, given: given.items, givenNext: given.next, loaded: true });
+    set({ wallet: keepChoices(wallet, asked), received: received.items, receivedNext: received.next, given: given.items, givenNext: given.next, loaded: true });
   } catch {
     // The part may have been switched off meanwhile; the settings signal hides it.
   }
@@ -393,28 +420,14 @@ export async function withdrawThanks(id: string) {
   }
 }
 
-/** Switches the colleague's two monthly reminders on or off. */
 /** «قدردانی از من را…»: how the colleague would rather be thanked by others. */
-export async function setThanksPreference(preference: RecognitionPreference) {
-  if (state.wallet) set({ wallet: { ...state.wallet, preference } });
-  try {
-    await api.put('/api/recognitions/preference', { preference });
-    toast.success('ذخیره شد. همکاران این را موقع قدردانی از شما می‌بینند.');
-  } catch (err) {
-    toast.error(errorMessage(err));
-    void loadThanks();
-  }
+export function setThanksPreference(preference: RecognitionPreference) {
+  return saveChoice({ preference }, () => api.put('/api/recognitions/preference', { preference }), 'ذخیره شد. همکاران این را موقع قدردانی از شما می‌بینند.');
 }
 
-export async function setThanksReminders(on: boolean) {
-  if (state.wallet) set({ wallet: { ...state.wallet, reminders: on } });
-  try {
-    await api.put('/api/recognitions/reminders', { on });
-    toast.success(on ? 'یادآوری‌های ماهانهٔ سپاس روشن شد.' : 'یادآوری‌های ماهانهٔ سپاس خاموش شد.');
-  } catch (err) {
-    toast.error(errorMessage(err));
-    void loadThanks();
-  }
+/** Switches the colleague's two monthly reminders on or off. */
+export function setThanksReminders(on: boolean) {
+  return saveChoice({ reminders: on }, () => api.put('/api/recognitions/reminders', { on }), on ? 'یادآوری‌های ماهانهٔ سپاس روشن شد.' : 'یادآوری‌های ماهانهٔ سپاس خاموش شد.');
 }
 
 /** «من هم»: a few coins of one's own on a card of the wall; true when they went. */

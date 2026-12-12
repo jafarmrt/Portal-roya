@@ -279,6 +279,23 @@ test.describe('«سپاس»: giving, receiving and the wall', () => {
     await sara.page.reload();
     await expect(reminders).not.toBeChecked();
     await reminders.check();
+    await expect(sara.page.getByText('یادآوری‌های ماهانهٔ سپاس روشن شد.')).toBeVisible();
+    // A wallet asked for before the choice (the server said something changed) arrives after it: it is
+    // older than the choice and does not put the box back.
+    await sara.page.route('**/api/recognitions/wallet', async (route) => {
+      const response = await route.fetch();
+      await new Promise((resolve) => setTimeout(resolve, 1500));
+      await route.fulfill({ response });
+    });
+    const asked = sara.page.waitForRequest('**/api/recognitions/wallet');
+    await sara.page.evaluate(() => window.dispatchEvent(new Event('portal:thanks')));
+    await asked;
+    const answered = sara.page.waitForResponse('**/api/recognitions/wallet');
+    await reminders.uncheck();
+    await answered;
+    await expect(reminders).not.toBeChecked();
+    await sara.page.unroute('**/api/recognitions/wallet');
+    await reminders.check();
 
     // A colleague without the permission has no such button and no such page.
     await sara.page.goto('/#thanks');
