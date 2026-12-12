@@ -1,6 +1,7 @@
 import { eq } from 'drizzle-orm';
 import { Router } from 'express';
 import { toPersianDigits } from '../../shared/jalali.js';
+import { teamPhotos } from '../../shared/specialEvents.js';
 import { audit } from '../audit.js';
 import { can } from '../auth.js';
 import { db } from '../db/index.js';
@@ -22,6 +23,8 @@ type View = Awaited<ReturnType<typeof eventView>>;
 const esc = (text: string) => text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 const list = (items: string[]) => (items.length ? `<ul>${items.map((i) => `<li>${i}</li>`).join('')}</ul>` : '');
 const MEDALS = ['🥇', '🥈', '🥉'];
+/** Team photos the closing news carries at most (the publishers may take some out). */
+const CLOSING_PHOTOS = 12;
 
 /** The report of the night as news HTML, from what the page shows. */
 export function closingReport(ev: Pick<EventRow, 'title' | 'programDate' | 'programPlace'>, view: View) {
@@ -40,6 +43,16 @@ export function closingReport(ev: Pick<EventRow, 'title' | 'programDate' | 'prog
       return `${esc(c.icon)} <strong>${esc(c.title)}</strong>: ${who}`;
     });
   if (champions.length) parts.push(`<h3>قهرمان‌ها</h3>${list(champions)}`);
+
+  // «عکس گروه‌ها»: each team's own photo with its people, the champions first.
+  const photos = teamPhotos(view.competitions)
+    .sort((a, b) => b.championOf.length - a.championOf.length)
+    .slice(0, CLOSING_PHOTOS);
+  if (photos.length) {
+    parts.push(
+      `<h3>عکس گروه‌ها</h3>${photos.map((p) => `<p><img src="${esc(p.photo)}" alt="عکس گروه ${esc(p.name)}"></p><p><strong>${esc(p.name)}</strong>: ${names(p.members)}</p>`).join('')}`,
+    );
+  }
 
   const awards = view.awards.filter((a) => a.stage === 'revealed' && a.winnerId).map((a) => `${esc(a.icon)} <strong>${esc(a.title)}</strong>: ${name(a.winnerId)}`);
   if (awards.length) parts.push(`<h3>انتخاب‌های یلدا</h3>${list(awards)}`);

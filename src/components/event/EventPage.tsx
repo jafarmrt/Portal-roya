@@ -13,6 +13,7 @@ import { FalCard, ScheduleCard } from './NightSection';
 import { QuizEditor, QuizPlayCard } from './QuizSection';
 import { WheelCard, WishesCard, WishesModeration } from './WishesSection';
 import { ClosingNewsCard, KidGuessCard, KidPhotoCard } from './KidSection';
+import { TeamPhotosCard } from './TeamPhotos';
 import { Countdown, JuryStrip, NowCard } from './EventParts';
 import { CreateEventForm, EventSettings } from './EventSettings';
 import { OrganizerConsole } from './OrganizerConsole';
@@ -44,6 +45,7 @@ const FOCUS_IDS: Record<string, string> = {
   wishes: 'event-wishes',
   wheel: 'event-wheel',
   kid: 'event-kid',
+  photos: 'event-team-photos',
 };
 
 const Hero: React.FC<{ view: EventView }> = ({ view }) => {
@@ -141,6 +143,8 @@ export const EventPage: React.FC = () => {
   const sections = SECTIONS.filter((s) => (s.id === 'console' || s.id === 'remote' ? me.referee : s.id === 'settings' ? view.canManage : true));
   const current = sections.some((s) => s.id === section) ? section : 'competitions';
   const juryShown = event.phase !== 'signup' || me.referee;
+  // Once the night is over the photos are what people come back for, so they lead the page.
+  const photosFirst = event.phase === 'memories' || event.phase === 'ended';
 
   const jump = (target: string) => {
     if (target === 'console' || target === 'objections') {
@@ -187,6 +191,7 @@ export const EventPage: React.FC = () => {
       {current === 'competitions' && (
         <div className="space-y-4">
           {juryShown && <JuryStrip view={view} />}
+          {photosFirst && <TeamPhotosCard view={view} />}
           <ScheduleCard view={view} />
           <PredictionsSection view={view} />
           <GuessCard key={view.guess ? 'on' : 'off'} view={view} />
@@ -205,6 +210,7 @@ export const EventPage: React.FC = () => {
             </button>
           )}
           {isGuest && <p className="text-xs text-muted text-center">برای ثبت‌نام در مسابقه‌ها وارد حساب کاربری شوید.</p>}
+          {!photosFirst && <TeamPhotosCard view={view} />}
           <AwardsSection view={view} />
         </div>
       )}

@@ -5,11 +5,11 @@ import { CompetitionBoard } from './Standings';
 import { JuryStrip, countdownText } from './EventParts';
 import { EntryPicture, PersonAvatar, YALDA, entryName, heroStyle, isReady, performanceLine, scoreLine, sidesLine } from './eventUi';
 import { playChime, playTick } from '../../lib/sound';
-import { HAFEZ_FAL, WHEEL_SPIN_MS, programStart, rankingTable, timerLeft, wheelPosition, type ScreenState } from '../../../shared/specialEvents';
+import { HAFEZ_FAL, TEAM_PHOTO_SECONDS, WHEEL_SPIN_MS, programStart, rankingTable, teamPhotos, timerLeft, wheelPosition, type ScreenState } from '../../../shared/specialEvents';
 import { Couplet, useScheduleNow } from './NightSection';
 import { QuizOptions, useQuizLeft } from './QuizSection';
 import { toPersianDigits } from '../../lib/jalali';
-import type { EventCompetition, EventView } from './types';
+import type { EventCompetition, EventEntry, EventView } from './types';
 
 // The big screen in the hall (an Android touch TV). It has no account: it shows a 4-digit code until an
 // organizer types it on their phone, then only follows what the remote picks. Everything is read here.
@@ -40,6 +40,17 @@ function useTimer(screen: ScreenState | null, offset: number) {
 const Big: React.FC<{ children: React.ReactNode; className?: string }> = ({ children, className = '' }) => (
   <div className={`flex-1 min-h-0 flex flex-col items-center justify-center text-center gap-6 px-[4vw] ${className}`}>{children}</div>
 );
+
+/**
+ * A team on stage: its own photo when it has put one up (as high as the badge would be, and wider),
+ * otherwise its badge or the player's picture.
+ */
+const StagePicture: React.FC<{ entry: EventEntry | undefined; people: EventView['people']; height: string; badge: string }> = ({ entry, people, height, badge }) =>
+  entry?.photo ? (
+    <img src={fileUrl(entry.photo)} alt="" className={`${height} w-auto max-w-[36vw] rounded-[2vw] object-cover shrink-0 shadow-2xl`} />
+  ) : (
+    <EntryPicture entry={entry} people={people} fileUrl={fileUrl} className={`${height} ${badge}`} />
+  );
 
 const Welcome: React.FC<{ view: EventView; offset: number }> = ({ view, offset }) => {
   const [, tick] = useState(0);
@@ -89,7 +100,7 @@ const StageMatch: React.FC<{ view: EventView; competition: EventCompetition | un
           {competition.icon} {competition.title} · {match.roundName} از {toPersianDigits(competition.matches.length)}
           {match.live && !match.done && <span className="ms-4 inline-flex items-center gap-2 text-red-400"><span className="w-[1vw] h-[1vw] rounded-full bg-red-500 animate-pulse" />زنده</span>}
         </p>
-        <EntryPicture entry={entry} people={view.people} fileUrl={fileUrl} className="w-[18vw] h-[18vw] rounded-[3vw] text-[11vw]" />
+        <StagePicture entry={entry} people={view.people} height="h-[18vw]" badge="w-[18vw] rounded-[3vw] text-[11vw]" />
         <p className="text-[4vw] font-black leading-tight">{entryName(entry, view.people)}</p>
         {competition.kind === 'team' && entry && <p className="text-[1.8vw] opacity-75">{entry.members.map((id) => view.people[id]?.firstName).join('، ')}</p>}
         {match.done ? (
@@ -115,7 +126,7 @@ const StageMatch: React.FC<{ view: EventView; competition: EventCompetition | un
     const won = match.winnerId && match.winnerId === entryId;
     return (
       <div className={`flex-1 min-w-0 flex flex-col items-center gap-4 ${match.winnerId && !won ? 'opacity-50' : ''}`}>
-        <EntryPicture entry={entry} people={view.people} fileUrl={fileUrl} className="w-[16vw] h-[16vw] rounded-[3vw] text-[10vw]" />
+        <StagePicture entry={entry} people={view.people} height="h-[16vw]" badge="w-[16vw] rounded-[3vw] text-[10vw]" />
         <p className="text-[3.4vw] font-black leading-tight max-w-full break-words">
           {entryName(entry, view.people)} {won && <Crown className="inline w-[3vw] h-[3vw]" style={{ color: YALDA.gold }} aria-label="برنده" />}
         </p>
@@ -510,6 +521,49 @@ const KidScene: React.FC<{ view: EventView }> = ({ view }) => {
   );
 };
 
+/** «عکس گروه‌ها»: the teams' own photos, one at a time, with the team's name and people. */
+const TeamsScene: React.FC<{ view: EventView }> = ({ view }) => {
+  const photos = teamPhotos(view.competitions);
+  const [turn, setTurn] = useState(0);
+  useEffect(() => {
+    if (photos.length <= 1) return undefined;
+    const t = window.setInterval(() => setTurn((n) => n + 1), TEAM_PHOTO_SECONDS * 1000);
+    return () => window.clearInterval(t);
+  }, [photos.length]);
+  if (photos.length === 0) {
+    return (
+      <Big>
+        <p className="text-[10vw] leading-none" aria-hidden>
+          📸
+        </p>
+        <h2 className="text-[5vw] font-black">عکس گروه‌ها</h2>
+        <p className="text-[2.4vw] opacity-85 max-w-[70vw] leading-relaxed">یک عکس دسته‌جمعی از تیمتان بگیرید و در پرتال، صفحهٔ رویداد، کارت مسابقه بگذارید تا اینجا بیاید.</p>
+      </Big>
+    );
+  }
+  const item = photos[turn % photos.length];
+  const titles = view.competitions.filter((c) => item.competitionIds.includes(c.id));
+  return (
+    <Big className="gap-[1.4vw]">
+      <p className="text-[2.2vw] font-bold" style={{ color: YALDA.gold }}>
+        📸 عکس گروه‌ها
+        {photos.length > 1 && (
+          <span className="ms-[1.5vw] opacity-80 tabular-nums">
+            {toPersianDigits((turn % photos.length) + 1)} از {toPersianDigits(photos.length)}
+          </span>
+        )}
+      </p>
+      <img key={item.photo} src={fileUrl(item.photo)} alt="" className="max-h-[56vh] max-w-[84vw] rounded-[2vw] object-contain shadow-2xl animate-[envelope-open_700ms_ease-out]" />
+      <p className="text-[4.4vw] font-black leading-tight">
+        {item.championOf.length > 0 && <Crown className="inline w-[3.4vw] h-[3.4vw] me-[1vw]" style={{ color: YALDA.gold }} aria-label="قهرمان" />}
+        {item.name}
+      </p>
+      <p className="text-[1.8vw] opacity-80 max-w-[84vw]">{item.members.map((id) => view.people[id]?.firstName ?? '').filter(Boolean).join('، ')}</p>
+      <p className="text-[1.6vw] opacity-70">{titles.map((c) => `${c.icon} ${c.title}`).join('، ')}</p>
+    </Big>
+  );
+};
+
 const Today: React.FC<{ view: EventView }> = ({ view }) => {
   const rows = view.competitions
     .flatMap((c) => c.matches.filter((m) => isReady(c, m) && (m.onStage || m.day === view.event.programDate)).map((m) => ({ c, m })))
@@ -554,7 +608,12 @@ const Champion: React.FC<{ view: EventView; competition: EventCompetition | unde
               <p className="text-[2.4vw] font-bold" style={{ color: YALDA.gold }}>
                 قهرمان {c.title}
               </p>
-              <EntryPicture entry={entry} people={view.people} fileUrl={fileUrl} className={`${list.length > 1 ? 'w-[12vw] h-[12vw] text-[8vw]' : 'w-[22vw] h-[22vw] text-[14vw]'} rounded-[3vw]`} />
+              <StagePicture
+                entry={entry}
+                people={view.people}
+                height={list.length > 1 ? 'h-[12vw]' : 'h-[22vw]'}
+                badge={`${list.length > 1 ? 'w-[12vw] text-[8vw]' : 'w-[22vw] text-[14vw]'} rounded-[3vw]`}
+              />
               <p className={`${list.length > 1 ? 'text-[3vw]' : 'text-[5vw]'} font-black`}>{entryName(entry, view.people)}</p>
               {c.kind === 'team' && entry && <p className="text-[1.8vw] opacity-80">{entry.members.map((id) => view.people[id]?.name).join('، ')}</p>}
             </div>
@@ -614,6 +673,8 @@ const Scene: React.FC<{ view: EventView; screen: ScreenState; offset: number; ti
       return <GuessScene view={view} />;
     case 'wishes':
       return <WishesScene view={view} />;
+    case 'teams':
+      return <TeamsScene view={view} />;
     case 'wheel':
       return <WheelScene view={view} offset={offset} started={started} />;
     case 'kid':

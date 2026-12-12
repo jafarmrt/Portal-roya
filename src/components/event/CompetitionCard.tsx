@@ -9,8 +9,10 @@ import { ObjectionModal } from './ObjectionModal';
 import { ResultModal } from './ResultModal';
 import { TeamModal } from './TeamModal';
 import { CompetitionFormModal } from './CompetitionFormModal';
+import { MyTeamPhoto, TeamPhotoViewer, photoOfEntry, useTeamPhoto } from './TeamPhotos';
+import { FileUpload, IMAGE_ACCEPT } from '../common/FileUpload';
 import { EntryPicture, api, entryName, knockedOut, nextMatchOf, useEventAction } from './eventUi';
-import { FORMATS, RANK_BY, SCORINGS, STAGE_POLICIES, TIE_RULES } from '../../../shared/specialEvents';
+import { FORMATS, RANK_BY, SCORINGS, STAGE_POLICIES, TIE_RULES, teamPhotoOpen } from '../../../shared/specialEvents';
 import { toPersianDigits } from '../../lib/jalali';
 import type { EventCompetition, EventMatch, EventView } from './types';
 
@@ -25,6 +27,8 @@ export const CompetitionCard: React.FC<{ view: EventView; competition: EventComp
   const [resultFor, setResultFor] = useState<EventMatch | null>(null);
   const [objectionFor, setObjectionFor] = useState<EventMatch | null>(null);
   const [showEntries, setShowEntries] = useState(false);
+  const [photoFor, setPhotoFor] = useState<string | null>(null);
+  const teamPhoto = useTeamPhoto();
   const me = currentUser?.id;
   const team = competition.kind === 'team';
   const { event, me: roles } = view;
@@ -186,6 +190,8 @@ export const CompetitionCard: React.FC<{ view: EventView; competition: EventComp
             <p className="text-xs text-muted">شما داور رویداد هستید و در مسابقات شرکت نمی‌کنید.</p>
           ) : null}
 
+          {myEntry && <MyTeamPhoto view={view} competition={competition} entry={myEntry} />}
+
           {nextMatch && competition.bracketVisible && (
             <div>
               <p className="text-xs font-black text-ink-soft mb-1.5">{ranking ? 'نوبت اجرای من' : 'بازی بعدی من'}</p>
@@ -222,13 +228,18 @@ export const CompetitionCard: React.FC<{ view: EventView; competition: EventComp
           {showEntries && (
             <ul className="px-4 sm:px-5 pb-4 grid sm:grid-cols-2 gap-2">
               {competition.entries.map((e) => (
-                <li key={e.id} className={`flex items-center gap-2 p-2 rounded-xl border ${e.status === 'waitlist' ? 'border-dashed border-line-strong opacity-75' : 'border-line'}`}>
+                <li key={e.id} className={`flex flex-wrap items-center gap-2 p-2 rounded-xl border ${e.status === 'waitlist' ? 'border-dashed border-line-strong opacity-75' : 'border-line'}`}>
                   <EntryPicture entry={e} people={view.people} />
                   <div className="flex-1 min-w-0">
                     <p className="text-xs font-bold text-ink truncate">{entryName(e, view.people)}</p>
                     {team && <p className="text-[11px] text-muted truncate">{e.members.map((id) => view.people[id]?.name ?? '').join('، ')}</p>}
                     {e.status === 'waitlist' && <p className="text-[11px] text-amber-800">انتظار، نفر {toPersianDigits(e.waitlistPosition ?? 0)}</p>}
                   </div>
+                  {e.photo && (
+                    <button type="button" onClick={() => setPhotoFor(e.id)} className="shrink-0" aria-label={`عکس گروه ${entryName(e, view.people)}`}>
+                      <img src={e.photo} alt="" loading="lazy" className="w-10 h-10 rounded-lg object-cover border border-line" />
+                    </button>
+                  )}
                   {roles.isOrganizer && !competition.drawnAt && (
                     <button
                       type="button"
@@ -240,6 +251,12 @@ export const CompetitionCard: React.FC<{ view: EventView; competition: EventComp
                     >
                       <Trash2 className="w-3.5 h-3.5" />
                     </button>
+                  )}
+                  {/* On the night an organizer often takes the photo of each team with their own phone. */}
+                  {team && roles.isOrganizer && teamPhotoOpen(event.phase) && e.id !== myEntry?.id && (
+                    <div className="basis-full flex justify-end">
+                      <FileUpload accept={IMAGE_ACCEPT} label={e.photo ? 'عوض کردن عکس' : 'گذاشتن عکس'} className="px-2 py-1.5 text-[11px]" onUploaded={(f) => void teamPhoto.put(e, f.url)} />
+                    </div>
                   )}
                 </li>
               ))}
@@ -278,6 +295,11 @@ export const CompetitionCard: React.FC<{ view: EventView; competition: EventComp
       )}
       {teamModal === 'edit' && myEntry && <TeamModal view={view} competition={competition} entry={myEntry} onClose={() => setTeamModal(null)} />}
       {editing && <CompetitionFormModal eventId={event.id} competition={competition} onClose={() => setEditing(false)} />}
+      {photoFor &&
+        (() => {
+          const item = photoOfEntry(view, photoFor);
+          return item ? <TeamPhotoViewer view={view} item={item} onClose={() => setPhotoFor(null)} /> : null;
+        })()}
       {resultFor && <ResultModal view={view} competition={competition} match={resultFor} onClose={() => setResultFor(null)} />}
       {objectionFor && <ObjectionModal view={view} competition={competition} match={objectionFor} onClose={() => setObjectionFor(null)} />}
     </article>

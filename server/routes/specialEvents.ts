@@ -83,6 +83,7 @@ import { quizView } from './eventQuiz.js';
 import { wishesView } from './eventWishes.js';
 import { clearKidPhotos, kidView } from './eventKids.js';
 import { songsView } from './eventSongs.js';
+import { inheritTeamPhoto } from './eventTeamPhotos.js';
 
 // «رویداد ویژه»: the page of a company occasion (Yalda night). Who may do what:
 // - those with «مدیریت رویدادهای ویژه» create the event, set its dates, organizers and jury, and switch it on;
@@ -419,6 +420,7 @@ export async function eventView(ev: EventRow, viewer: Viewer) {
             id: e.id,
             name: e.name,
             image: e.image,
+            photo: e.photo,
             captainId: e.captainId,
             status: e.status,
             members: membersOf.get(e.id) ?? [],
@@ -938,6 +940,8 @@ specialEventsRouter.post(
         memberIds.map((employeeId, i) => ({ competitionId: competition.id, employeeId, entryId, joinedAt: new Date(base + i) })),
       );
     });
+    // A group already playing another competition of this event brings its photo along.
+    if (team) await inheritTeamPhoto(ev.id, { id: entryId, name: input.name! }, memberIds);
     const others = memberIds.filter((id) => id !== viewer.id);
     if (others.length > 0) {
       await createNotifications(others, {
@@ -955,7 +959,7 @@ specialEventsRouter.post(
   }),
 );
 
-async function entryOf(id: string) {
+export async function entryOf(id: string) {
   const [entry] = await db.select().from(eventEntries).where(eq(eventEntries.id, id));
   if (!entry) throw new HttpError(404, 'این ثبت‌نام پیدا نشد.');
   const { competition, ev } = await competitionOf(entry.competitionId);

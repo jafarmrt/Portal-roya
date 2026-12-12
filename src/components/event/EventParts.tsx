@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { Gavel, Lightbulb, Scale } from 'lucide-react';
 import { usePortal } from '../../context/PortalContext';
 import { entryName, isReady, matchWhen, myEntries, nextMatchOf, PersonAvatar } from './eventUi';
-import { programStart, scheduleNow } from '../../../shared/specialEvents';
+import { programStart, scheduleNow, teamPhotoOpen } from '../../../shared/specialEvents';
 import { toJalali, toPersianDigits } from '../../lib/jalali';
 import type { EventView } from './types';
 
@@ -129,8 +129,17 @@ function nowLines(view: EventView, userId: string | undefined, isGuest: boolean)
     return lines;
   }
 
+  // «عکس گروه»: from the day of the program on, a team without a photo is asked for one (once, for its first competition).
+  const photoLine = (): NowLine | null => {
+    if (!teamPhotoOpen(phase) || phase === 'brackets') return null;
+    const c = view.competitions.find((x) => x.kind === 'team' && mine.get(x.id)?.status === 'in' && !mine.get(x.id)?.photo);
+    return c ? { text: `تیم «${mine.get(c.id)!.name}» هنوز عکس گروهی ندارد؛ یک عکس دسته‌جمعی بگیرید و در کارت «${c.title}» بگذارید 📸`, target: c.id } : null;
+  };
+
   if (phase === 'memories' || phase === 'ended') {
-    lines.push({ text: 'ممنون که بودید! قهرمان‌ها و جدول کامل مسابقه‌ها را پایین ببینید 🍉' });
+    const photo = photoLine();
+    if (photo) lines.push(photo);
+    lines.push({ text: 'ممنون که بودید! قهرمان‌ها، عکس گروه‌ها و جدول کامل مسابقه‌ها را پایین ببینید 🍉' });
     return lines;
   }
 
@@ -148,6 +157,8 @@ function nowLines(view: EventView, userId: string | undefined, isGuest: boolean)
     const rival = other ? entryName(c.entries.find((e) => e.id === other), view.people) : 'برندهٔ بازی قبل';
     lines.push({ text: `بازی بعدی شما در «${c.title}»: ${matchWhen(next)}${next.day && next.day !== event.programDate ? ` (${toPersianDigits(next.day)})` : ''}، مقابل ${rival}.`, target: c.id });
   }
+  const photo = photoLine();
+  if (photo) lines.push(photo);
   if (lines.length === 0) {
     lines.push({
       text:

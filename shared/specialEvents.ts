@@ -532,6 +532,7 @@ export const SCREEN_SCENES = [
   { id: 'quizboard', label: 'جدول مسابقهٔ همه' },
   { id: 'predictors', label: 'بهترین پیش‌بین‌ها' },
   { id: 'wishes', label: 'آرزوهای یلدا' },
+  { id: 'teams', label: 'عکس گروه‌ها' },
   { id: 'wheel', label: 'گردونهٔ شانس' },
   { id: 'kid', label: 'این بچه کیه؟' },
   { id: 'guess', label: 'چند دانه؟' },
@@ -723,20 +724,22 @@ export const songsOpen = (phase: EventPhase) => phase === 'signup' || phase === 
 export const ideasOpen = (phase: EventPhase) => phase === 'signup' || phase === 'brackets';
 
 /**
- * The same song written another way: Arabic and Persian letters, half-spaces, punctuation and spaces
- * do not count, nor upper and lower case («Gole Sangam»، «گل سنگم»، «گل‌ سنگم!»).
+ * A name written another way is still the same name: Arabic and Persian letters, half-spaces,
+ * punctuation and spaces do not count, nor upper and lower case («Gole Sangam»، «گل سنگم»، «گل‌ سنگم!»).
  */
+const plainKey = (s: string) =>
+  s
+    .toLowerCase()
+    .replace(/[يى]/g, 'ی')
+    .replace(/ك/g, 'ک')
+    .replace(/[ۀة]/g, 'ه')
+    .replace(/[أإآ]/g, 'ا')
+    .replace(/[ً-ْٰ]/g, '')
+    .replace(/[\s‌‏\p{P}\p{S}]+/gu, '');
+
+/** The same song written another way gets the same key. */
 export function songKey(title: string, artist: string) {
-  const norm = (s: string) =>
-    s
-      .toLowerCase()
-      .replace(/[يى]/g, 'ی')
-      .replace(/ك/g, 'ک')
-      .replace(/[ۀة]/g, 'ه')
-      .replace(/[أإآ]/g, 'ا')
-      .replace(/[ً-ْٰ]/g, '')
-      .replace(/[\s‌‏\p{P}\p{S}]+/gu, '');
-  return `${norm(title)}|${norm(artist)}`;
+  return `${plainKey(title)}|${plainKey(artist)}`;
 }
 
 // ─── «پیش‌بینی برنده» and «چند دانه؟» ─────────────────────────────────────────────
@@ -881,3 +884,57 @@ export function wheelPosition(elapsed: number, length: number) {
 export const KID_OPTIONS = 4;
 /** Uploaded photos must be one of the portal's own image files. */
 export const KID_PHOTO_RE = /^\/uploads\/[\w-]+\.(jpe?g|png|webp|gif)$/i;
+
+// ─── «عکس گروه» ───────────────────────────────────────────────────────────────
+//
+// Besides its badge, a team has a photo of itself: any of its members puts it up from their phone (the
+// organizers too, for any team), from signup until the page leaves the menu. Everyone sees it on the
+// page, the big screen shows the photos one after another, and the closing news carries them.
+
+/** A team photo must be one of the portal's own image files. */
+export const TEAM_PHOTO_RE = /^\/uploads\/[\w-]+\.(jpe?g|png|webp|gif)$/i;
+
+/** Team photos are put up and changed until the page has closed. */
+export const teamPhotoOpen = (phase: EventPhase) => phase !== 'ended';
+
+/** Seconds each photo stays on the big screen before the next. */
+export const TEAM_PHOTO_SECONDS = 8;
+
+/** One name for a team however it was typed in each competition («انارها»، «انار ها»). */
+export const teamKey = (name: string) => plainKey(name);
+
+export interface TeamPhoto {
+  photo: string;
+  /** The team's name. */
+  name: string;
+  /** The entries that carry this photo: the same team in each competition it signed up for. */
+  entryIds: string[];
+  competitionIds: string[];
+  /** Everyone in those entries, each once, in the order they were added. */
+  members: string[];
+  /** The competitions this team won. */
+  championOf: string[];
+}
+
+/**
+ * The event's team photos, each once: a team that plays several competitions under one name shows the
+ * same photo in all of them, and it is one picture of the gallery.
+ */
+export function teamPhotos(
+  competitions: { id: string; kind: EntryKind; champion: string | null; entries: { id: string; name: string; photo: string; members: string[] }[] }[],
+): TeamPhoto[] {
+  const byPhoto = new Map<string, TeamPhoto>();
+  for (const c of competitions) {
+    if (c.kind !== 'team') continue;
+    for (const e of c.entries) {
+      if (!e.photo) continue;
+      const item = byPhoto.get(e.photo) ?? { photo: e.photo, name: e.name, entryIds: [], competitionIds: [], members: [], championOf: [] };
+      item.entryIds.push(e.id);
+      if (!item.competitionIds.includes(c.id)) item.competitionIds.push(c.id);
+      for (const m of e.members) if (!item.members.includes(m)) item.members.push(m);
+      if (c.champion === e.id) item.championOf.push(c.id);
+      byPhoto.set(e.photo, item);
+    }
+  }
+  return [...byPhoto.values()];
+}

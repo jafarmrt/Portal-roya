@@ -1203,6 +1203,9 @@ export const eventEntries = pgTable(
     name: text('name').notNull().default(''),
     // A ready-made badge («emoji:🍉») or an uploaded picture.
     image: text('image').notNull().default(''),
+    // «عکس گروه»: a photo of the team itself, put up by any of its members (besides the badge above).
+    photo: text('photo').notNull().default(''),
+    photoAt: timestamp('photo_at', { withTimezone: true }),
     captainId: text('captain_id').notNull().references(() => employees.id, { onDelete: 'cascade' }),
     status: text('status').$type<'in' | 'waitlist'>().notNull().default('in'),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),

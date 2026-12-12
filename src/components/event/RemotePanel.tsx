@@ -314,7 +314,7 @@ export const RemotePanel: React.FC<{ view: EventView }> = ({ view }) => {
           </select>
         </div>
         <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
-          {SCREEN_SCENES.filter((s) => s.id !== 'match' && s.id !== 'envelope' && s.id !== 'kid' && (s.id !== 'guess' || view.guess) && (s.id !== 'schedule' || event.schedule.length > 0) && ((s.id !== 'quiz' && s.id !== 'quizboard') || view.quiz.count > 0)).map((s) => (
+          {SCREEN_SCENES.filter((s) => s.id !== 'match' && s.id !== 'envelope' && s.id !== 'kid' && (s.id !== 'guess' || view.guess) && (s.id !== 'schedule' || event.schedule.length > 0) && ((s.id !== 'quiz' && s.id !== 'quizboard') || view.quiz.count > 0) && (s.id !== 'teams' || view.competitions.some((c) => c.kind === 'team'))).map((s) => (
             <button
               key={s.id}
               type="button"

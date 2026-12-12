@@ -373,4 +373,60 @@ test.describe('special event', () => {
     await page.getByRole('tab', { name: 'تنظیمات' }).click();
     await page.getByLabel('امتحان صفحه در مرحلهٔ').selectOption('');
   });
+
+  test('«عکس گروه»: a team puts up its photo; the page and the big screen show it', async ({ page, browser }) => {
+    page.on('dialog', (dialog) => void dialog.accept());
+    // A team competition and a team led by the administrator, straight through the API.
+    const current = (await (await page.request.get('/api/special_events/current')).json()) as { event: { id: string } };
+    const made = await page.request.post(`/api/special_events/${current.event.id}/competitions`, {
+      data: { title: 'بهترین عکس گروهی', kind: 'team', teamMin: 1, teamMax: 4, capacity: 6, scoring: 'points', tieRule: 'organizer', stagePolicy: 'all', format: 'ranking', rankBy: 'high' },
+    });
+    expect(made.ok()).toBe(true);
+    const competitions = ((await made.json()) as { competitions: { id: string; title: string }[] }).competitions;
+    const competitionId = competitions.find((c) => c.title === 'بهترین عکس گروهی')!.id;
+    expect((await page.request.post(`/api/event_competitions/${competitionId}/entries`, { data: { name: 'انارها', image: 'emoji:🍎' } })).ok()).toBe(true);
+
+    await page.goto('/#event');
+    const card = page.locator('article', { has: page.getByRole('heading', { name: 'بهترین عکس گروهی' }) });
+    await expect(card).toContainText('یک عکس دسته‌جمعی از تیم بگیرید');
+    // Nothing in the gallery yet: it only invites.
+    const gallery = page.locator('#event-team-photos');
+    await expect(gallery).toContainText('هنوز گروهی عکس نگذاشته است');
+
+    const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64');
+    await card.locator('input[type=file]').first().setInputFiles({ name: 'team.png', mimeType: 'image/png', buffer: png });
+    await expect(card.getByRole('button', { name: 'عوض کردن عکس گروه' })).toBeVisible();
+    await expect(gallery).toContainText('۱ گروه عکس گذاشته‌اند');
+    // The photo opens large, with the team's name over it.
+    await gallery.getByRole('button', { name: 'بزرگ دیدن عکس گروه انارها' }).click();
+    const viewer = page.getByRole('dialog', { name: 'انارها' });
+    await expect(viewer.getByRole('img', { name: 'عکس گروه انارها' })).toBeVisible();
+    await viewer.getByRole('button', { name: 'بستن' }).click();
+    await expect(viewer).toBeHidden();
+
+    // The big screen has no account; it shows the photo through its own address.
+    const tv = await browser.newContext({ storageState: { cookies: [], origins: [] }, viewport: { width: 1280, height: 720 } });
+    const screen = await tv.newPage();
+    await screen.goto('/#screen');
+    const shown = screen.getByText(/^[۰-۹]{4}$/);
+    await expect(shown).toBeVisible();
+    const digits = (await shown.innerText()).replace(/[۰-۹]/g, (d) => String('۰۱۲۳۴۵۶۷۸۹'.indexOf(d)));
+    await page.getByRole('tab', { name: 'ریموت صفحهٔ بزرگ' }).click();
+    await page.getByLabel('کد صفحهٔ بزرگ').fill(digits);
+    await page.getByRole('button', { name: 'وصل کن' }).click();
+    await page.getByRole('button', { name: 'عکس گروه‌ها', exact: true }).click();
+    await expect(page.getByRole('button', { name: 'عکس گروه‌ها', pressed: true })).toBeVisible();
+    await expect(screen.getByText('انارها', { exact: true })).toBeVisible();
+    const picture = screen.locator('img[src^="/api/event_screen/file/"]');
+    await expect(picture).toBeVisible();
+    await expect.poll(() => picture.evaluate((img: HTMLImageElement) => img.complete && img.naturalWidth > 0)).toBe(true);
+    await page.getByRole('button', { name: 'خوش‌آمد', exact: true }).click();
+    await tv.close();
+
+    // The team takes its photo down; the competition goes, so the other tests find the page as it was.
+    await page.getByRole('tab', { name: 'مسابقه‌ها' }).click();
+    await card.getByRole('button', { name: 'برداشتن', exact: true }).click();
+    await expect(card).toContainText('یک عکس دسته‌جمعی از تیم بگیرید');
+    expect((await page.request.delete(`/api/event_competitions/${competitionId}`)).ok()).toBe(true);
+  });
 });
