@@ -43,6 +43,19 @@ export const TeamModal: React.FC<TeamModalProps> = ({ view, competition, entry, 
     return map;
   }, [view, competition, entry, team]);
 
+  // A group that already plays another competition of this event signs up again with one tap.
+  const myTeams = useMemo(() => {
+    if (!team || entry || forOthers || !captain) return [];
+    return view.competitions
+      .filter((c) => c.id !== competition.id && c.kind === 'team')
+      .flatMap((c) => c.entries.filter((e) => e.members.includes(captain)).map((e) => ({ entry: e, title: c.title })));
+  }, [view, competition, entry, forOthers, team, captain]);
+  const copyTeam = (from: EventEntry) => {
+    setName(from.name);
+    if (from.image) setImage(from.image);
+    setMemberIds(from.members.filter((id) => id !== captain && !unavailable.has(id)).slice(0, Math.max(0, competition.teamMax - 1)));
+  };
+
   const fixed = captain ? [captain] : [];
   const total = memberIds.length + fixed.length;
   const short = team && total < competition.teamMin;
@@ -85,6 +98,18 @@ export const TeamModal: React.FC<TeamModalProps> = ({ view, competition, entry, 
       <form id={formId} onSubmit={submit} className="space-y-4">
         {team && (
           <>
+            {myTeams.length > 0 && (
+              <div className="p-3 rounded-2xl bg-surface space-y-2">
+                <p className="text-xs text-ink-soft leading-relaxed">همان گروه در این مسابقه هم بازی می‌کند؟ با یک لمس نام، نشان و اعضا می‌آید و عکس گروه هم مشترک می‌ماند.</p>
+                <div className="flex flex-wrap gap-1.5">
+                  {myTeams.map(({ entry: from, title }) => (
+                    <button key={from.id} type="button" onClick={() => copyTeam(from)} className={secondaryButtonClass}>
+                      مثل «{from.name}» در {title}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
             <div>
               <label htmlFor={`${formId}-name`} className={labelClass}>
                 نام تیم

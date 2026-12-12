@@ -60,6 +60,8 @@ export interface EventEntry {
   id: string;
   name: string;
   image: string;
+  /** «عکس گروه»: the team's photo of itself, or empty. */
+  photo: string;
   captainId: string;
   status: 'in' | 'waitlist';
   members: string[];
