@@ -725,14 +725,39 @@ export function countAwards(awards: AwardCount[], headId: string | null): AwardO
 
 // ─── Songs and ideas: everyone takes part ────────────────────────────────────
 
-/** Songs each colleague may suggest for the night; the others say «من هم». */
-export const SONGS_PER_PERSON = 3;
+// What each colleague may send. The numbers below are where an event starts; its organizers change them
+// at «میز برگزارکننده» whenever they like.
+export interface EventLimits {
+  /** Songs each colleague may suggest for the night; the others say «من هم». */
+  songsPerPerson: number;
+  /** Wishes each colleague may write for «آرزوهای یلدا». */
+  wishesPerPerson: number;
+  /** Ideas each colleague may write in «امسال چه کنیم؟». */
+  ideasPerPerson: number;
+}
+export const DEFAULT_EVENT_LIMITS: EventLimits = { songsPerPerson: 3, wishesPerPerson: 3, ideasPerPerson: 5 };
+export const EVENT_LIMIT_RANGE = { min: 1, max: 20 } as const;
+export const EVENT_LIMIT_FIELDS: { key: keyof EventLimits; label: string; unit: string }[] = [
+  { key: 'songsPerPerson', label: 'آهنگ پیشنهادی هر نفر', unit: 'آهنگ' },
+  { key: 'wishesPerPerson', label: 'آرزوی هر نفر', unit: 'آرزو' },
+  { key: 'ideasPerPerson', label: 'ایدهٔ هر نفر', unit: 'ایده' },
+];
+
+/** An event's limits: what its organizers saved, and the usual number for whatever they did not. */
+export function eventLimits(saved?: Partial<EventLimits> | null): EventLimits {
+  const limits = { ...DEFAULT_EVENT_LIMITS };
+  for (const { key } of EVENT_LIMIT_FIELDS) {
+    const value = saved?.[key];
+    if (typeof value === 'number' && Number.isInteger(value) && value >= EVENT_LIMIT_RANGE.min && value <= EVENT_LIMIT_RANGE.max) limits[key] = value;
+  }
+  return limits;
+}
+
 export const SONG_TITLE_MAX = 80;
 export const SONG_ARTIST_MAX = 60;
 export const SONG_NOTE_MAX = 100;
 
 /** «امسال چه کنیم؟»: ideas for the program, liked by the others and answered by the organizers. */
-export const IDEAS_PER_PERSON = 5;
 export const IDEA_MAX = 300;
 export const IDEA_REPLY_MAX = 200;
 export const IDEA_KINDS = [
@@ -883,7 +908,6 @@ export function quizPoints(right: boolean, ms: number, seconds: number) {
 
 /** A wish is short, like a line on a card; each colleague may write a few. */
 export const WISH_MAX = 140;
-export const WISHES_PER_PERSON = 3;
 export type WishStatus = 'pending' | 'approved' | 'hidden';
 
 /** How long the names run on the big screen before the wheel stops on one. */

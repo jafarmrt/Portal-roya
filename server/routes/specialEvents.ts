@@ -45,6 +45,9 @@ import {
   championOf,
   cleanWords,
   datesProblem,
+  EVENT_LIMIT_FIELDS,
+  EVENT_LIMIT_RANGE,
+  eventLimits,
   formatRankValue,
   leagueTable,
   rankingTable,
@@ -390,6 +393,7 @@ export async function eventView(ev: EventRow, viewer: Viewer) {
       juryHeadId: ev.juryHeadId,
       juryPhotos: ev.juryPhotos,
       guessQuestion: ev.guessQuestion,
+      limits: eventLimits(ev.limits),
       closingNewsId: roles.isOrganizer ? ev.closingNewsId : null,
       schedule: [...ev.schedule].sort((a, b) => a.time.localeCompare(b.time)),
       screen: roles.referee ? (ev.screen ?? DEFAULT_SCREEN) : null,
@@ -619,6 +623,42 @@ specialEventsRouter.patch(
     }
     announceChange(updated);
     for (const id of ev.organizerIds) signalUser(id, 'special_event');
+    res.json(await eventView(updated, viewer));
+  }),
+);
+
+const limitNumber = z
+  .number()
+  .int()
+  .min(EVENT_LIMIT_RANGE.min, `عدد باید دست‌کم ${toPersianDigits(EVENT_LIMIT_RANGE.min)} باشد.`)
+  .max(EVENT_LIMIT_RANGE.max, `عدد نباید بیشتر از ${toPersianDigits(EVENT_LIMIT_RANGE.max)} باشد.`);
+
+/**
+ * The organizers change what each colleague may send (songs, wishes, ideas), at any time. What was
+ * already sent stays, also when the new number is smaller.
+ */
+specialEventsRouter.put(
+  '/special_events/:id/limits',
+  route(async (req, res) => {
+    const viewer = currentUser(req);
+    const ev = await eventOf(req.params.id);
+    requireOrganizer(ev, viewer);
+    const input = parse(z.object({ songsPerPerson: limitNumber.optional(), wishesPerPerson: limitNumber.optional(), ideasPerPerson: limitNumber.optional() }), req.body);
+    const before = eventLimits(ev.limits);
+    const after = eventLimits({ ...ev.limits, ...input });
+    const changed = EVENT_LIMIT_FIELDS.filter((f) => before[f.key] !== after[f.key]);
+    if (changed.length === 0) {
+      res.json(await eventView(ev, viewer));
+      return;
+    }
+    const [updated] = await db.update(specialEvents).set({ limits: after, updatedAt: new Date() }).where(eq(specialEvents.id, ev.id)).returning();
+    await logAction(
+      updated,
+      viewer.id,
+      'تنظیم‌های رویداد عوض شد',
+      changed.map((f) => `${f.label}: ${toPersianDigits(before[f.key])} ← ${toPersianDigits(after[f.key])}`).join('، '),
+    );
+    announceChange(updated);
     res.json(await eventView(updated, viewer));
   }),
 );

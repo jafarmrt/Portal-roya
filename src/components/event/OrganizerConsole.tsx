@@ -1,12 +1,12 @@
 import React, { useId, useState } from 'react';
-import { AlertTriangle, CalendarClock, Check, Clock, Dices, Eraser, History, Megaphone, MessageSquareWarning, X } from 'lucide-react';
+import { AlertTriangle, CalendarClock, Check, Clock, Dices, Eraser, History, Megaphone, MessageSquareWarning, SlidersHorizontal, X } from 'lucide-react';
 import { Modal, inputClass, labelClass, primaryButtonClass, secondaryButtonClass } from '../common/Modal';
 import { JalaliDateInput } from '../common/JalaliDateInput';
 import { MatchCard } from './Bracket';
 import { ResultModal } from './ResultModal';
 import { api, isReady, scoreLine, sidesLine, useEventAction } from './eventUi';
-import { OBJECTION_MAX, PLACE_MAX } from '../../../shared/specialEvents';
-import { timeAgo, toPersianDigits } from '../../lib/jalali';
+import { EVENT_LIMIT_FIELDS, EVENT_LIMIT_RANGE, OBJECTION_MAX, PLACE_MAX, type EventLimits } from '../../../shared/specialEvents';
+import { timeAgo, toLatinDigits, toPersianDigits } from '../../lib/jalali';
 import type { EventCompetition, EventMatch, EventObjection, EventView } from './types';
 
 const card = 'bg-white border border-line rounded-3xl p-4 sm:p-5';
@@ -198,6 +198,78 @@ const CompetitionControls: React.FC<{ competition: EventCompetition }> = ({ comp
  * «میز برگزارکننده»: everything an organizer or juror needs on the day, on a phone: matches waiting for a
  * result (by time), the draw and publishing, objections, warnings and the history of every change.
  */
+/**
+ * «تنظیم‌های رویداد»: the numbers the organizers may change for this event (remounted when they change,
+ * so the boxes show what is saved).
+ */
+const EventSettings: React.FC<{ eventId: string; limits: EventLimits }> = ({ eventId, limits }) => {
+  const run = useEventAction();
+  const id = useId();
+  const [values, setValues] = useState<Record<keyof EventLimits, string>>({
+    songsPerPerson: toPersianDigits(limits.songsPerPerson),
+    wishesPerPerson: toPersianDigits(limits.wishesPerPerson),
+    ideasPerPerson: toPersianDigits(limits.ideasPerPerson),
+  });
+  const [problem, setProblem] = useState('');
+  const numbers = Object.fromEntries(
+    EVENT_LIMIT_FIELDS.map((f) => {
+      const text = toLatinDigits(values[f.key]).trim();
+      return [f.key, /^\d{1,3}$/.test(text) ? Number(text) : NaN];
+    }),
+  ) as Record<keyof EventLimits, number>;
+  const changed = EVENT_LIMIT_FIELDS.some((f) => numbers[f.key] !== limits[f.key]);
+  const save = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const wrong = EVENT_LIMIT_FIELDS.find((f) => !(numbers[f.key] >= EVENT_LIMIT_RANGE.min && numbers[f.key] <= EVENT_LIMIT_RANGE.max));
+    if (wrong) {
+      setProblem(`«${wrong.label}» باید عددی از ${toPersianDigits(EVENT_LIMIT_RANGE.min)} تا ${toPersianDigits(EVENT_LIMIT_RANGE.max)} باشد.`);
+      return;
+    }
+    setProblem('');
+    await run(() => api.put(`/api/special_events/${eventId}/limits`, numbers), 'تنظیم‌های رویداد ذخیره شد.');
+  };
+  return (
+    <section className={card} aria-labelledby={`${id}-title`}>
+      <h2 id={`${id}-title`} className="text-sm font-black text-ink flex items-center gap-1.5">
+        <SlidersHorizontal className="w-4 h-4 text-muted" /> تنظیم‌های رویداد
+      </h2>
+      <p className="text-[11px] text-muted mt-1">
+        هر وقت بخواهید عوض می‌شود. آنچه همکاران تا حالا فرستاده‌اند سر جایش می‌ماند، حتی اگر عدد را کم کنید.
+      </p>
+      <form onSubmit={save} className="mt-3 space-y-2">
+        <div className="grid sm:grid-cols-3 gap-3">
+          {EVENT_LIMIT_FIELDS.map((f) => (
+            <div key={f.key}>
+              <label htmlFor={`${id}-${f.key}`} className={labelClass}>
+                {f.label}
+              </label>
+              <div className="flex items-center gap-2">
+                <input
+                  id={`${id}-${f.key}`}
+                  value={values[f.key]}
+                  onChange={(e) => setValues({ ...values, [f.key]: e.target.value })}
+                  inputMode="numeric"
+                  maxLength={3}
+                  className={`${inputClass.replace('w-full', 'w-20')} text-center tabular-nums`}
+                />
+                <span className="text-xs text-muted">{f.unit}</span>
+              </div>
+            </div>
+          ))}
+        </div>
+        {problem && (
+          <p role="alert" className="text-xs font-bold text-red-700">
+            {problem}
+          </p>
+        )}
+        <button type="submit" disabled={!changed} className={primaryButtonClass}>
+          ذخیرهٔ تنظیم‌ها
+        </button>
+      </form>
+    </section>
+  );
+};
+
 export const OrganizerConsole: React.FC<{ view: EventView }> = ({ view }) => {
   const [resultFor, setResultFor] = useState<{ competition: EventCompetition; match: EventMatch } | null>(null);
   const [timeFor, setTimeFor] = useState<{ competition: EventCompetition; match: EventMatch } | null>(null);
@@ -266,6 +338,8 @@ export const OrganizerConsole: React.FC<{ view: EventView }> = ({ view }) => {
           </ul>
         </section>
       )}
+
+      {view.me.isOrganizer && <EventSettings key={JSON.stringify(view.event.limits)} eventId={view.event.id} limits={view.event.limits} />}
 
       <section className={card} id="event-objections">
         <h2 className="text-sm font-black text-ink flex items-center gap-1.5">

@@ -1,4 +1,5 @@
 import type {
+  EventLimits,
   AwardStage,
   EntryKind,
   EventPhase,
@@ -50,6 +51,8 @@ export interface EventInfo {
   guessQuestion: string;
   /** Only for organizers: the news draft of the closing report, once made. */
   closingNewsId: string | null;
+  /** What each colleague may send; the organizers change it at their desk. */
+  limits: EventLimits;
   /** «برنامهٔ امشب», in time order. */
   schedule: ScheduleItem[];
   /** Only for organizers and jurors. */

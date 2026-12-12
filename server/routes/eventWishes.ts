@@ -3,7 +3,7 @@ import { and, asc, count, eq, inArray } from 'drizzle-orm';
 import { Router } from 'express';
 import { z } from 'zod';
 import { toPersianDigits } from '../../shared/jalali.js';
-import { DEFAULT_SCREEN, WHEEL_PRIZE_MAX, WHEEL_REEL, WISHES_PER_PERSON, WISH_MAX } from '../../shared/specialEvents.js';
+import { DEFAULT_SCREEN, WHEEL_PRIZE_MAX, WHEEL_REEL, WISH_MAX, eventLimits } from '../../shared/specialEvents.js';
 import type { SessionUser } from '../auth.js';
 import { db } from '../db/index.js';
 import {
@@ -138,7 +138,8 @@ eventWishesRouter.post(
     if (!wishesOpen(ev)) throw new HttpError(400, 'وقت نوشتن آرزو برای امسال تمام شده است.');
     const input = parse(z.object({ text: z.string().trim().min(2, 'آرزویتان را بنویسید.').max(WISH_MAX), anonymous: z.boolean().optional() }), req.body);
     const [{ mine }] = await db.select({ mine: count() }).from(eventWishes).where(and(eq(eventWishes.eventId, ev.id), eq(eventWishes.byId, viewer.id)));
-    if (mine >= WISHES_PER_PERSON) throw new HttpError(400, `هر نفر تا ${toPersianDigits(WISHES_PER_PERSON)} آرزو می‌نویسد.`);
+    const { wishesPerPerson } = eventLimits(ev.limits);
+    if (mine >= wishesPerPerson) throw new HttpError(400, `هر نفر تا ${toPersianDigits(wishesPerPerson)} آرزو می‌نویسد.`);
     // An organizer's own wish needs nobody else's yes.
     const approved = roles.isOrganizer;
     await db.insert(eventWishes).values({

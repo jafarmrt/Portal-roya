@@ -9,11 +9,9 @@ import {
   IDEA_KINDS,
   IDEA_MAX,
   IDEA_REPLY_MAX,
-  IDEAS_PER_PERSON,
   SONG_ARTIST_MAX,
   SONG_NOTE_MAX,
   SONG_TITLE_MAX,
-  SONGS_PER_PERSON,
   ideasOpen,
   songKey,
   songsOpen,
@@ -39,6 +37,7 @@ const SongsSection: React.FC<{ view: EventView }> = ({ view }) => {
   const { event, me } = view;
   const open = songsOpen(event.phase) && (event.status === 'active' || me.referee);
   const mine = view.songs.filter((s) => s.mine).length;
+  const { songsPerPerson } = event.limits;
   const nowPlaying = event.screen?.songId ?? null;
 
   const submit = async (e: React.FormEvent) => {
@@ -75,11 +74,11 @@ const SongsSection: React.FC<{ view: EventView }> = ({ view }) => {
         <h2 id={`${id}-title`} className="text-sm font-black text-ink">
           آهنگ‌های شب
         </h2>
-        <span className="text-[11px] text-muted">هر نفر تا {toPersianDigits(SONGS_PER_PERSON)} آهنگ؛ به آهنگ دیگران «من هم» بدهید.</span>
+        <span className="text-[11px] text-muted">هر نفر تا {toPersianDigits(songsPerPerson)} آهنگ؛ به آهنگ دیگران «من هم» بدهید.</span>
       </div>
 
       {open && !isGuest && currentUser && (
-        mine < SONGS_PER_PERSON ? (
+        mine < songsPerPerson ? (
           <form onSubmit={submit} className="grid sm:grid-cols-2 gap-2 p-3 rounded-2xl bg-surface">
             <div>
               <label htmlFor={`${id}-song`} className={labelClass}>
@@ -108,7 +107,7 @@ const SongsSection: React.FC<{ view: EventView }> = ({ view }) => {
             </button>
           </form>
         ) : (
-          <p className="text-xs text-muted">{toPersianDigits(SONGS_PER_PERSON)} آهنگ پیشنهاد داده‌اید؛ اگر آهنگ دیگری می‌خواهید، یکی از قبلی‌ها را حذف کنید.</p>
+          <p className="text-xs text-muted">{toPersianDigits(mine)} آهنگ پیشنهاد داده‌اید و سقف هر نفر {toPersianDigits(songsPerPerson)} آهنگ است؛ اگر آهنگ دیگری می‌خواهید، یکی از قبلی‌ها را حذف کنید.</p>
         )
       )}
 
@@ -306,7 +305,7 @@ const IdeasSection: React.FC<{ view: EventView }> = ({ view }) => {
         <span className="text-[11px] text-muted">ایده برای بازی، خوراکی، دکور یا اجرا؛ برگزارکننده جواب می‌دهد.</span>
       </div>
 
-      {open && !isGuest && currentUser && mine < IDEAS_PER_PERSON && (
+      {open && !isGuest && currentUser && mine < view.event.limits.ideasPerPerson && (
         <form onSubmit={submit} className="space-y-2 p-3 rounded-2xl bg-surface">
           <fieldset>
             <legend className="sr-only">نوع ایده</legend>

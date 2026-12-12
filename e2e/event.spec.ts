@@ -222,6 +222,35 @@ test.describe('special event', () => {
     await expect(playing).toContainText('🎵 گل سنگم');
     await playing.getByRole('button', { name: 'قطع' }).click();
     await expect(playing).toContainText('آهنگی روی صفحهٔ بزرگ نیست');
+
+    // «تنظیم‌های رویداد»: the organizers change how many songs each colleague may suggest.
+    await page.getByRole('tab', { name: 'فال، آرزو، آهنگ' }).click();
+    await expect(page.getByText('هر نفر تا ۳ آهنگ؛')).toBeVisible();
+    await page.getByRole('tab', { name: 'میز برگزارکننده' }).click();
+    const settings = page.getByRole('region', { name: 'تنظیم‌های رویداد' });
+    await expect(settings.getByLabel('آهنگ پیشنهادی هر نفر')).toHaveValue('۳');
+    await expect(settings.getByLabel('ایدهٔ هر نفر')).toHaveValue('۵');
+    await expect(settings.getByRole('button', { name: 'ذخیرهٔ تنظیم‌ها' })).toBeDisabled();
+    // A number out of range is turned down on the spot.
+    await settings.getByLabel('آهنگ پیشنهادی هر نفر').fill('۰');
+    await settings.getByRole('button', { name: 'ذخیرهٔ تنظیم‌ها' }).click();
+    await expect(settings.getByRole('alert')).toContainText('«آهنگ پیشنهادی هر نفر» باید عددی از ۱ تا ۲۰ باشد.');
+    await settings.getByLabel('آهنگ پیشنهادی هر نفر').fill('1');
+    await settings.getByRole('button', { name: 'ذخیرهٔ تنظیم‌ها' }).click();
+    await expect(page.getByText('تنظیم‌های رویداد ذخیره شد.')).toBeVisible();
+    await expect(settings.getByLabel('آهنگ پیشنهادی هر نفر')).toHaveValue('۱');
+    await expect(page.getByText('آهنگ پیشنهادی هر نفر: ۳ ← ۱')).toBeVisible();
+    // With one song already suggested, the form gives way to a line that says why.
+    await page.getByRole('tab', { name: 'فال، آرزو، آهنگ' }).click();
+    await expect(page.getByText('هر نفر تا ۱ آهنگ؛')).toBeVisible();
+    await expect(page.getByText('۱ آهنگ پیشنهاد داده‌اید و سقف هر نفر ۱ آهنگ است؛')).toBeVisible();
+    await expect(page.getByLabel('نام آهنگ')).toBeHidden();
+    await page.getByRole('tab', { name: 'میز برگزارکننده' }).click();
+    await page.getByRole('region', { name: 'تنظیم‌های رویداد' }).getByLabel('آهنگ پیشنهادی هر نفر').fill('۴');
+    await page.getByRole('region', { name: 'تنظیم‌های رویداد' }).getByRole('button', { name: 'ذخیرهٔ تنظیم‌ها' }).click();
+    await page.getByRole('tab', { name: 'فال، آرزو، آهنگ' }).click();
+    await expect(page.getByText('هر نفر تا ۴ آهنگ؛')).toBeVisible();
+    await expect(page.getByLabel('نام آهنگ')).toBeVisible();
   });
   test('«چند دانه؟»: turned on by the organizers, opened from the remote on the night', async ({ page }) => {
     await page.goto('/#event');
