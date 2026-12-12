@@ -9,12 +9,22 @@ import { WheelRemote } from './WishesSection';
 import { KidRemote } from './KidSection';
 import { EntryPicture, Stepper, api, entryName, isReady, performanceLine, sidesLine, useEventAction } from './eventUi';
 import { countdownText } from './EventParts';
-import { SCREEN_SCENES, canPlayTogether, randomFal, timerLeft, type ScreenScene, type ScreenState } from '../../../shared/specialEvents';
+import {
+  SCREEN_SCENES,
+  TIMER_LIMITS,
+  canPlayTogether,
+  parseTimerDuration,
+  randomFal,
+  timerDurationText,
+  timerLeft,
+  type ScreenScene,
+  type ScreenState,
+} from '../../../shared/specialEvents';
 import { toPersianDigits } from '../../lib/jalali';
 import type { EventCompetition, EventMatch, EventView } from './types';
 
 const card = 'bg-white border border-line rounded-3xl p-4 sm:p-5 space-y-3';
-/** Seconds each timer button sets: half a minute for a tie-break, a minute and a half for a pantomime act. */
+/** Seconds each timer button sets; any other length is typed under them. */
 const TIMER_PRESETS = [30, 60, 90, 120, 300, 600];
 const timerPresetLabel = (sec: number) => (sec < 60 ? `${toPersianDigits(sec)} ثانیه` : `${toPersianDigits(String(sec / 60).replace('.', '٫'))} دقیقه`);
 
@@ -60,7 +70,53 @@ const PairScreen: React.FC<{ eventId: string }> = ({ eventId }) => {
   );
 };
 
-/** The live timer on the screen: start, stop and reset, with a few presets. */
+/** Any length for the timer, typed as minutes and seconds (remounted when the length changes, so it shows the one in use). */
+const CustomTimer: React.FC<{ durationSec: number; onSet: (sec: number) => void }> = ({ durationSec, onSet }) => {
+  const id = useId();
+  const [minutes, setMinutes] = useState(toPersianDigits(Math.floor(durationSec / 60)));
+  const [seconds, setSeconds] = useState(toPersianDigits(durationSec % 60));
+  const [problem, setProblem] = useState('');
+  const submit = (e: React.FormEvent) => {
+    e.preventDefault();
+    const sec = parseTimerDuration(minutes, seconds);
+    if (sec === null) {
+      setProblem(`مدت زمان‌سنج باید بین ${timerDurationText(TIMER_LIMITS.min)} و ${timerDurationText(TIMER_LIMITS.max)} باشد.`);
+      return;
+    }
+    setProblem('');
+    onSet(sec);
+  };
+  const box = `${inputClass.replace('w-full', 'w-20')} text-center tabular-nums`;
+  return (
+    <form onSubmit={submit} className="space-y-1.5" aria-label="مدت دلخواه زمان‌سنج">
+      <div className="flex flex-wrap items-end gap-2">
+        <div>
+          <label htmlFor={`${id}-min`} className={labelClass}>
+            دقیقه
+          </label>
+          <input id={`${id}-min`} value={minutes} onChange={(e) => setMinutes(e.target.value)} inputMode="numeric" maxLength={4} className={box} />
+        </div>
+        <div>
+          <label htmlFor={`${id}-sec`} className={labelClass}>
+            ثانیه
+          </label>
+          <input id={`${id}-sec`} value={seconds} onChange={(e) => setSeconds(e.target.value)} inputMode="numeric" maxLength={4} className={box} />
+        </div>
+        <button type="submit" className={secondaryButtonClass}>
+          تنظیم زمان‌سنج
+        </button>
+      </div>
+      {problem && (
+        <p role="alert" className="text-xs font-bold text-red-700">
+          {problem}
+        </p>
+      )}
+      <p className="text-[11px] text-muted">مدت فعلی {timerDurationText(durationSec)} است و «از اول» زمان‌سنج را به همین مدت برمی‌گرداند.</p>
+    </form>
+  );
+};
+
+/** The live timer on the screen: start, stop and reset, with a few presets and any other length. */
 const TimerControls: React.FC<{ eventId: string; screen: ScreenState }> = ({ eventId, screen }) => {
   const run = useEventAction();
   const [, tick] = useState(0);
@@ -102,6 +158,7 @@ const TimerControls: React.FC<{ eventId: string; screen: ScreenState }> = ({ eve
           </button>
         ))}
       </div>
+      <CustomTimer key={screen.timer.durationSec} durationSec={screen.timer.durationSec} onSet={(sec) => void send('reset', sec)} />
     </div>
   );
 };

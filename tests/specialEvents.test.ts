@@ -276,6 +276,11 @@ describe('«رویداد ویژه»: the Yalda night page', () => {
     await organizer.agent.post(`/api/special_events/${eventId}/screens/pair`).send({ code: hello.code }).expect(400);
 
     await organizer.agent.put(`/api/special_events/${eventId}/screen`).send({ scene: 'bracket', competitionId: fifaId }).expect(200);
+    // The timer takes any length from 5 seconds to an hour.
+    await organizer.agent.post(`/api/special_events/${eventId}/screen/timer`).send({ action: 'reset', durationSec: 4 }).expect(400);
+    await organizer.agent.post(`/api/special_events/${eventId}/screen/timer`).send({ action: 'reset', durationSec: 3601 }).expect(400);
+    const set = (await organizer.agent.post(`/api/special_events/${eventId}/screen/timer`).send({ action: 'reset', durationSec: 75 }).expect(200)).body;
+    expect(set.timer).toMatchObject({ durationSec: 75, remainingSec: 75, endsAt: null });
     await organizer.agent.post(`/api/special_events/${eventId}/screen/timer`).send({ action: 'start', durationSec: 90 }).expect(200);
     const state = (await screen.get('/api/event_screen/state').expect(200)).body;
     expect(state).toMatchObject({ paired: true, screen: { scene: 'bracket', competitionId: fifaId } });

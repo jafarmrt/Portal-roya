@@ -27,6 +27,7 @@ import {
   OBJECTION_MAX,
   PLACE_MAX,
   PROGRAM_REMIND_MINUTES,
+  TIMER_LIMITS,
   RESULT_OVERDUE_MINUTES,
   RESULT_UNDO_MS,
   SCORINGS,
@@ -1823,7 +1824,7 @@ specialEventsRouter.post(
     const ev = await eventOf(req.params.id);
     requireReferee(ev, viewer);
     const input = parse(
-      z.object({ action: z.enum(['start', 'stop', 'reset']), durationSec: z.number().int().min(5).max(3600).optional() }),
+      z.object({ action: z.enum(['start', 'stop', 'reset']), durationSec: z.number().int().min(TIMER_LIMITS.min).max(TIMER_LIMITS.max).optional() }),
       req.body,
     );
     const current = ev.screen ?? DEFAULT_SCREEN;
