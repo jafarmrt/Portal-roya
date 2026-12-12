@@ -34,6 +34,8 @@ import {
   HAFEZ_FAL,
   SCREEN_SCENES,
   SCREEN_SESSION_HOURS,
+  TOGETHER_MAX,
+  canPlayTogether,
   type ScreenState,
   STAGE_POLICIES,
   TEAM_BADGES,
@@ -1789,6 +1791,15 @@ specialEventsRouter.put(
     const ev = await eventOf(req.params.id);
     requireReferee(ev, viewer);
     const input = parse(screenSchema, req.body);
+    if (input.scene === 'together') {
+      // Everyone side by side: only a drawn ranking with few enough performers fits the screen.
+      const { competition, ev: own } = await competitionOf(input.competitionId ?? '');
+      if (own.id !== ev.id) throw new HttpError(404, 'این مسابقه پیدا نشد.');
+      const matches = await db.select().from(eventMatches).where(eq(eventMatches.competitionId, competition.id));
+      if (!canPlayTogether({ format: competition.format, matches })) {
+        throw new HttpError(400, `«همه با هم روی صحنه» برای مسابقهٔ رتبه‌بندی با ۲ تا ${toPersianDigits(TOGETHER_MAX)} اجراکننده است که قرعه‌اش کشیده شده.`);
+      }
+    }
     const current = ev.screen ?? DEFAULT_SCREEN;
     const screen: ScreenState = {
       ...current,

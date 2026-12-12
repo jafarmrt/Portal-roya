@@ -5,7 +5,7 @@ import { CompetitionBoard } from './Standings';
 import { JuryStrip, countdownText } from './EventParts';
 import { EntryPicture, PersonAvatar, YALDA, entryName, heroStyle, isReady, performanceLine, scoreLine, sidesLine } from './eventUi';
 import { playChime, playTick } from '../../lib/sound';
-import { HAFEZ_FAL, TEAM_PHOTO_SECONDS, WHEEL_SPIN_MS, programStart, rankingTable, teamPhotos, timerLeft, wheelPosition, type ScreenState } from '../../../shared/specialEvents';
+import { HAFEZ_FAL, TEAM_PHOTO_SECONDS, WHEEL_SPIN_MS, canPlayTogether, formatRankValue, programStart, rankingTable, songsUpNext, teamPhotos, timerLeft, wheelPosition, type ScreenState } from '../../../shared/specialEvents';
 import { Couplet, useScheduleNow } from './NightSection';
 import { QuizOptions, useQuizLeft } from './QuizSection';
 import { toPersianDigits } from '../../lib/jalali';
@@ -564,6 +564,120 @@ const TeamsScene: React.FC<{ view: EventView }> = ({ view }) => {
   );
 };
 
+/**
+ * «همه با هم روی صحنه»: the performers of a ranking playing at the same time, side by side: each one's
+ * picture and name, the count as it moves, and once results are in, the value with a medal for the top three.
+ */
+const TogetherScene: React.FC<{ view: EventView; competition: EventCompetition | undefined }> = ({ view, competition }) => {
+  if (!competition || !canPlayTogether(competition)) return <Big><p className="text-[4vw] font-black">بازی بعدی به‌زودی…</p></Big>;
+  const turns = competition.matches.filter((m) => m.entryA).sort((a, b) => a.slot - b.slot);
+  const counts = competition.rankBy === 'high';
+  const ranks = new Map(rankingTable(turns.map((m) => ({ entryId: m.entryA!, value: m.scoreA, done: m.done })), competition.rankBy).map((r) => [r.entryId, r.rank]));
+  const live = turns.some((m) => m.live && !m.done);
+  const few = turns.length <= 4;
+  return (
+    <Big className="gap-[2.4vw]">
+      <p className="text-[2.4vw] font-bold" style={{ color: YALDA.gold }}>
+        {competition.icon} {competition.title} · همه با هم
+        {live && <span className="ms-4 inline-flex items-center gap-2 text-red-400"><span className="w-[1vw] h-[1vw] rounded-full bg-red-500 animate-pulse" />زنده</span>}
+      </p>
+      <ul className={`w-full flex items-start justify-center ${few ? 'gap-[3vw]' : 'gap-[1.4vw]'}`}>
+        {turns.map((m) => {
+          const entry = competition.entries.find((e) => e.id === m.entryA);
+          const rank = m.done ? (ranks.get(m.entryA!) ?? null) : null;
+          return (
+            <li key={m.id} className={`flex-1 min-w-0 ${few ? 'max-w-[21vw]' : 'max-w-[11vw]'} flex flex-col items-center gap-[1vw]`}>
+              {entry?.photo ? (
+                <img src={fileUrl(entry.photo)} alt="" className={`w-full aspect-[4/3] object-cover shadow-2xl ${few ? 'rounded-[2vw]' : 'rounded-[1.2vw]'}`} />
+              ) : (
+                <EntryPicture entry={entry} people={view.people} fileUrl={fileUrl} className={few ? 'w-[13vw] h-[13vw] rounded-[2.4vw] text-[8vw]' : 'w-[8vw] h-[8vw] rounded-[1.6vw] text-[5vw]'} />
+              )}
+              <p className={`${few ? 'text-[2.6vw]' : 'text-[1.7vw]'} font-black leading-tight max-w-full break-words`}>{entryName(entry, view.people)}</p>
+              {m.done ? (
+                <p className={`${few ? 'text-[6vw]' : 'text-[3.6vw]'} font-black leading-none tabular-nums`} style={rank === 1 ? { color: YALDA.gold } : undefined}>
+                  {m.walkover ? 'نیامد' : formatRankValue(m.scoreA, competition.rankBy)}
+                </p>
+              ) : (
+                counts && <p className={`${few ? 'text-[8vw]' : 'text-[4.6vw]'} font-black leading-none tabular-nums`}>{toPersianDigits(m.scoreA ?? 0)}</p>
+              )}
+              {rank !== null && rank <= 3 && (
+                <p className={`${few ? 'text-[4vw]' : 'text-[2.6vw]'} leading-none`} aria-label={`رتبهٔ ${toPersianDigits(rank)}`}>
+                  {['🥇', '🥈', '🥉'][rank - 1]}
+                </p>
+              )}
+            </li>
+          );
+        })}
+      </ul>
+    </Big>
+  );
+};
+
+/**
+ * «آهنگ‌های شما»: the song playing now with who suggested it and how many said «من هم», and under it the
+ * songs that come next (the most wanted first). The portal plays no sound: the music lead does.
+ */
+const SongsScene: React.FC<{ view: EventView; songId: string | null }> = ({ view, songId }) => {
+  const songs = view.songs.filter((s) => !s.hidden);
+  if (songs.length === 0) {
+    return (
+      <Big>
+        <p className="text-[10vw] leading-none" aria-hidden>
+          🎵
+        </p>
+        <h2 className="text-[5vw] font-black">آهنگ‌های شما</h2>
+        <p className="text-[2.4vw] opacity-85 max-w-[70vw] leading-relaxed">در پرتال، صفحهٔ رویداد، آهنگی را که دوست دارید امشب پخش شود پیشنهاد بدهید.</p>
+      </Big>
+    );
+  }
+  const playing = songs.find((s) => s.id === songId);
+  const next = songsUpNext(songs, songId);
+  const played = songs.filter((s) => s.playedAt).length;
+  const by = playing?.byId ? view.people[playing.byId]?.name : undefined;
+  return (
+    <Big className="gap-[1.4vw]">
+      <p className="text-[2.2vw] font-bold" style={{ color: YALDA.gold }}>
+        🎵 آهنگ‌های شما
+        {played > 0 && (
+          <span className="ms-[1.5vw] opacity-80 tabular-nums">
+            {toPersianDigits(played)} از {toPersianDigits(songs.length)} پخش شد
+          </span>
+        )}
+      </p>
+      {playing ? (
+        <>
+          <p className="text-[1.8vw] opacity-75">در حال پخش</p>
+          <h2 key={playing.id} className="text-[6vw] font-black leading-tight max-w-[88vw] break-words animate-[envelope-open_700ms_ease-out]">{playing.title}</h2>
+          {playing.artist && <p className="text-[3vw] opacity-85">{playing.artist}</p>}
+          <p className="text-[2vw] opacity-90">
+            {by ? `پیشنهاد ${by}` : 'پیشنهاد یکی از همکاران'}
+            {playing.votes > 1 && ` و «من هم» ${toPersianDigits(playing.votes - 1)} نفر دیگر`}
+          </p>
+          {playing.note && <p className="text-[1.8vw] opacity-75 max-w-[70vw]">«{playing.note}»</p>}
+        </>
+      ) : next.length > 0 ? (
+        <h2 className="text-[5vw] font-black">پرطرفدارترین پیشنهادها</h2>
+      ) : (
+        <h2 className="text-[4.4vw] font-black">همهٔ {toPersianDigits(songs.length)} آهنگ پیشنهادی پخش شد</h2>
+      )}
+      {next.length > 0 && (
+        <div className="w-full max-w-[64vw] mt-[1vw]">
+          {playing && <p className="text-[1.5vw] opacity-65 mb-[0.6vw]">آهنگ‌های بعدی</p>}
+          <ol className="space-y-[0.5vw]">
+            {next.map((s) => (
+              <li key={s.id} className="flex items-baseline gap-[1.2vw] rounded-[1vw] bg-white/10 px-[1.6vw] py-[0.6vw] text-right text-[1.9vw]">
+                <span className="font-bold min-w-0 truncate">{s.title}</span>
+                {s.artist && <span className="opacity-70 text-[1.5vw] min-w-0 truncate">{s.artist}</span>}
+                <span className="ms-auto shrink-0 tabular-nums opacity-90">♥ {toPersianDigits(s.votes)}</span>
+              </li>
+            ))}
+          </ol>
+        </div>
+      )}
+    </Big>
+  );
+};
+
 const Today: React.FC<{ view: EventView }> = ({ view }) => {
   const rows = view.competitions
     .flatMap((c) => c.matches.filter((m) => isReady(c, m) && (m.onStage || m.day === view.event.programDate)).map((m) => ({ c, m })))
@@ -655,6 +769,10 @@ const Scene: React.FC<{ view: EventView; screen: ScreenState; offset: number; ti
       );
     case 'match':
       return <StageMatch view={view} competition={competition} matchId={screen.matchId} />;
+    case 'together':
+      return <TogetherScene view={view} competition={competition} />;
+    case 'songs':
+      return <SongsScene view={view} songId={screen.songId ?? null} />;
     case 'today':
       return <Today view={view} />;
     case 'schedule':
@@ -801,7 +919,8 @@ export const EventScreen: React.FC = () => {
           )}
           {(() => {
             // The song playing now, in a thin strip at the bottom of every scene.
-            const song = answer.screen.songId ? answer.songs.find((s) => s.id === answer.screen.songId) : undefined;
+            // (not on «آهنگ‌های شما», which shows it large).
+            const song = answer.screen.songId && answer.screen.scene !== 'songs' ? answer.songs.find((s) => s.id === answer.screen.songId) : undefined;
             return song ? (
               <p className="shrink-0 flex items-center justify-center gap-[1vw] text-[1.8vw] font-bold py-[0.8vw] bg-black/40" aria-label="در حال پخش">
                 <span aria-hidden>🎵</span>

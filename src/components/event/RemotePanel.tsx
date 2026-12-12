@@ -1,5 +1,5 @@
 import React, { useEffect, useId, useState } from 'react';
-import { Check, Eye, EyeOff, Link2, Monitor, Music, Square, Pause, Play, RotateCcw, Send, SkipForward, WholeWord } from 'lucide-react';
+import { Check, Eye, EyeOff, Link2, Monitor, Music, Square, Pause, Play, RotateCcw, Send, SkipForward, Users, WholeWord } from 'lucide-react';
 import { inputClass, labelClass, primaryButtonClass, secondaryButtonClass } from '../common/Modal';
 import { ResultModal } from './ResultModal';
 import { GuessReveal } from './GamesSection';
@@ -7,11 +7,11 @@ import { EnvelopePanel } from './NightSection';
 import { QuizRemote } from './QuizSection';
 import { WheelRemote } from './WishesSection';
 import { KidRemote } from './KidSection';
-import { EntryPicture, Stepper, api, entryName, isReady, sidesLine, useEventAction } from './eventUi';
+import { EntryPicture, Stepper, api, entryName, isReady, performanceLine, sidesLine, useEventAction } from './eventUi';
 import { countdownText } from './EventParts';
-import { SCREEN_SCENES, randomFal, timerLeft, type ScreenScene, type ScreenState } from '../../../shared/specialEvents';
+import { SCREEN_SCENES, canPlayTogether, randomFal, timerLeft, type ScreenScene, type ScreenState } from '../../../shared/specialEvents';
 import { toPersianDigits } from '../../lib/jalali';
-import type { EventCompetition, EventView } from './types';
+import type { EventCompetition, EventMatch, EventView } from './types';
 
 const card = 'bg-white border border-line rounded-3xl p-4 sm:p-5 space-y-3';
 const TIMER_PRESETS = [60, 120, 300, 600];
@@ -105,7 +105,7 @@ const TimerControls: React.FC<{ eventId: string; screen: ScreenState }> = ({ eve
 };
 
 /** «در حال پخش»: the music lead picks the song playing now; the big screen shows it at the bottom. */
-const NowPlaying: React.FC<{ view: EventView }> = ({ view }) => {
+const NowPlaying: React.FC<{ view: EventView; onScene: () => void }> = ({ view, onScene }) => {
   const run = useEventAction();
   const [all, setAll] = useState(false);
   const playing = view.event.screen?.songId ?? null;
@@ -115,9 +115,23 @@ const NowPlaying: React.FC<{ view: EventView }> = ({ view }) => {
   const play = (songId: string | null) => run(() => api.post(`/api/special_events/${view.event.id}/now_playing`, { songId }));
   return (
     <section className={card} aria-labelledby="remote-music-title">
-      <h2 id="remote-music-title" className="text-sm font-black text-ink flex items-center gap-1.5">
-        <Music className="w-4 h-4 text-red-700" /> در حال پخش
-      </h2>
+      <div className="flex items-center gap-2">
+        <h2 id="remote-music-title" className="flex-1 text-sm font-black text-ink flex items-center gap-1.5">
+          <Music className="w-4 h-4 text-red-700" /> در حال پخش
+        </h2>
+        {songs.length > 0 && (
+          // The music segment: the song playing now fills the big screen, with the next ones under it.
+          <button
+            type="button"
+            onClick={onScene}
+            aria-pressed={view.event.screen?.scene === 'songs'}
+            className={`px-2.5 py-1.5 rounded-xl text-[11px] font-bold border ${view.event.screen?.scene === 'songs' ? 'border-red-700 bg-red-50 text-red-900' : 'border-line-strong bg-white text-ink'}`}
+          >
+            <Monitor className="inline w-3.5 h-3.5 me-1" aria-hidden />
+            تمام‌صفحه روی صفحهٔ بزرگ
+          </button>
+        )}
+      </div>
       {current ? (
         <div className="flex items-center gap-2 p-2.5 rounded-2xl bg-amber-50 border border-amber-200">
           <span className="flex-1 min-w-0 truncate text-xs font-black">
@@ -129,7 +143,7 @@ const NowPlaying: React.FC<{ view: EventView }> = ({ view }) => {
           </button>
         </div>
       ) : (
-        <p className="text-xs text-muted">آهنگی روی صفحهٔ بزرگ نیست. با «پخش» نامش پایین صفحهٔ بزرگ می‌آید.</p>
+        <p className="text-xs text-muted">آهنگی روی صفحهٔ بزرگ نیست. با «پخش» نامش پایین صفحهٔ بزرگ می‌آید؛ پرتال صدایی پخش نمی‌کند.</p>
       )}
       {songs.length === 0 ? (
         <p className="text-xs text-muted">همکاران هنوز آهنگی پیشنهاد نداده‌اند.</p>
@@ -246,6 +260,81 @@ const WordCard: React.FC<{ competition: EventCompetition; onGuessed?: () => void
 };
 
 /**
+ * «همه با هم روی صحنه»: every performer of a ranking plays at the same time. Each has a counter that moves
+ * on the big screen; at the end all results are entered with one tap (or one by one, e.g. for a time or
+ * someone who did not come).
+ */
+const TogetherPanel: React.FC<{ view: EventView; competition: EventCompetition }> = ({ view, competition }) => {
+  const run = useEventAction();
+  const [local, setLocal] = useState<Record<string, number>>({});
+  const [resultFor, setResultFor] = useState<EventMatch | null>(null);
+  const [saving, setSaving] = useState(false);
+  const turns = competition.matches.filter((m) => isReady(competition, m)).sort((a, b) => a.slot - b.slot);
+  const counts = competition.rankBy === 'high';
+  const open = turns.filter((m) => !m.done);
+  const valueOf = (m: EventMatch) => local[m.id] ?? m.scoreA ?? 0;
+
+  const live = (m: EventMatch, value: number) => {
+    // Taps change the number here at once; the screen follows a moment later.
+    setLocal((all) => ({ ...all, [m.id]: value }));
+    void run(() => api.post(`/api/event_matches/${m.id}/live`, { scoreA: value, scoreB: 0 }));
+  };
+
+  const finishAll = async () => {
+    if (!window.confirm(`نتیجهٔ ${toPersianDigits(open.length)} نفر با همین عددها ثبت شود؟`)) return;
+    setSaving(true);
+    await run(async () => {
+      let answer: unknown;
+      for (const m of open) answer = await api.post(`/api/event_matches/${m.id}/result`, { value: valueOf(m) });
+      return answer;
+    }, 'نتیجه‌ها ثبت شد.');
+    setSaving(false);
+  };
+
+  return (
+    <div className="p-3 rounded-2xl bg-surface space-y-3" aria-label="همه با هم روی صحنه">
+      <p className="text-[11px] text-muted leading-relaxed">
+        {counts
+          ? 'همه هم‌زمان بازی می‌کنند. عدد هر نفر را همین‌جا بالا ببرید یا در پایان بشمارید و وارد کنید؛ صفحهٔ بزرگ همان را نشان می‌دهد.'
+          : 'همه هم‌زمان بازی می‌کنند. در پایان، زمان هر نفر را با «ثبت» وارد کنید.'}{' '}
+        زمان‌سنج بازی در بخش «زمان‌سنج روی صفحه» است.
+      </p>
+      <ul className="space-y-2">
+        {turns.map((m) => {
+          const entry = competition.entries.find((e) => e.id === m.entryA);
+          const name = entryName(entry, view.people);
+          return (
+            <li key={m.id} className="flex flex-wrap items-center gap-2 p-2 rounded-xl bg-white border border-line">
+              <EntryPicture entry={entry} people={view.people} className="w-9 h-9 rounded-xl text-xl" />
+              <span className="flex-1 min-w-[6rem] truncate text-xs font-black">{name}</span>
+              {m.done ? (
+                <span className="text-xs font-bold text-emerald-700">{performanceLine(competition, m)}</span>
+              ) : (
+                <>
+                  {counts && <Stepper value={valueOf(m)} onChange={(v) => live(m, v)} label={`امتیاز ${name}`} />}
+                  <button type="button" onClick={() => setResultFor(m)} className={`${secondaryButtonClass} px-2.5 py-1.5 text-[11px]`} aria-label={`ثبت نتیجهٔ ${name}`}>
+                    ثبت
+                  </button>
+                </>
+              )}
+            </li>
+          );
+        })}
+      </ul>
+      {counts && open.length > 0 && (
+        <button type="button" disabled={saving} onClick={() => void finishAll()} className={`${primaryButtonClass} w-full justify-center py-3`}>
+          پایان بازی و ثبت همهٔ نتیجه‌ها
+        </button>
+      )}
+      {open.length === 0 && <p className="text-xs font-bold text-emerald-700">نتیجهٔ همه ثبت شد. حالا «قهرمان» را روی صفحهٔ بزرگ نشان دهید.</p>}
+      {resultFor && (
+        <ResultModal view={view} competition={competition} match={resultFor} initialScores={{ a: valueOf(resultFor), b: 0 }} onClose={() => setResultFor(null)} />
+      )}
+    </div>
+  );
+};
+
+/**
  * «ریموت»: the organizer's phone drives the big screen: which scene it shows, the match on stage with its
  * score moving live, the timer and a short caption.
  */
@@ -270,6 +359,8 @@ export const RemotePanel: React.FC<{ view: EventView }> = ({ view }) => {
   const stageMatch = competition?.matches.find((m) => m.id === screen.matchId);
   const playable = competition?.matches.filter((m) => isReady(competition, m)) ?? [];
   const ranking = competition?.format === 'ranking';
+  // Everyone of this ranking is on stage at once.
+  const together = Boolean(competition && screen.scene === 'together' && screen.competitionId === competition.id && canPlayTogether(competition));
   // A ranking by time is entered at the end; a score moves live.
   const counts = competition ? (ranking ? competition.rankBy === 'high' : competition.scoring !== 'winner') : false;
 
@@ -314,7 +405,7 @@ export const RemotePanel: React.FC<{ view: EventView }> = ({ view }) => {
           </select>
         </div>
         <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
-          {SCREEN_SCENES.filter((s) => s.id !== 'match' && s.id !== 'envelope' && s.id !== 'kid' && (s.id !== 'guess' || view.guess) && (s.id !== 'schedule' || event.schedule.length > 0) && ((s.id !== 'quiz' && s.id !== 'quizboard') || view.quiz.count > 0) && (s.id !== 'teams' || view.competitions.some((c) => c.kind === 'team'))).map((s) => (
+          {SCREEN_SCENES.filter((s) => s.id !== 'match' && s.id !== 'together' && (s.id !== 'songs' || view.songs.some((x) => !x.hidden)) && s.id !== 'envelope' && s.id !== 'kid' && (s.id !== 'guess' || view.guess) && (s.id !== 'schedule' || event.schedule.length > 0) && ((s.id !== 'quiz' && s.id !== 'quizboard') || view.quiz.count > 0) && (s.id !== 'teams' || view.competitions.some((c) => c.kind === 'team'))).map((s) => (
             <button
               key={s.id}
               type="button"
@@ -346,6 +437,17 @@ export const RemotePanel: React.FC<{ view: EventView }> = ({ view }) => {
 
       <section className={card}>
         <h2 className="text-sm font-black text-ink">بازی روی صحنه</h2>
+        {competition && canPlayTogether(competition) && (
+          <button
+            type="button"
+            onClick={() => void show('together', { matchId: null, competitionId })}
+            aria-pressed={together}
+            className={`w-full flex items-center justify-center gap-1.5 p-2.5 rounded-xl border-2 text-xs font-bold ${together ? 'border-red-700 bg-red-50 text-red-900' : 'border-dashed border-line-strong bg-white text-ink'}`}
+          >
+            <Users className="w-4 h-4" aria-hidden /> همه با هم روی صحنه
+          </button>
+        )}
+        {together && competition && <TogetherPanel view={view} competition={competition} />}
         {playable.length === 0 ? (
           <p className="text-xs text-muted">این مسابقه هنوز بازی آماده‌ای ندارد.</p>
         ) : (
@@ -412,7 +514,7 @@ export const RemotePanel: React.FC<{ view: EventView }> = ({ view }) => {
         )}
       </section>
 
-      <NowPlaying view={view} />
+      <NowPlaying view={view} onScene={() => void show('songs')} />
       <QuizRemote view={view} onBoard={() => void show('quizboard')} />
       <WheelRemote view={view} />
       <KidRemote view={view} />

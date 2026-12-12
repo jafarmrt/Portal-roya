@@ -523,6 +523,7 @@ export const SCREEN_SCENES = [
   { id: 'jury', label: 'معرفی داوران' },
   { id: 'bracket', label: 'جدول' },
   { id: 'match', label: 'بازی روی صحنه' },
+  { id: 'together', label: 'همه با هم روی صحنه' },
   { id: 'today', label: 'بازی‌های امروز' },
   { id: 'champion', label: 'قهرمان' },
   { id: 'schedule', label: 'برنامهٔ امشب' },
@@ -531,6 +532,7 @@ export const SCREEN_SCENES = [
   { id: 'quiz', label: 'سؤال مسابقهٔ همه' },
   { id: 'quizboard', label: 'جدول مسابقهٔ همه' },
   { id: 'predictors', label: 'بهترین پیش‌بین‌ها' },
+  { id: 'songs', label: 'آهنگ‌های شما' },
   { id: 'wishes', label: 'آرزوهای یلدا' },
   { id: 'teams', label: 'عکس گروه‌ها' },
   { id: 'wheel', label: 'گردونهٔ شانس' },
@@ -937,4 +939,26 @@ export function teamPhotos(
     }
   }
   return [...byPhoto.values()];
+}
+
+// ─── «همه با هم روی صحنه» and «آهنگ‌های شما» ──────────────────────────────────────
+
+/** A ranking with this many performers or fewer can be played by all of them at once, side by side on the big screen. */
+export const TOGETHER_MAX = 8;
+
+/** Whether the performers of a competition can play at the same time: a ranking, drawn, with two to eight turns. */
+export const canPlayTogether = (c: { format: Format; matches: { entryA: string | null }[] }) => {
+  const turns = c.matches.filter((m) => m.entryA).length;
+  return c.format === 'ranking' && turns >= 2 && turns <= TOGETHER_MAX;
+};
+
+/** Songs listed under the one playing on the «آهنگ‌های شما» scene. */
+export const SONGS_UP_NEXT = 5;
+
+/**
+ * What comes after the song playing now: songs not played yet, in the order given (the most «من هم» first),
+ * without hidden ones.
+ */
+export function songsUpNext<T extends { id: string; hidden: boolean; playedAt: string | null }>(songs: T[], playingId: string | null, max = SONGS_UP_NEXT): T[] {
+  return songs.filter((s) => !s.hidden && !s.playedAt && s.id !== playingId).slice(0, max);
 }
