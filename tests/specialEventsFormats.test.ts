@@ -5,9 +5,11 @@ import {
   formatRankValue,
   leagueTable,
   parseRankTime,
+  parseTimerDuration,
   rankingTable,
   roundRobin,
   tableChampion,
+  timerDurationText,
 } from '../shared/specialEvents';
 
 const result = (entryA: string, entryB: string, scoreA: number, scoreB: number): LeagueResult => ({
@@ -104,5 +106,30 @@ describe('points tables and rankings of a special event', () => {
 
   it('keeps one copy of each pantomime word', () => {
     expect(cleanWords(' شب یلدا \n\nانار\nانار\n  هندوانه  ')).toEqual(['شب یلدا', 'انار', 'هندوانه']);
+  });
+});
+
+describe('the on-screen timer: any length the organizer types', () => {
+  it('reads minutes and seconds, in Persian digits too', () => {
+    expect(parseTimerDuration('1', '30')).toBe(90);
+    expect(parseTimerDuration('۱', '۳۰')).toBe(90);
+    expect(parseTimerDuration('', '90')).toBe(90);
+    expect(parseTimerDuration('۲', '')).toBe(120);
+    expect(parseTimerDuration('60', '0')).toBe(3600);
+    expect(parseTimerDuration('0', '5')).toBe(5);
+  });
+  it('turns down what the timer does not take', () => {
+    expect(parseTimerDuration('', '')).toBeNull();
+    expect(parseTimerDuration('0', '4')).toBeNull();
+    expect(parseTimerDuration('60', '1')).toBeNull();
+    expect(parseTimerDuration('1.5', '0')).toBeNull();
+    expect(parseTimerDuration('-1', '30')).toBeNull();
+    expect(parseTimerDuration('یک', '0')).toBeNull();
+  });
+  it('says a length in words', () => {
+    expect(timerDurationText(30)).toBe('۳۰ ثانیه');
+    expect(timerDurationText(120)).toBe('۲ دقیقه');
+    expect(timerDurationText(90)).toBe('۱ دقیقه و ۳۰ ثانیه');
+    expect(timerDurationText(3600)).toBe('۶۰ دقیقه');
   });
 });

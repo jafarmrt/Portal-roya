@@ -1,4 +1,4 @@
-import { jalaliToDate, toJalali } from './jalali.js';
+import { jalaliToDate, toJalali, toLatinDigits, toPersianDigits } from './jalali.js';
 import { addJalaliDays } from './todos.js';
 
 // «رویداد ویژه»: a page for a company occasion such as Yalda night, with competitions (individual or
@@ -587,6 +587,29 @@ export const DEFAULT_SCREEN: ScreenState = {
 export function timerLeft(timer: ScreenTimer, now = Date.now()) {
   if (!timer.endsAt) return Math.max(0, timer.remainingSec);
   return Math.max(0, Math.ceil((new Date(timer.endsAt).getTime() - now) / 1000));
+}
+
+/** The shortest and the longest the on-screen timer can be set to, in seconds. */
+export const TIMER_LIMITS = { min: 5, max: 3600 } as const;
+
+/** A timer's length in words: «۳۰ ثانیه»، «۲ دقیقه»، «۱ دقیقه و ۳۰ ثانیه». */
+export function timerDurationText(sec: number) {
+  const minutes = Math.floor(sec / 60);
+  const seconds = sec % 60;
+  return [minutes > 0 ? `${toPersianDigits(minutes)} دقیقه` : '', seconds > 0 || minutes === 0 ? `${toPersianDigits(seconds)} ثانیه` : ''].filter(Boolean).join(' و ');
+}
+
+/**
+ * The seconds of a length an organizer typed as minutes and seconds (Persian digits too; an empty box is
+ * zero, and «۹۰» seconds is fine); null when it is not a length the timer takes.
+ */
+export function parseTimerDuration(minutes: string, seconds: string): number | null {
+  const part = (value: string) => {
+    const text = toLatinDigits(value).trim();
+    return text === '' ? 0 : /^\d{1,4}$/.test(text) ? Number(text) : NaN;
+  };
+  const total = part(minutes) * 60 + part(seconds);
+  return Number.isInteger(total) && total >= TIMER_LIMITS.min && total <= TIMER_LIMITS.max ? total : null;
 }
 
 /** A code that pairs a big screen lasts this long before a new one is shown. */

@@ -275,6 +275,30 @@ test.describe('special event', () => {
     await expect(page.getByRole('button', { name: 'فال حافظ', pressed: true })).toBeVisible();
     await page.getByRole('button', { name: 'برنامهٔ امشب' }).click();
     await expect(page.getByRole('button', { name: 'برنامهٔ امشب', pressed: true })).toBeVisible();
+
+    // The timer: a minute and a half for a pantomime act, half a minute for a tie-break.
+    await page.getByRole('button', { name: '۱٫۵ دقیقه', exact: true }).click();
+    await expect(page.getByRole('button', { name: '۱٫۵ دقیقه', exact: true, pressed: true })).toBeVisible();
+    await expect(page.getByText('۰۰:۰۱:۳۰', { exact: true })).toBeVisible();
+    await page.getByRole('button', { name: '۳۰ ثانیه', exact: true }).click();
+    await expect(page.getByText('۰۰:۰۰:۳۰', { exact: true })).toBeVisible();
+    await page.getByRole('button', { name: '۲ دقیقه', exact: true }).click();
+    await expect(page.getByRole('button', { name: '۲ دقیقه', exact: true, pressed: true })).toBeVisible();
+    // Any other length is typed: 1 minute and 15 seconds.
+    const custom = page.getByRole('form', { name: 'مدت دلخواه زمان‌سنج' });
+    await expect(custom.getByLabel('دقیقه')).toHaveValue('۲');
+    await custom.getByLabel('دقیقه').fill('۱');
+    await custom.getByLabel('ثانیه').fill('15');
+    await custom.getByRole('button', { name: 'تنظیم زمان‌سنج' }).click();
+    await expect(page.getByText('۰۰:۰۱:۱۵', { exact: true })).toBeVisible();
+    await expect(page.getByRole('form', { name: 'مدت دلخواه زمان‌سنج' })).toContainText('مدت فعلی ۱ دقیقه و ۱۵ ثانیه است');
+    await expect(page.getByRole('button', { name: '۲ دقیقه', exact: true, pressed: true })).toBeHidden();
+    // Too short a length is turned down and the timer stays.
+    await page.getByRole('form', { name: 'مدت دلخواه زمان‌سنج' }).getByLabel('دقیقه').fill('0');
+    await page.getByRole('form', { name: 'مدت دلخواه زمان‌سنج' }).getByLabel('ثانیه').fill('2');
+    await page.getByRole('form', { name: 'مدت دلخواه زمان‌سنج' }).getByRole('button', { name: 'تنظیم زمان‌سنج' }).click();
+    await expect(page.getByRole('alert').filter({ hasText: 'مدت زمان‌سنج باید بین ۵ ثانیه و ۶۰ دقیقه باشد.' })).toBeVisible();
+    await expect(page.getByText('۰۰:۰۱:۱۵', { exact: true })).toBeVisible();
   });
   test('the quiz everyone answers: written at the desk, run from the remote', async ({ page }) => {
     page.on('dialog', (dialog) => void dialog.accept());
