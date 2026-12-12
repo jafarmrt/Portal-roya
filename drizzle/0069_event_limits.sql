@@ -1,0 +1,1 @@
+ALTER TABLE "special_events" ADD COLUMN "limits" jsonb DEFAULT '{}'::jsonb NOT NULL;

@@ -484,6 +484,13 @@
       "when": 1797087476882,
       "tag": "0068_event_team_photos",
       "breakpoints": true
+    },
+    {
+      "idx": 69,
+      "version": "7",
+      "when": 1797105107753,
+      "tag": "0069_event_limits",
+      "breakpoints": true
     }
   ]
 }

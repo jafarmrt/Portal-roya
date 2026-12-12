@@ -6,11 +6,10 @@ import {
   IDEA_KINDS,
   IDEA_MAX,
   IDEA_REPLY_MAX,
-  IDEAS_PER_PERSON,
   SONG_ARTIST_MAX,
   SONG_NOTE_MAX,
   SONG_TITLE_MAX,
-  SONGS_PER_PERSON,
+  eventLimits,
   ideasOpen,
   songKey,
   songsOpen,
@@ -139,7 +138,8 @@ eventSongsRouter.post(
       return;
     }
     const [{ mine }] = await db.select({ mine: count() }).from(eventSongs).where(and(eq(eventSongs.eventId, ev.id), eq(eventSongs.byId, viewer.id)));
-    if (mine >= SONGS_PER_PERSON) throw new HttpError(400, `هر نفر تا ${toPersianDigits(SONGS_PER_PERSON)} آهنگ پیشنهاد می‌دهد؛ اگر می‌خواهید، یکی از قبلی‌ها را حذف کنید.`);
+    const { songsPerPerson } = eventLimits(ev.limits);
+    if (mine >= songsPerPerson) throw new HttpError(400, `هر نفر تا ${toPersianDigits(songsPerPerson)} آهنگ پیشنهاد می‌دهد؛ اگر می‌خواهید، یکی از قبلی‌ها را حذف کنید.`);
     await db.insert(eventSongs).values({
       id: newId('song'),
       eventId: ev.id,
@@ -243,7 +243,8 @@ eventSongsRouter.post(
       req.body,
     );
     const [{ mine }] = await db.select({ mine: count() }).from(eventIdeas).where(and(eq(eventIdeas.eventId, ev.id), eq(eventIdeas.byId, viewer.id)));
-    if (mine >= IDEAS_PER_PERSON) throw new HttpError(400, `هر نفر تا ${toPersianDigits(IDEAS_PER_PERSON)} ایده می‌نویسد.`);
+    const { ideasPerPerson } = eventLimits(ev.limits);
+    if (mine >= ideasPerPerson) throw new HttpError(400, `هر نفر تا ${toPersianDigits(ideasPerPerson)} ایده می‌نویسد.`);
     await db.insert(eventIdeas).values({
       id: newId('idea'),
       eventId: ev.id,

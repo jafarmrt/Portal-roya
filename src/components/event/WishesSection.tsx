@@ -3,7 +3,7 @@ import { Check, EyeOff, Heart, RotateCcw, Trash2, UserX } from 'lucide-react';
 import { inputClass, labelClass, primaryButtonClass, secondaryButtonClass } from '../common/Modal';
 import { usePortal } from '../../context/PortalContext';
 import { PersonAvatar, api, useEventAction } from './eventUi';
-import { WHEEL_PRIZE_MAX, WISHES_PER_PERSON, WISH_MAX, type WishStatus } from '../../../shared/specialEvents';
+import { WHEEL_PRIZE_MAX, WISH_MAX, type WishStatus } from '../../../shared/specialEvents';
 import { toPersianDigits } from '../../lib/jalali';
 import type { EventView } from './types';
 
@@ -62,7 +62,7 @@ export const WishesCard: React.FC<{ view: EventView }> = ({ view }) => {
         <span className="text-[11px] text-muted">یک آرزوی کوتاه برای سال تازه؛ بعد از تأیید برگزارکننده روی دیوار و صفحهٔ بزرگ می‌آید.</span>
       </div>
 
-      {wishes.canWrite && !isGuest && wishes.mine.length < WISHES_PER_PERSON && (
+      {wishes.canWrite && !isGuest && wishes.mine.length < view.event.limits.wishesPerPerson && (
         <form onSubmit={submit} className="space-y-2 p-3 rounded-2xl bg-surface">
           <label htmlFor={`${id}-text`} className="sr-only">
             آرزوی شما
