@@ -429,4 +429,67 @@ test.describe('special event', () => {
     await expect(card).toContainText('یک عکس دسته‌جمعی از تیم بگیرید');
     expect((await page.request.delete(`/api/event_competitions/${competitionId}`)).ok()).toBe(true);
   });
+
+  test('«همه با هم روی صحنه» and «آهنگ‌های شما»: four play at once; the songs fill the big screen', async ({ page, browser }) => {
+    page.on('dialog', (dialog) => void dialog.accept());
+    // A ranking with two players, drawn, straight through the API: the administrator and Sara.
+    const current = (await (await page.request.get('/api/special_events/current')).json()) as { event: { id: string } };
+    const made = await page.request.post(`/api/special_events/${current.event.id}/competitions`, {
+      data: { title: 'چوب و انار', kind: 'individual', capacity: 4, scoring: 'points', tieRule: 'organizer', stagePolicy: 'all', format: 'ranking', rankBy: 'high' },
+    });
+    expect(made.ok()).toBe(true);
+    const competitionId = ((await made.json()) as { competitions: { id: string; title: string }[] }).competitions.find((c) => c.title === 'چوب و انار')!.id;
+    const people = (await (await page.request.get('/api/employees')).json()) as { id: string; username: string }[];
+    const sara = people.find((p) => p.username === 'sara')!;
+    expect((await page.request.post(`/api/event_competitions/${competitionId}/entries`, { data: {} })).ok()).toBe(true);
+    expect((await page.request.post(`/api/event_competitions/${competitionId}/entries`, { data: { memberIds: [sara.id], forOthers: true } })).ok()).toBe(true);
+    expect((await page.request.post(`/api/event_competitions/${competitionId}/draw`)).ok()).toBe(true);
+    expect((await page.request.post(`/api/event_competitions/${competitionId}/publish`)).ok()).toBe(true);
+
+    const tv = await browser.newContext({ storageState: { cookies: [], origins: [] }, viewport: { width: 1280, height: 720 } });
+    const screen = await tv.newPage();
+    await screen.goto('/#screen');
+    const shown = screen.getByText(/^[۰-۹]{4}$/);
+    await expect(shown).toBeVisible();
+    const digits = (await shown.innerText()).replace(/[۰-۹]/g, (d) => String('۰۱۲۳۴۵۶۷۸۹'.indexOf(d)));
+    await page.goto('/#event');
+    await page.getByRole('tab', { name: 'ریموت صفحهٔ بزرگ' }).click();
+    await page.getByLabel('کد صفحهٔ بزرگ').fill(digits);
+    await page.getByRole('button', { name: 'وصل کن' }).click();
+
+    // Both players side by side, each with a counter of their own.
+    await page.getByLabel('مسابقه (برای جدول، بازی و قهرمان)').selectOption(competitionId);
+    await page.getByRole('button', { name: 'همه با هم روی صحنه' }).click();
+    await expect(page.getByRole('button', { name: 'همه با هم روی صحنه', pressed: true })).toBeVisible();
+    await expect(screen.getByText(/چوب و انار · همه با هم/)).toBeVisible();
+    const panel = page.getByLabel('همه با هم روی صحنه', { exact: true }).filter({ hasText: 'همه هم‌زمان بازی می‌کنند' });
+    const more = panel.getByRole('button', { name: /یکی بیشتر$/ });
+    await expect(more).toHaveCount(2);
+    for (let i = 0; i < 3; i++) await more.first().click();
+    await more.last().click();
+    await expect(screen.getByText('۳', { exact: true })).toBeVisible();
+    await expect(screen.getByText('۱', { exact: true })).toBeVisible();
+
+    // One tap enters both results; the screen gives the medals.
+    await panel.getByRole('button', { name: 'پایان بازی و ثبت همهٔ نتیجه‌ها' }).click();
+    await expect(panel).toContainText('نتیجهٔ همه ثبت شد');
+    await expect(screen.getByLabel('رتبهٔ ۱')).toBeVisible();
+    await expect(screen.getByLabel('رتبهٔ ۲')).toBeVisible();
+
+    // The music segment: the song playing now fills the screen, with who suggested it.
+    const music = page.getByRole('region', { name: 'در حال پخش' });
+    await music.getByRole('button', { name: 'تمام‌صفحه روی صفحهٔ بزرگ' }).click();
+    await expect(music.getByRole('button', { name: 'تمام‌صفحه روی صفحهٔ بزرگ', pressed: true })).toBeVisible();
+    await expect(screen.getByText('🎵 آهنگ‌های شما')).toBeVisible();
+    await music.getByRole('button', { name: 'پخش گل سنگم' }).click();
+    await expect(screen.getByRole('heading', { name: 'گل سنگم' })).toBeVisible();
+    await expect(screen.getByText('در حال پخش', { exact: true })).toBeVisible();
+    // The thin strip at the bottom would say the same twice.
+    await expect(screen.getByLabel('در حال پخش')).toHaveCount(0);
+    await music.getByRole('button', { name: 'قطع' }).click();
+
+    await page.getByRole('button', { name: 'خوش‌آمد', exact: true }).click();
+    await tv.close();
+    expect((await page.request.delete(`/api/event_competitions/${competitionId}`)).ok()).toBe(true);
+  });
 });
