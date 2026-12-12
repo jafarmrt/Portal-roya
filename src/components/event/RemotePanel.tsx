@@ -14,7 +14,9 @@ import { toPersianDigits } from '../../lib/jalali';
 import type { EventCompetition, EventMatch, EventView } from './types';
 
 const card = 'bg-white border border-line rounded-3xl p-4 sm:p-5 space-y-3';
-const TIMER_PRESETS = [60, 120, 300, 600];
+/** Seconds each timer button sets: half a minute for a tie-break, a minute and a half for a pantomime act. */
+const TIMER_PRESETS = [30, 60, 90, 120, 300, 600];
+const timerPresetLabel = (sec: number) => (sec < 60 ? `${toPersianDigits(sec)} ثانیه` : `${toPersianDigits(String(sec / 60).replace('.', '٫'))} دقیقه`);
 
 /** Connects a big screen: it shows four digits, the organizer types them here. */
 const PairScreen: React.FC<{ eventId: string }> = ({ eventId }) => {
@@ -96,7 +98,7 @@ const TimerControls: React.FC<{ eventId: string; screen: ScreenState }> = ({ eve
             aria-pressed={screen.timer.durationSec === sec}
             className={`px-3 py-1.5 rounded-xl text-xs font-bold border ${screen.timer.durationSec === sec ? 'bg-red-700 border-red-700 text-white' : 'bg-white border-line-strong'}`}
           >
-            {toPersianDigits(sec / 60)} دقیقه
+            {timerPresetLabel(sec)}
           </button>
         ))}
       </div>

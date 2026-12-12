@@ -275,6 +275,15 @@ test.describe('special event', () => {
     await expect(page.getByRole('button', { name: 'فال حافظ', pressed: true })).toBeVisible();
     await page.getByRole('button', { name: 'برنامهٔ امشب' }).click();
     await expect(page.getByRole('button', { name: 'برنامهٔ امشب', pressed: true })).toBeVisible();
+
+    // The timer: a minute and a half for a pantomime act, half a minute for a tie-break.
+    await page.getByRole('button', { name: '۱٫۵ دقیقه', exact: true }).click();
+    await expect(page.getByRole('button', { name: '۱٫۵ دقیقه', exact: true, pressed: true })).toBeVisible();
+    await expect(page.getByText('۰۰:۰۱:۳۰', { exact: true })).toBeVisible();
+    await page.getByRole('button', { name: '۳۰ ثانیه', exact: true }).click();
+    await expect(page.getByText('۰۰:۰۰:۳۰', { exact: true })).toBeVisible();
+    await page.getByRole('button', { name: '۲ دقیقه', exact: true }).click();
+    await expect(page.getByRole('button', { name: '۲ دقیقه', exact: true, pressed: true })).toBeVisible();
   });
   test('the quiz everyone answers: written at the desk, run from the remote', async ({ page }) => {
     page.on('dialog', (dialog) => void dialog.accept());
