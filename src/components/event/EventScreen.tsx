@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Camera, Maximize, Music } from 'lucide-react';
+import { Camera, Check, Maximize, Music, X } from 'lucide-react';
 import '@fontsource/lalezar/arabic-400.css';
 import { Bracket } from './Bracket';
 import { CompetitionBoard } from './Standings';
@@ -974,21 +974,20 @@ const CheerWatcher: React.FC<{ cheer: ScreenCheer | null | undefined; offset: nu
 
 /**
  * The words of the pantomime act just played, over the scene: guessed ones bright with a tick, passed ones
- * faded. Up to 8 words go in one column, more in two, so a long act still fits a 16:9 screen.
+ * faded, in as many columns as keep a long act inside a 16:9 screen.
  */
 const WordsReveal: React.FC<{ words: RevealedWord[] }> = ({ words }) => {
   const guessed = words.filter((w) => w.guessed).length;
-  const two = words.length > 8;
+  // As many columns as keep the list inside a 16:9 screen, and a smaller hand the more there are.
+  const [cols, size] = words.length <= 5 ? ['grid-cols-1', 'text-[3.2vw]'] : words.length <= 12 ? ['grid-cols-2', 'text-[2.8vw]'] : words.length <= 24 ? ['grid-cols-3', 'text-[2.2vw]'] : ['grid-cols-4', 'text-[1.8vw]'];
   return (
     <div className="absolute inset-0 z-10 flex items-center justify-center p-[3vw]" style={stageStyle} aria-label="کلمه‌های این اجرا">
       <div className="max-w-[90vw] max-h-full rounded-[2vw] bg-white/10 border border-white/20 px-[4vw] py-[2.4vw] flex flex-col items-center gap-[1.6vw] animate-[envelope-open_700ms_ease-out]">
-        <h2 className="text-[3.6vw] font-black" style={{ color: YALDA.gold }}>
-          کلمه‌های این اجرا
-        </h2>
-        <ul className={`grid ${two ? 'grid-cols-2' : 'grid-cols-1'} gap-x-[4vw] gap-y-[0.8vw]`}>
+        <Title className="text-[3.6vw] yx-gold">کلمه‌های این اجرا</Title>
+        <ul className={`grid ${cols} gap-x-[4vw] gap-y-[0.8vw]`}>
           {words.map((w, i) => (
-            <li key={i} className={`flex items-center gap-[1vw] ${two ? 'text-[2.6vw]' : 'text-[3.2vw]'} font-black ${w.guessed ? '' : 'opacity-45'}`}>
-              <span aria-hidden className="w-[3vw] text-center">{w.guessed ? '✅' : '✖️'}</span>
+            <li key={i} className={`flex items-center gap-[1vw] ${size} font-black ${w.guessed ? '' : 'opacity-45'}`}>
+              {w.guessed ? <Check aria-hidden className="w-[1em] h-[1em] shrink-0 text-emerald-300" strokeWidth={3.5} /> : <X aria-hidden className="w-[1em] h-[1em] shrink-0" strokeWidth={3.5} />}
               <span className={`break-words ${w.guessed ? '' : 'line-through decoration-[0.2vw]'}`}>{w.word}</span>
               <span className="sr-only">{w.guessed ? 'حدس زدند' : 'رد شد'}</span>
             </li>
