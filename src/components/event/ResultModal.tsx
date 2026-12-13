@@ -161,7 +161,7 @@ export const ResultModal: React.FC<ResultModalProps> = ({ view, competition, mat
                     max={RANK_VALUE_MAX}
                     value={value}
                     onChange={(e) => setValue(Math.min(RANK_VALUE_MAX, Math.max(0, Number(e.target.value) || 0)))}
-                    className={`${inputClass} w-24 text-center`}
+                    className={`${inputClass.replace('w-full', 'w-24')} text-center`}
                   />
                 </div>
               ))}

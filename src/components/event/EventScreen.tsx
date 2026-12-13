@@ -170,19 +170,27 @@ const PredictionLine: React.FC<{ view: EventView; competition: EventCompetition;
 /** «برنامهٔ امشب»: the evening's items, the one on now lit up. */
 const ScheduleScene: React.FC<{ view: EventView; offset: number }> = ({ view, offset }) => {
   const { ordered, current, next } = useScheduleNow(view, offset);
+  // A long program (Yalda's has 13 parts) would run off a 16:9 screen in one column: it goes in two or three,
+  // read from the right, each column top to bottom.
+  const columns = ordered.length <= 8 ? 1 : ordered.length <= 16 ? 2 : 3;
+  const rows = Math.ceil(ordered.length / columns);
+  const text = columns === 1 ? 'text-[2.3vw]' : columns === 2 ? 'text-[1.9vw]' : 'text-[1.5vw]';
   return (
     <Big className="justify-start pt-[3vw]">
       <h2 className="text-[4vw] font-black">برنامهٔ امشب</h2>
-      <ol className="w-full max-w-[70vw] space-y-[0.7vw] text-right">
+      <ol
+        className={`w-full ${columns === 1 ? 'max-w-[70vw] space-y-[0.7vw]' : 'max-w-[92vw] grid gap-x-[1.5vw] gap-y-[0.7vw]'} text-right`}
+        style={columns === 1 ? undefined : { gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))`, gridTemplateRows: `repeat(${rows}, auto)`, gridAutoFlow: 'column' }}
+      >
         {ordered.map((item) => {
           const now = current?.id === item.id;
           const past = Boolean(current && item.time < current.time);
           return (
             <li
               key={item.id}
-              className={`rounded-[1.4vw] px-[1.8vw] py-[0.8vw] flex items-center gap-[2vw] text-[2.3vw] ${now ? 'bg-white/20 ring-[0.3vw] ring-amber-300' : 'bg-white/5'} ${past ? 'opacity-45' : ''}`}
+              className={`rounded-[1.4vw] px-[1.8vw] py-[0.8vw] flex items-center gap-[2vw] ${text} ${now ? 'bg-white/20 ring-[0.3vw] ring-amber-300' : 'bg-white/5'} ${past ? 'opacity-45' : ''}`}
             >
-              <span className="w-[8vw] shrink-0 font-black tabular-nums" style={{ color: YALDA.gold }}>
+              <span className={`${columns === 1 ? 'w-[8vw]' : 'w-[6.5vw]'} shrink-0 font-black tabular-nums`} style={{ color: YALDA.gold }}>
                 {toPersianDigits(item.time)}
               </span>
               <span className={`flex-1 min-w-0 truncate ${now ? 'font-black' : 'font-bold'}`}>{item.title}</span>
@@ -287,17 +295,17 @@ const QuizScene: React.FC<{ view: EventView; offset: number }> = ({ view, offset
 const QuizBoard: React.FC<{ view: EventView }> = ({ view }) => {
   const leaders = view.quiz.leaders.slice(0, 8);
   return (
-    <Big className="justify-start pt-[3vw]">
-      <h2 className="text-[4vw] font-black">🏅 جدول مسابقهٔ همه</h2>
-      <ol className="w-full max-w-[70vw] space-y-[0.8vw] text-right">
+    <Big className="justify-start pt-[2.4vw] gap-[1.6vw]">
+      <h2 className="text-[3.6vw] font-black">🏅 جدول مسابقهٔ همه</h2>
+      <ol className="w-full max-w-[70vw] space-y-[0.55vw] text-right">
         {leaders.map((l) => {
           const person = view.people[l.employeeId];
           return (
-            <li key={l.employeeId} className="bg-white/10 rounded-[1.4vw] px-[1.6vw] py-[0.8vw] flex items-center gap-[1.4vw] text-[2.2vw]">
+            <li key={l.employeeId} className="bg-white/10 rounded-[1.2vw] px-[1.6vw] py-[0.45vw] flex items-center gap-[1.4vw] text-[2vw]">
               <span className="w-[4vw] text-center font-black tabular-nums" style={{ color: YALDA.gold }}>
                 {l.rank <= 3 ? ['🥇', '🥈', '🥉'][l.rank - 1] : toPersianDigits(l.rank)}
               </span>
-              <PersonAvatar person={person} src={person?.avatarUrl ? fileUrl(person.avatarUrl) : undefined} className="w-[4vw] h-[4vw] rounded-full text-[1.6vw] object-cover" />
+              <PersonAvatar person={person} src={person?.avatarUrl ? fileUrl(person.avatarUrl) : undefined} className="w-[3.2vw] h-[3.2vw] rounded-full text-[1.3vw] object-cover" />
               <span className="flex-1 min-w-0 truncate font-black">{person?.name ?? 'همکار'}</span>
               <span className="font-bold tabular-nums">{toPersianDigits(l.points)}</span>
             </li>
@@ -312,20 +320,20 @@ const QuizBoard: React.FC<{ view: EventView }> = ({ view }) => {
 const Predictors: React.FC<{ view: EventView }> = ({ view }) => {
   const leaders = view.predictions.leaders.slice(0, 8);
   return (
-    <Big className="justify-start pt-[3vw]">
-      <h2 className="text-[4vw] font-black">🔮 بهترین پیش‌بین‌ها</h2>
+    <Big className="justify-start pt-[2.4vw] gap-[1.6vw]">
+      <h2 className="text-[3.6vw] font-black">🔮 بهترین پیش‌بین‌ها</h2>
       {leaders.length === 0 ? (
         <p className="text-[2.4vw] opacity-80">هنوز بازی‌ای که پیش‌بینی شده باشد تمام نشده.</p>
       ) : (
-        <ol className="w-full max-w-[70vw] space-y-[0.8vw] text-right">
+        <ol className="w-full max-w-[70vw] space-y-[0.55vw] text-right">
           {leaders.map((l) => {
             const person = view.people[l.employeeId];
             return (
-              <li key={l.employeeId} className="bg-white/10 rounded-[1.4vw] px-[1.6vw] py-[0.8vw] flex items-center gap-[1.4vw] text-[2.2vw]">
+              <li key={l.employeeId} className="bg-white/10 rounded-[1.2vw] px-[1.6vw] py-[0.45vw] flex items-center gap-[1.4vw] text-[2vw]">
                 <span className="w-[4vw] text-center font-black tabular-nums" style={{ color: YALDA.gold }}>
                   {l.rank <= 3 ? ['🥇', '🥈', '🥉'][l.rank - 1] : toPersianDigits(l.rank)}
                 </span>
-                <PersonAvatar person={person} src={person?.avatarUrl ? fileUrl(person.avatarUrl) : undefined} className="w-[4vw] h-[4vw] rounded-full text-[1.6vw] object-cover" />
+                <PersonAvatar person={person} src={person?.avatarUrl ? fileUrl(person.avatarUrl) : undefined} className="w-[3.2vw] h-[3.2vw] rounded-full text-[1.3vw] object-cover" />
                 <span className="flex-1 min-w-0 truncate font-black">{person?.name ?? 'همکار'}</span>
                 <span className="font-bold tabular-nums">
                   {toPersianDigits(l.correct)} از {toPersianDigits(l.total)}
@@ -631,7 +639,8 @@ const SongsScene: React.FC<{ view: EventView; songId: string | null }> = ({ view
     );
   }
   const playing = songs.find((s) => s.id === songId);
-  const next = songsUpNext(songs, songId);
+  // On a 16:9 screen the song playing now leaves room for three more rows above the bottom edge.
+  const next = songsUpNext(songs, songId, songId ? 3 : undefined);
   const played = songs.filter((s) => s.playedAt).length;
   const by = playing?.byId ? view.people[playing.byId]?.name : undefined;
   return (

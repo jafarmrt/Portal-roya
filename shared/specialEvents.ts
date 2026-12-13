@@ -649,6 +649,17 @@ export interface AwardTimes {
   voteDeadline: Date;
 }
 
+/**
+ * What the organizers' «قرعه و انتشار جدول» card says happens to a competition nobody drew. When the program
+ * is the day after signup closes (the Yalda night), the scheduler draws and publishes it right after midnight;
+ * otherwise it draws on the day after signup and publishes at 10:00, leaving the morning to look it over.
+ */
+export function autoDrawNote(dates: Pick<EventDates, 'signupEnd' | 'programDate'>): string {
+  return addJalaliDays(dates.signupEnd, 1) >= dates.programDate
+    ? 'اگر دستی کاری نکنید، کمی بعد از نیمه‌شبِ پایان ثبت‌نام قرعه خودکار کشیده و همان لحظه منتشر می‌شود.'
+    : 'اگر دستی کاری نکنید، فردای پایان ثبت‌نام قرعه خودکار کشیده و ساعت ۱۰ منتشر می‌شود.';
+}
+
 /** When each step of the nominations happens, from the event's dates. */
 export function awardTimes(dates: Pick<EventDates, 'signupEnd' | 'programDate' | 'programTime'>): AwardTimes {
   const day1 = addJalaliDays(dates.signupEnd, 1);

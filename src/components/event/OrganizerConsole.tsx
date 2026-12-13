@@ -5,7 +5,7 @@ import { JalaliDateInput } from '../common/JalaliDateInput';
 import { MatchCard } from './Bracket';
 import { ResultModal } from './ResultModal';
 import { api, isReady, scoreLine, sidesLine, useEventAction } from './eventUi';
-import { EVENT_LIMIT_FIELDS, EVENT_LIMIT_RANGE, OBJECTION_MAX, PLACE_MAX, type EventLimits } from '../../../shared/specialEvents';
+import { EVENT_LIMIT_FIELDS, EVENT_LIMIT_RANGE, OBJECTION_MAX, PLACE_MAX, autoDrawNote, type EventLimits } from '../../../shared/specialEvents';
 import { timeAgo, toLatinDigits, toPersianDigits } from '../../lib/jalali';
 import type { EventCompetition, EventMatch, EventObjection, EventView } from './types';
 
@@ -328,9 +328,7 @@ export const OrganizerConsole: React.FC<{ view: EventView }> = ({ view }) => {
       {view.me.isOrganizer && view.competitions.length > 0 && (
         <section className={card}>
           <h2 className="text-sm font-black text-ink">قرعه و انتشار جدول</h2>
-          <p className="text-[11px] text-muted mt-1">
-            اگر دستی کاری نکنید، فردای پایان ثبت‌نام قرعه خودکار کشیده و ساعت ۱۰ منتشر می‌شود.
-          </p>
+          <p className="text-[11px] text-muted mt-1">{autoDrawNote(view.event)}</p>
           <ul className="divide-y divide-line mt-2">
             {view.competitions.map((c) => (
               <CompetitionControls key={c.id} competition={c} />

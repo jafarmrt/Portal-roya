@@ -70,7 +70,7 @@ export const ScheduleCard: React.FC<{ view: EventView }> = ({ view }) => {
               </label>
               <input
                 id={`${id}-t${i}`}
-                className={`${inputClass} w-20 text-center tabular-nums`}
+                className={`${inputClass.replace('w-full', 'w-20 shrink-0')} text-center tabular-nums`}
                 inputMode="numeric"
                 placeholder="۱۵:۰۰"
                 value={r.time}
@@ -81,7 +81,7 @@ export const ScheduleCard: React.FC<{ view: EventView }> = ({ view }) => {
               </label>
               <input
                 id={`${id}-n${i}`}
-                className={`${inputClass} flex-1`}
+                className={`${inputClass.replace('w-full', 'flex-1 min-w-0')}`}
                 maxLength={SCHEDULE_TITLE_MAX}
                 placeholder="مثلاً فینال فیفا روی صحنه"
                 value={r.title}

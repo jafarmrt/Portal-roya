@@ -343,4 +343,43 @@ describe('«رویداد ویژه»: the Yalda night page', () => {
     await processSpecialEvents(jalaliToDate(day(1), '09:31')!);
     expect((await eventNotes(organizer.id)).some((n) => n.title.includes('ثبت نشده'))).toBe(true);
   });
+
+  it('reminds players of a match drawn and moved to the day before, while signup for other games is still open', async () => {
+    // Like FIFA's quarter-finals on the eve of the Yalda night: signup closes tomorrow, the organizer has drawn
+    // and published this competition already, and its match is tonight.
+    const created = (
+      await admin
+        .post('/api/special_events')
+        .send({ title: 'شب قبل از برنامه', programDate: day(2), programTime: '15:00', signupEnd: day(1) })
+        .expect(201)
+    ).body as View;
+    const id = created.event!.id;
+    await admin.patch(`/api/special_events/${id}`).send({ organizerIds: [organizer.id], signupEnd: day(1) }).expect(200);
+    const comp = (
+      await organizer.agent
+        .post(`/api/special_events/${id}/competitions`)
+        .send({ title: 'شطرنج شب', kind: 'individual', capacity: 2, scoring: 'winner', tieRule: 'organizer', stagePolicy: 'none', dayPlace: 'لابی', dayStart: '09:00' })
+        .expect(201)
+    ).body as View;
+    const compId = comp.competitions.find((c) => c.title === 'شطرنج شب')!.id;
+    await admin.post(`/api/special_events/${id}/activate`).send({ force: true }).expect(200);
+    for (const p of [sara, reza]) await p.agent.post(`/api/event_competitions/${compId}/entries`).send({}).expect(201);
+    await organizer.agent.post(`/api/event_competitions/${compId}/draw`).expect(200);
+    await organizer.agent.post(`/api/event_competitions/${compId}/publish`).expect(200);
+    const [match] = await db.select().from(eventMatches).where(eq(eventMatches.competitionId, compId));
+    await db.update(eventMatches).set({ day: day(0), time: '20:00' }).where(eq(eventMatches.id, match.id));
+
+    const tonight = (title: string) => title.includes('شطرنج شب') && title.includes('ساعت ۲۰:۰۰');
+    await processSpecialEvents(jalaliToDate(day(0), '19:00')!);
+    expect((await eventNotes(sara.id)).filter((n) => tonight(n.title))).toHaveLength(0);
+    await processSpecialEvents(jalaliToDate(day(0), '19:40')!);
+    await processSpecialEvents(jalaliToDate(day(0), '19:45')!);
+    expect((await eventNotes(sara.id)).filter((n) => tonight(n.title))).toHaveLength(1);
+    expect((await eventNotes(reza.id)).filter((n) => tonight(n.title))).toHaveLength(1);
+    // No result 10 minutes past its slot: the organizers hear about it that same night.
+    const before = (await eventNotes(organizer.id)).length;
+    await processSpecialEvents(jalaliToDate(day(0), '20:31')!);
+    const late = (await eventNotes(organizer.id)).slice(before);
+    expect(late.some((n) => n.title.includes('ثبت نشده'))).toBe(true);
+  });
 });

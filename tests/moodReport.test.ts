@@ -219,7 +219,9 @@ describe('the managers’ mood report: over the API', () => {
     expect(r.reasons.find((x: { id: string }) => x.id === 'load')).toMatchObject({ good: 0, hard: 2, total: 2 });
     const text = JSON.stringify(r);
     for (const person of people) expect(text).not.toContain(person.id);
-    expect(text).not.toContain(yesterday);
+    // Yesterday's four answers are too few to show. (Its date may still start a week: on a Sunday the week began yesterday.)
+    expect(r.daily.map((d: { date: string }) => d.date)).not.toContain(yesterday);
+    expect(r.weekly.reduce((n: number, w: { answers: number }) => n + w.answers, 0)).toBe(8);
     expect(text).not.toContain('طراحی');
     expect(text).not.toContain('تولید');
 

@@ -233,7 +233,7 @@ export const EventSettings: React.FC<{ view: EventView }> = ({ view }) => {
               id={`${id}-test`}
               value={event.testPhase ?? ''}
               onChange={(e) => void run(() => api.patch(`/api/special_events/${event.id}`, { testPhase: (e.target.value || null) as EventPhase | null }))}
-              className={`${inputClass} w-auto`}
+              className={inputClass.replace('w-full', 'w-auto')}
             >
               <option value="">طبق تاریخ‌ها (الان: {EVENT_PHASES.find((p) => p.id === event.realPhase)?.label})</option>
               {EVENT_PHASES.map((p) => (
