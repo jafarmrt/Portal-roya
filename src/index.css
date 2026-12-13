@@ -1069,3 +1069,230 @@ html[data-text-size='larger'] {
 @media (prefers-reduced-motion: reduce) {
   [class*='envelope-open'] { animation: none !important; }
 }
+
+/* ---------------------------------------------------------------------------------------------
+   The Yalda pages (the big screen of the hall and the event's page): the night sky, the candle,
+   the rays behind a winner and the envelope. Everything that keeps moving moves by opacity or
+   position only, so a hall TV can play it all evening; with «less motion» it all stands still.
+   --------------------------------------------------------------------------------------------- */
+.yx-twinkle { animation: yx-twinkle 5.5s ease-in-out infinite; }
+.yx-twinkle-1 { animation-duration: 7.5s; animation-delay: -2.4s; }
+.yx-twinkle-2 { animation-duration: 9.5s; animation-delay: -5.1s; }
+@keyframes yx-twinkle {
+  0%, 100% { opacity: 0.95; }
+  50% { opacity: 0.3; }
+}
+
+.yx-ember {
+  background: radial-gradient(circle, #fff6c9 0%, #f6c453 45%, rgba(246, 196, 83, 0) 72%);
+  opacity: 0;
+  animation: yx-ember 16s linear infinite;
+}
+@keyframes yx-ember {
+  0% { opacity: 0; transform: translate(0, 0); }
+  12% { opacity: 0.85; }
+  60% { opacity: 0.5; transform: translate(1.6vmin, -55vh); }
+  100% { opacity: 0; transform: translate(-1.2vmin, -96vh); }
+}
+
+.yx-flame { transform-box: fill-box; transform-origin: 50% 100%; animation: yx-flame 1.7s ease-in-out infinite; }
+@keyframes yx-flame {
+  0%, 100% { transform: scale(1, 1) skewX(0deg); }
+  22% { transform: scale(0.94, 1.07) skewX(2.5deg); }
+  48% { transform: scale(1.04, 0.95) skewX(-2deg); }
+  74% { transform: scale(0.97, 1.05) skewX(1.5deg); }
+}
+.yx-halo { animation: yx-halo 2.6s ease-in-out infinite; }
+@keyframes yx-halo {
+  0%, 100% { opacity: 0.75; }
+  50% { opacity: 1; }
+}
+
+.yx-float { animation: yx-float 6s ease-in-out infinite; }
+@keyframes yx-float {
+  0%, 100% { translate: 0 0; }
+  50% { translate: 0 -0.09em; }
+}
+
+/* Rays of light behind a winner: a fan of gold that fades toward its edge and turns slowly. */
+.yx-rays {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 150vmax;
+  height: 150vmax;
+  margin: -75vmax 0 0 -75vmax;
+  border-radius: 50%;
+  background: repeating-conic-gradient(from 0deg, rgba(246, 215, 122, 0.2) 0deg 7deg, rgba(246, 215, 122, 0) 7deg 20deg);
+  -webkit-mask-image: radial-gradient(circle, #000 0%, rgba(0, 0, 0, 0.75) 16%, transparent 44%);
+  mask-image: radial-gradient(circle, #000 0%, rgba(0, 0, 0, 0.75) 16%, transparent 44%);
+  pointer-events: none;
+  animation: yx-rays-in 1.2s ease-out both, yx-turn 70s linear infinite;
+}
+@keyframes yx-rays-in {
+  from { opacity: 0; scale: 0.5; }
+  to { opacity: 1; scale: 1; }
+}
+@keyframes yx-turn {
+  to { rotate: 360deg; }
+}
+.yx-spin-slow { animation: yx-turn 24s linear infinite; }
+
+/* Gold lettering: a light passes over it a few times, then it rests. */
+.yx-gold {
+  background: linear-gradient(100deg, #e9c46a 0%, #f6d77a 30%, #fffbeb 46%, #f6d77a 58%, #d4a437 100%);
+  background-size: 260% 100%;
+  background-position: 100% 0;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  animation: yx-gold 3.2s ease-in-out 0.6s 3 both;
+}
+@keyframes yx-gold {
+  from { background-position: 100% 0; }
+  to { background-position: 0% 0; }
+}
+
+/* How a winner comes on: the cup drops, the picture pops, the name rises. */
+.yx-drop { animation: yx-drop 0.9s cubic-bezier(0.2, 1.4, 0.4, 1) both; }
+@keyframes yx-drop {
+  0% { opacity: 0; transform: translateY(-18vh) rotate(-14deg) scale(0.7); }
+  60% { opacity: 1; }
+  100% { opacity: 1; transform: none; }
+}
+.yx-pop { animation: yx-pop 0.8s cubic-bezier(0.2, 1.5, 0.4, 1) both; }
+@keyframes yx-pop {
+  0% { opacity: 0; transform: scale(0.3); }
+  55% { opacity: 1; }
+  100% { opacity: 1; transform: none; }
+}
+.yx-rise { animation: yx-rise 0.7s ease-out both; }
+@keyframes yx-rise {
+  from { opacity: 0; transform: translateY(2.4em); }
+  to { opacity: 1; transform: none; }
+}
+.yx-fade { animation: yx-fade 0.8s ease-out both; }
+@keyframes yx-fade {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+/* A soft gold ring that breathes round a winner's picture. */
+.yx-aura {
+  position: absolute;
+  inset: -6%;
+  box-shadow: 0 0 0 0.35vmin rgba(246, 215, 122, 0.9), 0 0 6vmin 1.2vmin rgba(246, 196, 83, 0.55);
+  pointer-events: none;
+  animation: yx-halo 2.8s ease-in-out infinite;
+}
+
+/* Bars that move with the music. */
+.yx-eq { transform-origin: 50% 100%; animation: yx-eq 1s ease-in-out infinite; }
+@keyframes yx-eq {
+  0%, 100% { transform: scaleY(0.25); }
+  50% { transform: scaleY(1); }
+}
+
+/* The envelope: paper back, the card inside, the front pocket, the flap and its wax seal. */
+.yx-envelope {
+  position: relative;
+  width: 1.5em;
+  height: 1em;
+  perspective: 6em;
+  filter: drop-shadow(0 0.06em 0.12em rgba(0, 0, 0, 0.45));
+}
+.yx-envelope-back {
+  position: absolute;
+  inset: 0;
+  border-radius: 0.05em;
+  background: linear-gradient(180deg, #c9a24a 0%, #e9c46a 100%);
+}
+.yx-envelope-card {
+  position: absolute;
+  z-index: 1;
+  left: 7%;
+  right: 7%;
+  top: 8%;
+  height: 84%;
+  border-radius: 0.04em;
+  background: linear-gradient(180deg, #fffdf5 0%, #f7ecd2 100%);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+}
+.yx-envelope-front {
+  position: absolute;
+  z-index: 2;
+  inset: 0;
+  border-radius: 0.05em;
+  background: linear-gradient(180deg, #f6d77a 0%, #e2b955 100%);
+  clip-path: polygon(0 0, 50% 52%, 100% 0, 100% 100%, 0 100%);
+}
+.yx-envelope-front::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(180deg, rgba(154, 106, 20, 0.35), rgba(154, 106, 20, 0));
+  clip-path: polygon(0 100%, 50% 48%, 100% 100%, 100% 96%, 50% 44%, 0 96%);
+}
+.yx-envelope-flap {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 0;
+  height: 58%;
+  background: linear-gradient(180deg, #f3cc62 0%, #d9a93a 100%);
+  clip-path: polygon(0 0, 100% 0, 50% 100%);
+  transform-origin: 50% 0;
+  z-index: 3;
+}
+.yx-envelope-seal {
+  position: absolute;
+  z-index: 4;
+  left: 50%;
+  top: 56%;
+  width: 0.34em;
+  height: 0.34em;
+  margin: -0.17em 0 0 -0.17em;
+  border-radius: 50%;
+  background: radial-gradient(circle at 35% 30%, #ff7388 0%, #d81e48 45%, #8e0d2e 100%);
+  box-shadow: 0 0.02em 0.05em rgba(0, 0, 0, 0.5), inset 0 0 0 0.025em rgba(109, 10, 34, 0.6);
+}
+.yx-envelope-open .yx-envelope-seal { animation: yx-seal 0.4s ease-in both; }
+.yx-envelope-open .yx-envelope-flap { animation: yx-flap 0.6s ease-in-out 0.25s both; }
+.yx-envelope-open .yx-envelope-card { animation: yx-card 0.8s cubic-bezier(0.2, 1.1, 0.4, 1) 0.75s both; }
+@keyframes yx-seal {
+  to { opacity: 0; transform: scale(1.7); }
+}
+/* The flap swings up and over; past halfway it is behind the card, showing its paler inside. */
+@keyframes yx-flap {
+  0% { transform: rotateX(0deg); z-index: 3; }
+  49% { z-index: 3; filter: none; }
+  50% { z-index: 0; filter: brightness(1.12) saturate(0.8); }
+  100% { transform: rotateX(180deg); z-index: 0; filter: brightness(1.12) saturate(0.8); }
+}
+@keyframes yx-card {
+  to { transform: translateY(-62%); }
+}
+/* Once open, the envelope makes room for the winner. */
+.yx-envelope-leave { animation: yx-leave 0.4s ease-in 1.8s both; }
+@keyframes yx-leave {
+  to { opacity: 0; transform: scale(0.7) translateY(4vw); }
+}
+/* The envelope still closed on the screen: it waits, and glows a little. */
+.yx-suspense { animation: yx-suspense 2.4s ease-in-out infinite; }
+@keyframes yx-suspense {
+  0%, 100% { transform: translateY(0) rotate(-1.5deg); }
+  50% { transform: translateY(-3%) rotate(1.5deg); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .yx-twinkle, .yx-flame, .yx-halo, .yx-float, .yx-spin-slow, .yx-aura, .yx-eq, .yx-suspense { animation: none !important; }
+  .yx-ember { display: none; }
+  .yx-rays { animation: none !important; }
+  .yx-gold { animation: none !important; background-position: 30% 0; }
+  .yx-envelope-open .yx-envelope-flap, .yx-envelope-open .yx-envelope-seal { animation: none !important; opacity: 0; }
+  .yx-envelope { perspective: none; }
+  .yx-envelope-open .yx-envelope-card { animation: none !important; transform: translateY(-62%); }
+  .yx-envelope-leave { display: none; }
+}

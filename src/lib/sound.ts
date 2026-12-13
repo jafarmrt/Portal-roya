@@ -106,6 +106,102 @@ export function playTick() {
   return true;
 }
 
+/** One note of a soft brass: two saws a hair apart through a filter that opens and closes. */
+function brass(ctx: AudioContext, freq: number, at: number, length: number, level: number) {
+  const filter = ctx.createBiquadFilter();
+  filter.type = 'lowpass';
+  filter.frequency.setValueAtTime(700, at);
+  filter.frequency.exponentialRampToValueAtTime(3200, at + 0.06);
+  filter.frequency.exponentialRampToValueAtTime(1100, at + length);
+  const gain = ctx.createGain();
+  gain.gain.setValueAtTime(0.0001, at);
+  gain.gain.exponentialRampToValueAtTime(level, at + 0.03);
+  gain.gain.setValueAtTime(level, at + length * 0.6);
+  gain.gain.exponentialRampToValueAtTime(0.0001, at + length);
+  filter.connect(gain).connect(ctx.destination);
+  for (const detune of [-6, 6]) {
+    const osc = ctx.createOscillator();
+    osc.type = 'sawtooth';
+    osc.frequency.value = freq;
+    osc.detune.value = detune;
+    osc.connect(filter);
+    osc.start(at);
+    osc.stop(at + length + 0.05);
+  }
+}
+
+/** «تا-تا-تا-تااا»: a short fanfare for a winner on the big screen, about a second and a half. */
+export function playFanfare() {
+  const ctx = audioContext();
+  if (!ctx || ctx.state !== 'running') return false;
+  const start = ctx.currentTime + 0.02;
+  // G4, C5, E5, then the full chord held.
+  brass(ctx, 392, start, 0.16, 0.07);
+  brass(ctx, 523.25, start + 0.17, 0.16, 0.07);
+  brass(ctx, 659.25, start + 0.34, 0.16, 0.07);
+  for (const freq of [523.25, 659.25, 783.99, 1046.5]) brass(ctx, freq, start + 0.52, 0.95, 0.045);
+  return true;
+}
+
+/** A handful of small high bells, for a reveal that is not a whole fanfare. */
+export function playShimmer() {
+  const ctx = audioContext();
+  if (!ctx || ctx.state !== 'running') return false;
+  const start = ctx.currentTime + 0.01;
+  [1568, 2093, 2637, 3136, 2349].forEach((freq, i) => {
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = 'sine';
+    osc.frequency.value = freq;
+    const at = start + i * 0.07;
+    gain.gain.setValueAtTime(0.0001, at);
+    gain.gain.exponentialRampToValueAtTime(0.07, at + 0.01);
+    gain.gain.exponentialRampToValueAtTime(0.0001, at + 0.5);
+    osc.connect(gain).connect(ctx.destination);
+    osc.start(at);
+    osc.stop(at + 0.55);
+  });
+  return true;
+}
+
+let lastPop = 0;
+
+/** A far, soft firework: a low thump and a short hiss. Several at once count as one. */
+export function playPop() {
+  const ctx = audioContext();
+  if (!ctx || ctx.state !== 'running') return false;
+  if (ctx.currentTime - lastPop < 0.12) return false;
+  lastPop = ctx.currentTime;
+  const start = ctx.currentTime + 0.005;
+  const thump = ctx.createOscillator();
+  const thumpGain = ctx.createGain();
+  thump.type = 'sine';
+  thump.frequency.setValueAtTime(150, start);
+  thump.frequency.exponentialRampToValueAtTime(45, start + 0.25);
+  thumpGain.gain.setValueAtTime(0.0001, start);
+  thumpGain.gain.exponentialRampToValueAtTime(0.2, start + 0.01);
+  thumpGain.gain.exponentialRampToValueAtTime(0.0001, start + 0.35);
+  thump.connect(thumpGain).connect(ctx.destination);
+  thump.start(start);
+  thump.stop(start + 0.4);
+
+  const length = Math.floor(ctx.sampleRate * 0.5);
+  const buffer = ctx.createBuffer(1, length, ctx.sampleRate);
+  const data = buffer.getChannelData(0);
+  for (let i = 0; i < length; i++) data[i] = (Math.random() * 2 - 1) * (1 - i / length) ** 2;
+  const hiss = ctx.createBufferSource();
+  hiss.buffer = buffer;
+  const filter = ctx.createBiquadFilter();
+  filter.type = 'bandpass';
+  filter.frequency.value = 2600;
+  filter.Q.value = 0.6;
+  const hissGain = ctx.createGain();
+  hissGain.gain.value = 0.05;
+  hiss.connect(filter).connect(hissGain).connect(ctx.destination);
+  hiss.start(start + 0.02);
+  return true;
+}
+
 /** Chimes for a reaction that just arrived; with several tabs open, only one of them plays. */
 export function chimeNow() {
   if (!kudosSoundOn()) return;

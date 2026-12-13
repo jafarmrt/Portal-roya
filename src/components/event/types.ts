@@ -1,4 +1,5 @@
 import type {
+  EventEffects,
   EventLimits,
   AwardStage,
   EntryKind,
@@ -53,6 +54,8 @@ export interface EventInfo {
   closingNewsId: string | null;
   /** What each colleague may send; the organizers change it at their desk. */
   limits: EventLimits;
+  /** How the big screen (and each phone) celebrates; the organizers change it at their desk. */
+  effects: EventEffects;
   /** «برنامهٔ امشب», in time order. */
   schedule: ScheduleItem[];
   /** Only for organizers and jurors. */
