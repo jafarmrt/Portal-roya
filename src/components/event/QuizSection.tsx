@@ -203,11 +203,11 @@ export const QuizEditor: React.FC<{ view: EventView }> = ({ view }) => {
                 <label className="sr-only" htmlFor={`${id}-q${i}`}>
                   متن سؤال {toPersianDigits(i + 1)}
                 </label>
-                <input id={`${id}-q${i}`} className={`${inputClass} flex-1`} maxLength={QUIZ_TEXT_MAX} placeholder="متن سؤال" value={d.text} onChange={(e) => change(i, { text: e.target.value })} />
+                <input id={`${id}-q${i}`} className={inputClass.replace('w-full', 'flex-1 min-w-0')} maxLength={QUIZ_TEXT_MAX} placeholder="متن سؤال" value={d.text} onChange={(e) => change(i, { text: e.target.value })} />
                 <label className="sr-only" htmlFor={`${id}-s${i}`}>
                   ثانیه‌های سؤال {toPersianDigits(i + 1)}
                 </label>
-                <input id={`${id}-s${i}`} className={`${inputClass} w-16 text-center`} inputMode="numeric" title="ثانیه" value={d.seconds} onChange={(e) => change(i, { seconds: e.target.value })} />
+                <input id={`${id}-s${i}`} className={`${inputClass.replace('w-full', 'w-16 shrink-0')} text-center`} inputMode="numeric" title="ثانیه" value={d.seconds} onChange={(e) => change(i, { seconds: e.target.value })} />
                 <button type="button" onClick={() => setDrafts(drafts.filter((_, j) => j !== i))} className="p-2 text-muted hover:text-danger-700" aria-label={`حذف سؤال ${toPersianDigits(i + 1)}`}>
                   <Trash2 className="w-4 h-4" />
                 </button>

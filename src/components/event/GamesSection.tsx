@@ -174,7 +174,7 @@ export const GuessCard: React.FC<{ view: EventView }> = ({ view }) => {
       <label className="sr-only" htmlFor={`${id}-q`}>
         پرسش بازی
       </label>
-      <input id={`${id}-q`} className={`${inputClass} flex-1`} value={question} maxLength={GUESS_QUESTION_MAX} onChange={(e) => setQuestion(e.target.value)} />
+      <input id={`${id}-q`} className={inputClass.replace('w-full', 'flex-1 min-w-0')} value={question} maxLength={GUESS_QUESTION_MAX} onChange={(e) => setQuestion(e.target.value)} />
       <button type="submit" disabled={busy || !question.trim()} className={primaryButtonClass}>
         {guess ? 'ذخیرهٔ پرسش' : 'روشن کردن بازی'}
       </button>
@@ -345,7 +345,7 @@ export const GuessReveal: React.FC<{ view: EventView; onShow: () => void }> = ({
           <label htmlFor={`${id}-a`} className="sr-only">
             جواب درست
           </label>
-          <input id={`${id}-a`} className={`${inputClass} flex-1 tabular-nums`} inputMode="numeric" autoComplete="off" placeholder="جواب درست" value={text} onChange={(e) => setText(e.target.value)} />
+          <input id={`${id}-a`} className={`${inputClass.replace('w-full', 'flex-1 min-w-0')} tabular-nums`} inputMode="numeric" autoComplete="off" placeholder="جواب درست" value={text} onChange={(e) => setText(e.target.value)} />
           <button type="submit" disabled={busy || value === null} className={primaryButtonClass}>
             اعلام جواب
           </button>

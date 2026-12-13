@@ -15,4 +15,5 @@ e2e/.auth/
 e2e/.uploads/
 test-results/
 playwright-report/
+e2e/.rehearsal/
 build-info.json

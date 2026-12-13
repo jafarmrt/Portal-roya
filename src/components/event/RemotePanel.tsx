@@ -59,7 +59,7 @@ const PairScreen: React.FC<{ eventId: string }> = ({ eventId }) => {
           inputMode="numeric"
           autoComplete="off"
           placeholder="کد ۴ رقمی"
-          className={`${inputClass} w-36 text-center text-lg tracking-widest`}
+          className={`${inputClass.replace('w-full', 'w-36')} text-center text-lg tracking-widest`}
           dir="ltr"
         />
         <button type="submit" disabled={code.length !== 4} className={`${primaryButtonClass} whitespace-nowrap`}>

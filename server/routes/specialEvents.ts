@@ -1977,7 +1977,9 @@ export async function processSpecialEvents(now = new Date()) {
       }
     }
 
-    if (phase === 'brackets' || phase === 'matchday' || phase === 'live') {
+    // A competition drawn and published before signup closes (FIFA's first round the day before the program)
+    // has its matches reminded and chased like the others.
+    if (phase === 'signup' || phase === 'brackets' || phase === 'matchday' || phase === 'live') {
       const { competitions, matches } = await competitionsOf(ev.id);
       const byId = new Map(competitions.map((c) => [c.id, c]));
       for (const m of matches) {
