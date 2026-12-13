@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { pool } from '../server/db/index';
 import { screenView } from '../server/routes/specialEvents';
 import { toJalali } from '../shared/jalali';
-import { SCREEN_SCENES, TOGETHER_MAX, canPlayTogether, songsUpNext } from '../shared/specialEvents';
+import { SCREEN_SCENES, TOGETHER_MAX, autoDrawNote, canPlayTogether, songsUpNext } from '../shared/specialEvents';
 import { addJalaliDays } from '../shared/todos';
 import { createEmployee, resetDatabase, setupAdmin } from './helpers';
 
@@ -156,5 +156,12 @@ describe('«رویداد ویژه»: everyone on stage at once, and the songs sc
     expect(onScreen.songs[0]).toMatchObject({ title: 'شب یلدا', votes: 3 });
     expect(onScreen.songs[0].playedAt).not.toBeNull();
     expect(songsUpNext(onScreen.songs, onScreen.screen.songId ?? null).map((s) => s.title)).toEqual(['گل سنگم', 'مرا ببوس']);
+  });
+});
+
+describe('the auto-draw note on the organizers\' desk', () => {
+  it('says the draw is published right after midnight when the program is the day after signup closes', () => {
+    expect(autoDrawNote({ signupEnd: '1405/09/29', programDate: '1405/09/30' })).toContain('نیمه‌شب');
+    expect(autoDrawNote({ signupEnd: '1405/09/25', programDate: '1405/09/30' })).toContain('ساعت ۱۰');
   });
 });
