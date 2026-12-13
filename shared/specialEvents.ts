@@ -571,6 +571,15 @@ export interface ScreenCheer {
 /** A screen plays a «جشن» it hears of within this long; an older one has passed. */
 export const CHEER_FRESH_MS = 15_000;
 
+/** A pantomime word on the big screen after its act: guessed, or passed. */
+export interface RevealedWord {
+  word: string;
+  guessed: boolean;
+}
+
+/** The most words of one reveal (a 1.5-minute act deals about 8). */
+export const REVEAL_WORDS_MAX = 40;
+
 export interface ScreenState {
   scene: ScreenScene;
   competitionId: string | null;
@@ -588,6 +597,11 @@ export interface ScreenState {
   kidPhotoId?: string | null;
   /** «جشن»: the last celebration an organizer fired from the remote, over whatever scene is on. */
   cheer?: ScreenCheer | null;
+  /**
+   * The pantomime words of the act just played, shown over the scene once the act is over (never before:
+   * until then a word is only on the organizer's phone). Cleared when the next word is dealt.
+   */
+  words?: RevealedWord[] | null;
   /** Changes with every switch, so a screen knows to play the switch sound. */
   version: number;
 }
@@ -603,6 +617,7 @@ export const DEFAULT_SCREEN: ScreenState = {
   falIndex: null,
   kidPhotoId: null,
   cheer: null,
+  words: null,
   version: 0,
 };
 

@@ -8,6 +8,7 @@ import {
   COMPETITION_TITLE_MAX,
   COMPETITIONS_MAX,
   DEFAULT_SCREEN,
+  REVEAL_WORDS_MAX,
   ENTRIES_MAX,
   ENTRY_KINDS,
   EVENT_PHASES,
@@ -1574,6 +1575,8 @@ specialEventsRouter.post(
       .update(eventCompetitions)
       .set({ usedWords: [...competition.usedWords, word] })
       .where(eq(eventCompetitions.id, competition.id));
+    // A new act begins: the words of the last one leave the big screen.
+    if (ev.screen?.words?.length) await saveScreen(ev, { ...ev.screen, words: null });
     res.json({ word, left: unused.length - 1, total });
   }),
 );
@@ -1898,7 +1901,42 @@ specialEventsRouter.put(
       caption: input.caption ?? '',
       awardId: input.awardId ?? null,
       falIndex: input.falIndex ?? null,
+      words: null,
       version: current.version + 1,
+    };
+    await saveScreen(ev, screen);
+    res.json(screen);
+  }),
+);
+
+/**
+ * After an act of a pantomime, the organizer puts its words on the big screen: each one guessed or
+ * passed. Only words already dealt can be shown, so nothing reaches the screen before its act; an empty
+ * list takes them off.
+ */
+specialEventsRouter.post(
+  '/special_events/:id/screen/words',
+  route(async (req, res) => {
+    const viewer = currentUser(req);
+    const ev = await eventOf(req.params.id);
+    requireReferee(ev, viewer);
+    const input = parse(
+      z.object({
+        competitionId: z.string().min(1),
+        words: z.array(z.object({ word: z.string().min(1).max(WORD_MAX), guessed: z.boolean() })).max(REVEAL_WORDS_MAX),
+      }),
+      req.body,
+    );
+    const { competition, ev: own } = await competitionOf(input.competitionId);
+    if (own.id !== ev.id) throw new HttpError(404, 'این مسابقه پیدا نشد.');
+    if (input.words.some((w) => !competition.usedWords.includes(w.word))) {
+      throw new HttpError(400, 'فقط کلمه‌هایی که اجرا شده‌اند روی صفحه می‌آیند.');
+    }
+    const current = ev.screen ?? DEFAULT_SCREEN;
+    const screen: ScreenState = {
+      ...current,
+      words: input.words.length ? input.words : null,
+      version: input.words.length ? current.version + 1 : current.version,
     };
     await saveScreen(ev, screen);
     res.json(screen);

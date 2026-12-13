@@ -18,6 +18,7 @@ import {
   randomFal,
   timerDurationText,
   timerLeft,
+  type RevealedWord,
   type ScreenScene,
   type ScreenState,
 } from '../../../shared/specialEvents';
@@ -240,27 +241,55 @@ const NowPlaying: React.FC<{ view: EventView; onScene: () => void }> = ({ view, 
 
 /**
  * «کارت کلمه» of a pantomime: the next word nobody has had, on the organizer's phone only (it is shown to
- * the one acting, never on the big screen). «حدس زدند» adds a point to the side playing and deals the next.
+ * the one acting, never on the big screen while it is played). «حدس زدند» adds a point to the side playing
+ * and deals the next. When the act is over, «کلمه‌ها روی صفحه» shows its words on the big screen, each
+ * guessed or passed; the next word dealt takes them off.
  */
-const WordCard: React.FC<{ competition: EventCompetition; onGuessed?: () => void }> = ({ competition, onGuessed }) => {
+const WordCard: React.FC<{ eventId: string; competition: EventCompetition; onScreen: boolean; onGuessed?: () => void }> = ({
+  eventId,
+  competition,
+  onScreen,
+  onGuessed,
+}) => {
   const run = useEventAction();
   const [word, setWord] = useState<string | null>(null);
   const [left, setLeft] = useState(competition.words.length - competition.wordsUsed);
   const [hidden, setHidden] = useState(false);
   const [busy, setBusy] = useState(false);
+  // The words of this act so far, for the screen once it is over.
+  const [played, setPlayed] = useState<RevealedWord[]>([]);
   useEffect(() => {
     setWord(null);
+    setPlayed([]);
     setLeft(competition.words.length - competition.wordsUsed);
   }, [competition.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const send = async (action: 'next' | 'reset') => {
+  const send = async (action: 'next' | 'reset', guessed = false) => {
     setBusy(true);
     const answer = await run(() => api.post<{ word: string | null; left: number }>(`/api/event_competitions/${competition.id}/word`, { action }));
     setBusy(false);
     if (!answer) return;
+    // The word on the card is done with: guessed, or passed.
+    if (action === 'next' && word) setPlayed((p) => [...p, { word, guessed }]);
+    if (action === 'reset') setPlayed([]);
     setWord(answer.word);
     setLeft(answer.left);
     setHidden(false);
+  };
+
+  const act = word ? [...played, { word, guessed: false }] : played;
+  const reveal = async () => {
+    setBusy(true);
+    const ok = await run(() => api.post(`/api/special_events/${eventId}/screen/words`, { competitionId: competition.id, words: act }));
+    setBusy(false);
+    if (!ok) return;
+    setPlayed([]);
+    setWord(null);
+  };
+  const takeOff = async () => {
+    setBusy(true);
+    await run(() => api.post(`/api/special_events/${eventId}/screen/words`, { competitionId: competition.id, words: [] }));
+    setBusy(false);
   };
 
   return (
@@ -287,7 +316,7 @@ const WordCard: React.FC<{ competition: EventCompetition; onGuessed?: () => void
             disabled={busy}
             onClick={() => {
               onGuessed();
-              void send('next');
+              void send('next', true);
             }}
             className="px-5 py-3 text-xs font-bold text-white bg-emerald-700 hover:bg-emerald-800 rounded-xl shadow-sm transition-colors disabled:opacity-50 flex items-center justify-center gap-1.5"
           >
@@ -298,6 +327,16 @@ const WordCard: React.FC<{ competition: EventCompetition; onGuessed?: () => void
           <SkipForward className="w-4 h-4" /> {word ? 'رد شد؛ کلمهٔ بعدی' : 'کلمهٔ بعدی'}
         </button>
       </div>
+      {act.length > 0 && (
+        <button type="button" disabled={busy} onClick={() => void reveal()} className={`${secondaryButtonClass} w-full justify-center py-2.5`}>
+          <Monitor className="w-4 h-4" /> پایان اجرا: {toPersianDigits(act.length)} کلمه روی صفحه
+        </button>
+      )}
+      {onScreen && (
+        <button type="button" disabled={busy} onClick={() => void takeOff()} className={`${secondaryButtonClass} w-full justify-center`}>
+          <EyeOff className="w-4 h-4" /> برداشتن کلمه‌ها از صفحه
+        </button>
+      )}
       <div className="flex gap-2">
         {word && (
           <button type="button" onClick={() => setHidden((h) => !h)} className={secondaryButtonClass}>
@@ -569,7 +608,9 @@ export const RemotePanel: React.FC<{ view: EventView }> = ({ view }) => {
         {/* One card in one place, so its word stays put while the scene changes. */}
         {competition && competition.words.length > 0 && (
           <WordCard
+            eventId={event.id}
             competition={competition}
+            onScreen={Boolean(screen.words?.length)}
             onGuessed={
               counts && stageMatch && screen.scene === 'match' && !stageMatch.done ? () => (turn === 'b' && !ranking ? live(shownA, shownB + 1) : live(shownA + 1, shownB)) : undefined
             }

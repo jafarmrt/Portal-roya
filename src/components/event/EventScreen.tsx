@@ -6,7 +6,7 @@ import { CompetitionBoard } from './Standings';
 import { JuryStrip, countdownText } from './EventParts';
 import { EntryPicture, PersonAvatar, YALDA, entryName, heroStyle, isReady, performanceLine, scoreLine, sidesLine } from './eventUi';
 import { playChime, playTick } from '../../lib/sound';
-import { CHEER_FRESH_MS, HAFEZ_FAL, TEAM_PHOTO_SECONDS, WHEEL_SPIN_MS, canPlayTogether, eventEffects, formatRankValue, programStart, rankingTable, songsUpNext, teamPhotos, timerLeft, wheelPosition, wheelProgress, type ScreenCheer, type ScreenState } from '../../../shared/specialEvents';
+import { CHEER_FRESH_MS, HAFEZ_FAL, TEAM_PHOTO_SECONDS, WHEEL_SPIN_MS, canPlayTogether, eventEffects, formatRankValue, programStart, rankingTable, songsUpNext, teamPhotos, timerLeft, wheelPosition, wheelProgress, type RevealedWord, type ScreenCheer, type ScreenState } from '../../../shared/specialEvents';
 import { StageFx, useCelebrate, useStageFx } from './stage/StageFx';
 import { Candle, CrownArt, Envelope, Equalizer, Laurel, LuckWheel, Medal, NightSky, Rays, Shamseh, Trophy, YaldaTrio } from './stage/YaldaArt';
 import { Couplet, useScheduleNow } from './NightSection';
@@ -972,6 +972,36 @@ const CheerWatcher: React.FC<{ cheer: ScreenCheer | null | undefined; offset: nu
   return null;
 };
 
+/**
+ * The words of the pantomime act just played, over the scene: guessed ones bright with a tick, passed ones
+ * faded. Up to 8 words go in one column, more in two, so a long act still fits a 16:9 screen.
+ */
+const WordsReveal: React.FC<{ words: RevealedWord[] }> = ({ words }) => {
+  const guessed = words.filter((w) => w.guessed).length;
+  const two = words.length > 8;
+  return (
+    <div className="absolute inset-0 z-10 flex items-center justify-center p-[3vw]" style={stageStyle} aria-label="کلمه‌های این اجرا">
+      <div className="max-w-[90vw] max-h-full rounded-[2vw] bg-white/10 border border-white/20 px-[4vw] py-[2.4vw] flex flex-col items-center gap-[1.6vw] animate-[envelope-open_700ms_ease-out]">
+        <h2 className="text-[3.6vw] font-black" style={{ color: YALDA.gold }}>
+          کلمه‌های این اجرا
+        </h2>
+        <ul className={`grid ${two ? 'grid-cols-2' : 'grid-cols-1'} gap-x-[4vw] gap-y-[0.8vw]`}>
+          {words.map((w, i) => (
+            <li key={i} className={`flex items-center gap-[1vw] ${two ? 'text-[2.6vw]' : 'text-[3.2vw]'} font-black ${w.guessed ? '' : 'opacity-45'}`}>
+              <span aria-hidden className="w-[3vw] text-center">{w.guessed ? '✅' : '✖️'}</span>
+              <span className={`break-words ${w.guessed ? '' : 'line-through decoration-[0.2vw]'}`}>{w.word}</span>
+              <span className="sr-only">{w.guessed ? 'حدس زدند' : 'رد شد'}</span>
+            </li>
+          ))}
+        </ul>
+        <p className="text-[2vw] font-bold opacity-85">
+          {toPersianDigits(guessed)} از {toPersianDigits(words.length)} کلمه حدس زده شد
+        </p>
+      </div>
+    </div>
+  );
+};
+
 /** The whole screen: the code until it is paired, then the scene the remote picked. */
 export const EventScreen: React.FC = () => {
   const [answer, setAnswer] = useState<ScreenAnswer | null>(null);
@@ -1076,6 +1106,7 @@ export const EventScreen: React.FC = () => {
         <>
           <Scene view={answer} screen={answer.screen} offset={offset} timer={timer} started={started} />
           <CheerWatcher cheer={answer.screen.cheer} offset={offset} />
+          {answer.screen.words?.length ? <WordsReveal words={answer.screen.words} /> : null}
           {answer.screen.scene !== 'break' && (answer.screen.timer.endsAt || timer !== answer.screen.timer.durationSec) && (
             <div className="absolute z-20 top-[2vw] left-[2vw] rounded-[1.4vw] bg-black/40 px-[2vw] py-[0.8vw] text-[4vw] font-black tabular-nums" aria-label="زمان‌سنج">
               {countdownText(timer) || toPersianDigits('00:00:00')}
