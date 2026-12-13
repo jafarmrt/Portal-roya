@@ -9,6 +9,7 @@ import { WheelRemote } from './WishesSection';
 import { KidRemote } from './KidSection';
 import { EntryPicture, Stepper, api, entryName, isReady, performanceLine, sidesLine, useEventAction } from './eventUi';
 import { countdownText } from './EventParts';
+import { CheerButtons } from './EffectsControls';
 import {
   SCREEN_SCENES,
   TIMER_LIMITS,
@@ -530,6 +531,9 @@ export const RemotePanel: React.FC<{ view: EventView }> = ({ view }) => {
         <div className="pt-2 border-t border-line">
           <p className={labelClass}>زمان‌سنج روی صفحه</p>
           <TimerControls eventId={event.id} screen={screen} />
+        </div>
+        <div className="pt-2 border-t border-line">
+          <CheerButtons eventId={event.id} effects={event.effects} />
         </div>
       </section>
 

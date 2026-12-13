@@ -19,6 +19,9 @@ import { CreateEventForm, EventSettings } from './EventSettings';
 import { OrganizerConsole } from './OrganizerConsole';
 import { RemotePanel } from './RemotePanel';
 import { PhaseChip, heroStyle } from './eventUi';
+import { StageFx } from './stage/StageFx';
+import { MyGoodNews } from './stage/MyGoodNews';
+import { NightSky, YaldaTrio } from './stage/YaldaArt';
 import { COMPETITIONS_MAX } from '../../../shared/specialEvents';
 import { toPersianDigits } from '../../lib/jalali';
 import { hasEvent, type EventView } from './types';
@@ -52,12 +55,20 @@ const Hero: React.FC<{ view: EventView }> = ({ view }) => {
   const { event } = view;
   return (
     <section className="rounded-3xl text-white p-5 sm:p-7 overflow-hidden relative" style={heroStyle}>
-      <span className="absolute -left-6 -top-6 text-[120px] opacity-15 select-none pointer-events-none" aria-hidden>
-        {event.theme === 'yalda' ? '🍉' : '✨'}
-      </span>
+      {event.theme === 'yalda' ? (
+        <>
+          <NightSky stars={56} />
+          <YaldaTrio className="absolute left-4 top-3 sm:left-6 sm:top-5 text-[22px] sm:text-[44px] select-none pointer-events-none" />
+        </>
+      ) : (
+        <span className="absolute -left-6 -top-6 text-[120px] opacity-15 select-none pointer-events-none" aria-hidden>
+          ✨
+        </span>
+      )}
       <div className="relative flex flex-col sm:flex-row sm:items-end gap-4">
         <div className="flex-1 min-w-0 space-y-2">
-          <div className="flex flex-wrap items-center gap-2">
+          {/* The chips leave the corner to the drawing. */}
+          <div className={`flex flex-wrap items-center gap-2 ${event.theme === 'yalda' ? 'pe-32 sm:pe-64' : ''}`}>
             <PhaseChip phase={event.phase} />
             {event.status === 'draft' && <span className="px-2.5 py-1 rounded-full text-xs font-bold bg-amber-300 text-amber-950">پیش‌نویس؛ همکاران هنوز نمی‌بینند</span>}
             {event.testPhase && <span className="px-2.5 py-1 rounded-full text-xs font-bold bg-white/20">حالت امتحان</span>}
@@ -164,6 +175,12 @@ export const EventPage: React.FC = () => {
 
   return (
     <div className="space-y-4 sm:space-y-5">
+      {/* This colleague's own good news is celebrated on their own screen. */}
+      {!isGuest && (
+        <StageFx effects={event.effects} overPage>
+          <MyGoodNews view={view} />
+        </StageFx>
+      )}
       <Hero view={view} />
       <QuizPlayCard view={view} />
       <KidGuessCard view={view} />

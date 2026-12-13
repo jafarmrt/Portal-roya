@@ -1,0 +1,1 @@
+ALTER TABLE "special_events" ADD COLUMN "effects" jsonb DEFAULT '{}'::jsonb NOT NULL;

@@ -15,6 +15,7 @@ import {
   EVENT_TEXT_MAX,
   EVENT_THEMES,
   EVENT_TITLE_MAX,
+  type CheerKind,
   type EventPhase,
   FORMATS,
   type Format,
@@ -46,8 +47,12 @@ import {
   championOf,
   cleanWords,
   datesProblem,
+  CELEBRATE_SEC_RANGE,
+  CHEER_KINDS,
+  EFFECT_LEVELS,
   EVENT_LIMIT_FIELDS,
   EVENT_LIMIT_RANGE,
+  eventEffects,
   eventLimits,
   formatRankValue,
   leagueTable,
@@ -395,6 +400,7 @@ export async function eventView(ev: EventRow, viewer: Viewer) {
       juryPhotos: ev.juryPhotos,
       guessQuestion: ev.guessQuestion,
       limits: eventLimits(ev.limits),
+      effects: eventEffects(ev.effects),
       closingNewsId: roles.isOrganizer ? ev.closingNewsId : null,
       schedule: [...ev.schedule].sort((a, b) => a.time.localeCompare(b.time)),
       screen: roles.referee ? (ev.screen ?? DEFAULT_SCREEN) : null,
@@ -659,6 +665,48 @@ specialEventsRouter.put(
       'تنظیم‌های رویداد عوض شد',
       changed.map((f) => `${f.label}: ${toPersianDigits(before[f.key])} ← ${toPersianDigits(after[f.key])}`).join('، '),
     );
+    announceChange(updated);
+    res.json(await eventView(updated, viewer));
+  }),
+);
+
+/**
+ * The organizers choose how the big screen celebrates: how strong the effects are, how long a winner is
+ * celebrated, and whether they make a sound. Each colleague's phone follows the same choice.
+ */
+specialEventsRouter.put(
+  '/special_events/:id/effects',
+  route(async (req, res) => {
+    const viewer = currentUser(req);
+    const ev = await eventOf(req.params.id);
+    requireOrganizer(ev, viewer);
+    const input = parse(
+      z.object({
+        level: z.enum(EFFECT_LEVELS.map((l) => l.id) as [string, ...string[]]).optional(),
+        celebrateSec: z
+          .number()
+          .int()
+          .min(CELEBRATE_SEC_RANGE.min, `مدت جشن باید دست‌کم ${toPersianDigits(CELEBRATE_SEC_RANGE.min)} ثانیه باشد.`)
+          .max(CELEBRATE_SEC_RANGE.max, `مدت جشن نباید بیشتر از ${toPersianDigits(CELEBRATE_SEC_RANGE.max)} ثانیه باشد.`)
+          .optional(),
+        sound: z.boolean().optional(),
+      }),
+      req.body,
+    );
+    const before = eventEffects(ev.effects);
+    const after = eventEffects({ ...ev.effects, ...(input as Partial<typeof before>) });
+    const levelLabel = (id: string) => EFFECT_LEVELS.find((l) => l.id === id)?.label ?? id;
+    const changes = [
+      before.level !== after.level ? `شدت جلوه‌ها: ${levelLabel(before.level)} ← ${levelLabel(after.level)}` : '',
+      before.celebrateSec !== after.celebrateSec ? `مدت جشن برنده: ${toPersianDigits(before.celebrateSec)} ← ${toPersianDigits(after.celebrateSec)} ثانیه` : '',
+      before.sound !== after.sound ? `صدای جلوه‌ها: ${after.sound ? 'روشن' : 'خاموش'}` : '',
+    ].filter(Boolean);
+    if (changes.length === 0) {
+      res.json(await eventView(ev, viewer));
+      return;
+    }
+    const [updated] = await db.update(specialEvents).set({ effects: after, updatedAt: new Date() }).where(eq(specialEvents.id, ev.id)).returning();
+    await logAction(updated, viewer.id, 'جلوه‌های صفحهٔ بزرگ عوض شد', changes.join('، '));
     announceChange(updated);
     res.json(await eventView(updated, viewer));
   }),
@@ -1915,6 +1963,24 @@ specialEventsRouter.post(
           ? { durationSec: duration, endsAt: null, remainingSec: left }
           : { durationSec: duration, endsAt: null, remainingSec: duration };
     const screen = { ...current, timer, version: current.version };
+    await saveScreen(ev, screen);
+    res.json(screen);
+  }),
+);
+
+/**
+ * «جشن»: an organizer fires a celebration on the big screen, over whatever scene is on (a point scored,
+ * a good act, the end of the night). The scene itself does not change.
+ */
+specialEventsRouter.post(
+  '/special_events/:id/screen/cheer',
+  route(async (req, res) => {
+    const viewer = currentUser(req);
+    const ev = await eventOf(req.params.id);
+    requireReferee(ev, viewer);
+    const { kind } = parse(z.object({ kind: z.enum(CHEER_KINDS.map((c) => c.id) as [string, ...string[]]) }), req.body);
+    const current = ev.screen ?? DEFAULT_SCREEN;
+    const screen: ScreenState = { ...current, cheer: { n: (current.cheer?.n ?? 0) + 1, kind: kind as CheerKind, at: new Date().toISOString() } };
     await saveScreen(ev, screen);
     res.json(screen);
   }),

@@ -40,7 +40,7 @@ import type { RecognitionTutorial } from '../../shared/recognitionTutorial.js';
 import type { BatchStatus, Delegation, HrAction, HrFormId, HrSettings, HrStatus, HrStep, StoredOrgStructure } from '../../shared/hrServices.js';
 import type { CaseFormId, CaseRoles, CaseSignature, CaseStatus, CaseValues } from '../../shared/hrCases.js';
 import type { MonthlySummary } from '../../shared/reports.js';
-import type { EntryKind, EventLimits, EventPhase, EventStatus, EventTheme, Format, IdeaKind, QuizState, RankBy, ScheduleItem, Scoring, ScreenState, StagePolicy, TieRule, WishStatus } from '../../shared/specialEvents.js';
+import type { EntryKind, EventEffects, EventLimits, EventPhase, EventStatus, EventTheme, Format, IdeaKind, QuizState, RankBy, ScheduleItem, Scoring, ScreenState, StagePolicy, TieRule, WishStatus } from '../../shared/specialEvents.js';
 import type { SuggestionBoxNames } from '../../shared/suggestions.js';
 import type { TaskStatus } from '../../shared/tasks.js';
 import type { TodoRemind, TodoRepeat, TodoStep } from '../../shared/todos.js';
@@ -1144,6 +1144,8 @@ export const specialEvents = pgTable('special_events', {
   guessRevealedAt: timestamp('guess_revealed_at', { withTimezone: true }),
   // What each colleague may send (songs, wishes, ideas) where the organizers changed the usual number.
   limits: jsonb('limits').$type<Partial<EventLimits>>().notNull().default({}),
+  // The big screen's effects (how strong, how long, with sound) where the organizers changed the usual choice.
+  effects: jsonb('effects').$type<Partial<EventEffects>>().notNull().default({}),
   // «برنامهٔ امشب»: what happens when on the night, shown on the page and the big screen.
   schedule: jsonb('schedule').$type<ScheduleItem[]>().notNull().default([]),
   // «مسابقهٔ همه‌با‌هم»: the question on now, when it closes and whether its answer is shown.

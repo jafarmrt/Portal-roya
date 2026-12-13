@@ -551,6 +551,26 @@ export interface ScreenTimer {
   remainingSec: number;
 }
 
+/** The celebrations an organizer can fire on the big screen at any moment, from the remote. */
+export const CHEER_KINDS = [
+  { id: 'confetti', label: 'کاغذرنگی' },
+  { id: 'fireworks', label: 'آتش‌بازی' },
+  { id: 'seeds', label: 'دانه‌های انار' },
+  { id: 'gold', label: 'بارش طلایی' },
+] as const;
+export type CheerKind = (typeof CHEER_KINDS)[number]['id'];
+
+export interface ScreenCheer {
+  /** Goes up by one with every «جشن», so a screen plays each one once. */
+  n: number;
+  kind: CheerKind;
+  /** When it was fired (ISO): a screen opened later does not play an old one. */
+  at: string;
+}
+
+/** A screen plays a «جشن» it hears of within this long; an older one has passed. */
+export const CHEER_FRESH_MS = 15_000;
+
 /** A pantomime word on the big screen after its act: guessed, or passed. */
 export interface RevealedWord {
   word: string;
@@ -575,6 +595,8 @@ export interface ScreenState {
   falIndex?: number | null;
   /** The childhood photo of «این بچه کیه؟» on the screen. */
   kidPhotoId?: string | null;
+  /** «جشن»: the last celebration an organizer fired from the remote, over whatever scene is on. */
+  cheer?: ScreenCheer | null;
   /**
    * The pantomime words of the act just played, shown over the scene once the act is over (never before:
    * until then a word is only on the organizer's phone). Cleared when the next word is dealt.
@@ -594,6 +616,7 @@ export const DEFAULT_SCREEN: ScreenState = {
   awardId: null,
   falIndex: null,
   kidPhotoId: null,
+  cheer: null,
   words: null,
   version: 0,
 };
@@ -779,6 +802,39 @@ export function eventLimits(saved?: Partial<EventLimits> | null): EventLimits {
   return limits;
 }
 
+// ─── Effects of the big screen ───────────────────────────────────────────────
+//
+// Winners are announced with drawn effects (paper pieces, fireworks, pomegranate seeds, gold dust) and a
+// short fanfare. How strong they are, how long a winner is celebrated and whether they make a sound is the
+// organizers' choice, at «میز برگزارکننده».
+
+export const EFFECT_LEVELS = [
+  { id: 'off', label: 'خاموش', hint: 'هیچ جلوه‌ای پخش نمی‌شود؛ فقط خودِ صحنه‌ها.' },
+  { id: 'calm', label: 'ملایم', hint: 'کاغذرنگی و بارش طلایی آرام، بدون آتش‌بازی.' },
+  { id: 'full', label: 'کامل', hint: 'همه‌چیز: کاغذرنگی، آتش‌بازی، دانه‌های انار و ستاره‌های چشمک‌زن.' },
+] as const;
+export type EffectsLevel = (typeof EFFECT_LEVELS)[number]['id'];
+
+export interface EventEffects {
+  level: EffectsLevel;
+  /** Seconds a champion (or the winner of an envelope) is celebrated on the big screen. */
+  celebrateSec: number;
+  /** The fanfare and the fireworks' soft pops (the screen makes sound only after it was touched once). */
+  sound: boolean;
+}
+export const DEFAULT_EVENT_EFFECTS: EventEffects = { level: 'full', celebrateSec: 12, sound: true };
+export const CELEBRATE_SEC_RANGE = { min: 3, max: 60 } as const;
+
+/** An event's effects: what its organizers saved, and the usual choice for whatever they did not. */
+export function eventEffects(saved?: Partial<EventEffects> | null): EventEffects {
+  const effects = { ...DEFAULT_EVENT_EFFECTS };
+  if (EFFECT_LEVELS.some((l) => l.id === saved?.level)) effects.level = saved!.level!;
+  const sec = saved?.celebrateSec;
+  if (typeof sec === 'number' && Number.isInteger(sec) && sec >= CELEBRATE_SEC_RANGE.min && sec <= CELEBRATE_SEC_RANGE.max) effects.celebrateSec = sec;
+  if (typeof saved?.sound === 'boolean') effects.sound = saved.sound;
+  return effects;
+}
+
 export const SONG_TITLE_MAX = 80;
 export const SONG_ARTIST_MAX = 60;
 export const SONG_NOTE_MAX = 100;
@@ -947,10 +1003,15 @@ export const WHEEL_PRIZE_MAX = 80;
  * down to stop on the last name (the winner) at WHEEL_SPIN_MS.
  */
 export function wheelPosition(elapsed: number, length: number) {
+  return Math.floor(wheelProgress(elapsed, length));
+}
+
+/** The same place with its fraction (2.5 is halfway from the third name to the fourth), for a reel that rolls. */
+export function wheelProgress(elapsed: number, length: number) {
   if (length <= 1) return 0;
   const t = Math.min(1, Math.max(0, elapsed / WHEEL_SPIN_MS));
   const eased = 1 - (1 - t) ** 3;
-  return Math.floor(eased * (length - 1));
+  return eased * (length - 1);
 }
 
 // ─── «این بچه کیه؟» ───────────────────────────────────────────────────────────

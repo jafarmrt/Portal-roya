@@ -63,9 +63,43 @@ test.describe('special event', () => {
     await expect(result).toBeVisible();
     await result.getByRole('button', { name: 'پایان بازی و ثبت' }).click();
     await expect(result).toBeHidden();
+    // The winner of the match on stage is celebrated on the screen, once.
+    const fx = screen.getByTestId('stage-fx');
+    await expect(fx).toHaveAttribute('data-last', 'match');
+    await expect(fx).toHaveAttribute('data-fired', '1');
 
     await page.getByRole('button', { name: 'قهرمان', exact: true }).click();
     await expect(screen.getByText('قهرمان پینگ‌پنگ')).toBeVisible();
+    // The champion comes on with the celebration; «جشن» on the remote plays another over the same scene.
+    await expect(fx).toHaveAttribute('data-last', 'champion');
+    await expect(fx).toHaveAttribute('data-fired', '2');
+    await page.getByRole('button', { name: /آتش‌بازی/ }).click();
+    await expect(fx).toHaveAttribute('data-last', 'fireworks');
+    await expect(fx).toHaveAttribute('data-fired', '3');
+    await expect(screen.getByText('قهرمان پینگ‌پنگ')).toBeVisible();
+    // The organizers turn the effects off at their desk: the remote's «جشن» rests, and nothing more is played.
+    await page.getByRole('tab', { name: 'میز برگزارکننده' }).click();
+    const effects = page.getByRole('region', { name: 'جلوه‌های صفحهٔ بزرگ' });
+    await expect(effects.getByRole('button', { name: 'کامل', exact: true })).toHaveAttribute('aria-pressed', 'true');
+    await effects.getByLabel('مدت جشن برنده').fill('۲۰');
+    await effects.getByRole('button', { name: 'ذخیره' }).click();
+    await expect(page.getByText('مدت جشن ذخیره شد.')).toBeVisible();
+    await effects.getByRole('button', { name: 'خاموش', exact: true }).click();
+    await expect(effects.getByRole('button', { name: 'خاموش', exact: true })).toHaveAttribute('aria-pressed', 'true');
+    await expect(effects.getByLabel('مدت جشن برنده')).toHaveValue('۲۰');
+    await page.getByRole('tab', { name: 'ریموت صفحهٔ بزرگ' }).click();
+    await expect(page.getByRole('button', { name: /کاغذرنگی/ })).toBeDisabled();
+    await page.getByRole('button', { name: 'خوش‌آمد' }).click();
+    await expect(screen.getByRole('heading', { name: /شب یلدا/ })).toBeVisible();
+    await page.getByRole('button', { name: 'قهرمان', exact: true }).click();
+    await expect(screen.getByText('قهرمان پینگ‌پنگ')).toBeVisible();
+    await expect(fx).toHaveAttribute('data-fired', '3');
+    // On again, calm this time, for the rest of the evening.
+    await page.getByRole('tab', { name: 'میز برگزارکننده' }).click();
+    await effects.getByRole('button', { name: 'ملایم', exact: true }).click();
+    await expect(effects.getByRole('button', { name: 'ملایم', exact: true })).toHaveAttribute('aria-pressed', 'true');
+    await page.getByRole('tab', { name: 'ریموت صفحهٔ بزرگ' }).click();
+    await expect(page.getByRole('button', { name: /کاغذرنگی/ })).toBeEnabled();
     // A dozen steps, a dozen «… ثبت شد.»: only the newest few stay, so none covers the page for good.
     await expect.poll(() => page.locator('.portal-toaster [role="status"]').count()).toBeLessThanOrEqual(3);
     await page.getByRole('tab', { name: 'مسابقه‌ها' }).click();
@@ -544,7 +578,7 @@ test.describe('special event', () => {
     const music = page.getByRole('region', { name: 'در حال پخش' });
     await music.getByRole('button', { name: 'تمام‌صفحه روی صفحهٔ بزرگ' }).click();
     await expect(music.getByRole('button', { name: 'تمام‌صفحه روی صفحهٔ بزرگ', pressed: true })).toBeVisible();
-    await expect(screen.getByText('🎵 آهنگ‌های شما')).toBeVisible();
+    await expect(screen.getByText('آهنگ‌های شما')).toBeVisible();
     await music.getByRole('button', { name: 'پخش گل سنگم' }).click();
     await expect(screen.getByRole('heading', { name: 'گل سنگم' })).toBeVisible();
     await expect(screen.getByText('در حال پخش', { exact: true })).toBeVisible();
