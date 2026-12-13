@@ -70,7 +70,6 @@ test.describe('special event', () => {
     await expect.poll(() => page.locator('.portal-toaster [role="status"]').count()).toBeLessThanOrEqual(3);
     await page.getByRole('tab', { name: 'مسابقه‌ها' }).click();
     await expect(card.getByText('قهرمان', { exact: true })).toBeVisible();
-    await tv.close();
 
     // «انتخاب‌های یلدا»: a category, a nomination, the shortlist, the vote (organizers vote without a jury)
     // and the winner opened on stage.
@@ -133,6 +132,18 @@ test.describe('special event', () => {
     await expect(words).toContainText('۱ کلمه مانده');
     await words.getByRole('button', { name: /حدس زدند/ }).click();
     await expect(words).toContainText('۰ کلمه مانده');
+    // The act is over: its two words (one guessed, one on the card) go up on the big screen, then come off.
+    await expect(screen.getByLabel('کلمه‌های این اجرا')).toHaveCount(0);
+    await words.getByRole('button', { name: 'پایان اجرا: ۲ کلمه روی صفحه' }).click();
+    const reveal = screen.getByLabel('کلمه‌های این اجرا');
+    await expect(reveal).toContainText('کرسی');
+    await expect(reveal).toContainText('انار');
+    await expect(reveal).toContainText('۱ از ۲ کلمه حدس زده شد');
+    if (process.env.SHOT) await screen.waitForTimeout(1000).then(() => screen.screenshot({ path: process.env.SHOT }));
+    await words.getByRole('button', { name: 'برداشتن کلمه‌ها از صفحه' }).click();
+    await expect(reveal).toBeHidden();
+    await tv.close();
+    await expect(words.getByRole('button', { name: 'برداشتن کلمه‌ها از صفحه' })).toBeHidden();
     await page.getByRole('button', { name: 'پایان اجرا و ثبت نتیجه' }).click();
     const perf = page.getByRole('dialog', { name: 'ثبت نتیجه' });
     await expect(perf.getByLabel('امتیاز به عدد')).toHaveValue('1');
