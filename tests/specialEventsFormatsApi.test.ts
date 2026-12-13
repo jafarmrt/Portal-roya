@@ -39,6 +39,7 @@ interface Competition {
 interface View {
   competitions: Competition[];
   log: { action: string; detail: string }[];
+  event: { screen: { words?: { word: string; guessed: boolean }[] | null } | null };
 }
 
 const eventNotes = (userId: string) =>
@@ -191,5 +192,28 @@ describe('«رویداد ویژه»: points tables, rankings and the pantomime w
     expect((await competition(organizer.agent, panto.id)).wordsUsed).toBe(3);
     await organizer.agent.post(`/api/event_competitions/${panto.id}/word`).send({ action: 'reset' }).expect(200);
     expect((await competition(organizer.agent, panto.id)).wordsUsed).toBe(0);
+  });
+
+  it('shows the words of an act on the big screen only once they were dealt, and takes them off with the next word', async () => {
+    const panto = (await view(organizer.agent)).competitions.find((c) => c.title === 'پانتومیم')!;
+    const words = `/api/special_events/${eventId}/screen/words`;
+    // No word on the screen before it is played, and players never put one there.
+    const early = await organizer.agent.post(words).send({ competitionId: panto.id, words: [{ word: 'انار', guessed: true }] }).expect(400);
+    expect(early.body.error).toContain('اجرا شده');
+    const { word: first } = (await organizer.agent.post(`/api/event_competitions/${panto.id}/word`).send({ action: 'next' }).expect(200)).body as { word: string };
+    const { word: second } = (await organizer.agent.post(`/api/event_competitions/${panto.id}/word`).send({ action: 'next' }).expect(200)).body as { word: string };
+    await players[0].agent.post(words).send({ competitionId: panto.id, words: [{ word: first, guessed: true }] }).expect(403);
+    expect((await view(players[0].agent)).event.screen).toBeNull();
+
+    const shown = (await organizer.agent.post(words).send({ competitionId: panto.id, words: [{ word: first, guessed: true }, { word: second, guessed: false }] }).expect(200)).body;
+    expect(shown.words).toEqual([{ word: first, guessed: true }, { word: second, guessed: false }]);
+    expect((await view(juror1.agent)).event.screen?.words).toHaveLength(2);
+
+    // The next act's first word clears them; an empty list takes them off too.
+    await organizer.agent.post(`/api/event_competitions/${panto.id}/word`).send({ action: 'next' }).expect(200);
+    expect((await view(organizer.agent)).event.screen?.words ?? null).toBeNull();
+    await organizer.agent.post(words).send({ competitionId: panto.id, words: [{ word: first, guessed: true }] }).expect(200);
+    await organizer.agent.post(words).send({ competitionId: panto.id, words: [] }).expect(200);
+    expect((await view(organizer.agent)).event.screen?.words ?? null).toBeNull();
   });
 });

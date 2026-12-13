@@ -551,6 +551,15 @@ export interface ScreenTimer {
   remainingSec: number;
 }
 
+/** A pantomime word on the big screen after its act: guessed, or passed. */
+export interface RevealedWord {
+  word: string;
+  guessed: boolean;
+}
+
+/** The most words of one reveal (a 1.5-minute act deals about 8). */
+export const REVEAL_WORDS_MAX = 40;
+
 export interface ScreenState {
   scene: ScreenScene;
   competitionId: string | null;
@@ -566,6 +575,11 @@ export interface ScreenState {
   falIndex?: number | null;
   /** The childhood photo of «این بچه کیه؟» on the screen. */
   kidPhotoId?: string | null;
+  /**
+   * The pantomime words of the act just played, shown over the scene once the act is over (never before:
+   * until then a word is only on the organizer's phone). Cleared when the next word is dealt.
+   */
+  words?: RevealedWord[] | null;
   /** Changes with every switch, so a screen knows to play the switch sound. */
   version: number;
 }
@@ -580,6 +594,7 @@ export const DEFAULT_SCREEN: ScreenState = {
   awardId: null,
   falIndex: null,
   kidPhotoId: null,
+  words: null,
   version: 0,
 };
 
