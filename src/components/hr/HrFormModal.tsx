@@ -67,9 +67,11 @@ export const HrFormModal: React.FC<{
   form: HrFormId;
   summary: HrSummary;
   request?: HrRequestView;
+  /** A mission a manager sends for a colleague of their units: the colleague is chosen first. */
+  forColleague?: boolean;
   onClose: () => void;
   onSaved: (id: string) => void;
-}> = ({ form, summary, request, onClose, onSaved }) => {
+}> = ({ form, summary, request, forColleague = false, onClose, onSaved }) => {
   const { currentUser, employees } = usePortal();
   const id = useId();
   const info = HR_FORMS[form];
@@ -84,7 +86,7 @@ export const HrFormModal: React.FC<{
 
   // ——— Mission ———
   const mission = request?.form === 'mission' ? (request.data as unknown as MissionData) : null;
-  const [subjectId, setSubjectId] = useState<string>(request?.subject.id ?? currentUser?.id ?? '');
+  const [subjectId, setSubjectId] = useState<string>(request?.subject.id ?? (forColleague ? '' : (currentUser?.id ?? '')));
   const [destination, setDestination] = useState(mission?.destination ?? '');
   const [purpose, setPurpose] = useState(mission?.purpose ?? '');
   const [fromDate, setFromDate] = useState(mission?.fromDate ?? '');
@@ -101,7 +103,7 @@ export const HrFormModal: React.FC<{
         .sort((a, b) => `${a.lastName} ${a.firstName}`.localeCompare(`${b.lastName} ${b.firstName}`, 'fa')),
     [employees, currentUser?.id, summary.fileFor],
   );
-  const subject = form === 'mission' ? (employees.find((e) => e.id === subjectId) ?? currentUser) : currentUser;
+  const subject = form === 'mission' ? (employees.find((e) => e.id === subjectId) ?? (forColleague && !subjectId ? null : currentUser)) : currentUser;
   const total = missionTotal(costs);
   const { data: preview } = useChainPreview(form, form === 'mission' ? subjectId || null : null);
   const blocked = !request && form === 'advance' ? summary.forms.advance.blocked : null;
@@ -113,6 +115,10 @@ export const HrFormModal: React.FC<{
       return;
     }
     if (form === 'mission') {
+      if (forColleague && !subjectId) {
+        toast.error('همکاری را که به مأموریت می‌رود انتخاب کنید.');
+        return;
+      }
       if (!destination.trim() || !purpose.trim()) {
         toast.error('مقصد و موضوع مأموریت را بنویسید.');
         return;
@@ -228,7 +234,7 @@ export const HrFormModal: React.FC<{
                     مأموریت برای
                   </label>
                   <SearchableSelect id={`${id}-subject`} value={subjectId} onChange={(e) => setSubjectId(e.target.value)} className={inputClass}>
-                    <option value={currentUser?.id ?? ''}>خودم</option>
+                    {forColleague ? <option value="">همکار را انتخاب کنید…</option> : <option value={currentUser?.id ?? ''}>خودم</option>}
                     {colleagues.map((e) => (
                       <option key={e.id} value={e.id}>
                         {e.firstName} {e.lastName} ({e.position || e.department})

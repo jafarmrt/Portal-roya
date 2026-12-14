@@ -37,4 +37,20 @@ test.describe('recruitment inside «اداری و منابع انسانی»', ()
     await expect(page).toHaveURL(/#recruitment$/);
     await expect(form).toHaveCount(0);
   });
+
+  test('the catalog finds a form by a word of it, however it is typed', async ({ page }) => {
+    await page.goto('/#hr/new');
+    const search = page.getByPlaceholder(/دنبال چه هستید؟/);
+    // Typed with the Arabic ي and without the hamza: still «مأموریت».
+    await search.fill('ماموريت');
+    await expect(page.getByRole('button', { name: 'مأموریت برون‌شهری' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'مساعدهٔ حقوق' })).toHaveCount(0);
+    await search.fill('گواهی');
+    await expect(page.getByText('گواهی اشتغال به کار')).toBeVisible();
+    await search.fill('چیزی که نیست');
+    await expect(page.getByText(/فرمی با «چیزی که نیست» پیدا نشد/)).toBeVisible();
+    await search.fill('');
+    await page.getByRole('button', { name: 'مأموریت برون‌شهری' }).click();
+    await expect(page.getByRole('dialog', { name: /مأموریت برون‌شهری/ })).toBeVisible();
+  });
 });

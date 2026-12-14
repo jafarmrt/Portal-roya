@@ -242,6 +242,12 @@ describe('«اداری و منابع انسانی»: the forms and their chains'
     expect(await historyOf(missionId)).toEqual(['submitted', 'approved:unitHead', 'approved:deputy', 'approved:hr', 'approved:finance', 'paid:payment', 'received:receipt']);
     const events = await db.select().from(hrEvents).where(eq(hrEvents.recordId, missionId)).orderBy(asc(hrEvents.id));
     expect(events.map((e) => e.amount)).toEqual([60_000_000, 50_000_000, null, 45_000_000, null, 45_000_000, 45_000_000]);
+    // The list's tracker says who did each finished step and on which day; the step ahead has neither.
+    const listed = (await seller.agent.get('/api/hr/requests').expect(200)).body.requests.find((r: { id: string }) => r.id === missionId);
+    const stepOf = (step: string) => listed.steps.find((s: { step: string }) => s.step === step);
+    expect(stepOf('unitHead')).toMatchObject({ state: 'done', doneBy: events[1].actorName, doneAt: toJalali(events[1].createdAt) });
+    expect(stepOf('receipt')).toMatchObject({ state: 'done', doneBy: events[6].actorName });
+    expect(stepOf('report').doneBy).toBeUndefined();
     // The trip is still ahead, so the report waits on nobody yet: no badge, no notice.
     const summary = (await seller.agent.get('/api/hr/summary').expect(200)).body;
     expect(summary.items.some((i: { id: string }) => i.id === missionId)).toBe(false);
