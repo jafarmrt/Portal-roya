@@ -106,7 +106,7 @@ export const PeopleManagement: React.FC = () => {
       </PageHeader>
 
       <div className="bg-white p-4 rounded-2xl border border-line space-y-3">
-        <div className="flex items-center gap-1.5 overflow-x-auto pb-1 no-scrollbar" role="tablist" aria-label="دسته‌بندی کارکنان">
+        <div className="flex items-center gap-1.5 overflow-x-auto sm:overflow-visible sm:flex-wrap pb-1 no-scrollbar" role="tablist" aria-label="دسته‌بندی کارکنان">
           {VIEWS.filter((v) => !v.whenAny || view === v.id || employees.some(v.test)).map((v) => (
             <button
               key={v.id}
