@@ -184,6 +184,8 @@ export interface EventAward {
   sortOrder: number;
   stage: AwardStage;
   myNomination: { nomineeId: string; reason: string } | null;
+  /** For organizers only: who has been nominated and how often, the most nominated first. `out`: cannot be shortlisted. */
+  nominated: { id: string; count: number; out: boolean }[] | null;
   nominees: AwardNominee[];
   myVote: string | null;
   votedCount: number | null;
@@ -202,6 +204,8 @@ export interface AwardsInfo {
   closedAt: string | null;
   optedOut: boolean;
   voters: number;
+  /** For organizers only: how many colleagues have nominated someone. */
+  nominators: number | null;
   canStepDown: boolean;
   votes: boolean;
   onShortlist: string[];

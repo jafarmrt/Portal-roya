@@ -22,6 +22,7 @@ interface Award {
   title: string;
   stage: string;
   myNomination: { nomineeId: string; reason: string } | null;
+  nominated: { id: string; count: number; out: boolean }[] | null;
   nominees: { id: string; source?: string; withdrawn?: boolean; removed?: boolean; reasons: { id: string; text: string; hidden: boolean }[] }[];
   myVote: string | null;
   votedCount: number | null;
@@ -31,7 +32,7 @@ interface Award {
 }
 interface View {
   awards: Award[];
-  awardsInfo: { optedOut: boolean; canStepDown: boolean; votes: boolean; publishedAt: string | null };
+  awardsInfo: { optedOut: boolean; canStepDown: boolean; votes: boolean; publishedAt: string | null; nominators: number | null };
 }
 
 const view = async (agent: Agent | Person['agent']) => (await agent.get('/api/special_events/current').expect(200)).body as View;
@@ -121,6 +122,42 @@ describe('«انتخاب‌های یلدا»: nominations and the jury’s secre
     // Nobody sees anyone else's nominations or a shortlist yet, not even the jury.
     expect(mine.nominees).toEqual([]);
     expect((await award(j1.agent, 'خوش‌تیپ‌ترین')).nominees).toEqual([]);
+  });
+
+  it('shows the organizers who has been nominated so far and how often, and nobody else', async () => {
+    const seen = await view(organizer.agent);
+    const of = (title: string) => seen.awards.find((a) => a.title === title)!.nominated;
+    // The most nominated first; between equals, the one nominated first. Never who nominated them.
+    expect(of('خوش‌تیپ‌ترین')).toEqual([
+      { id: sara.id, count: 2, out: false },
+      { id: reza.id, count: 1, out: false },
+      { id: ali.id, count: 1, out: false },
+      { id: mina.id, count: 1, out: false },
+    ]);
+    expect(of('همیشه پایه')).toEqual([{ id: sara.id, count: 2, out: false }]);
+    expect(of('خوش‌خنده‌ترین')).toEqual([
+      { id: reza.id, count: 1, out: false },
+      { id: omid.id, count: 1, out: false },
+    ]);
+    expect(seen.awardsInfo.nominators).toBe(6);
+    expect(JSON.stringify(seen.awards.map((a) => a.nominated))).not.toContain(nima.id);
+    const names = (seen as unknown as { people: Record<string, { name: string }> }).people;
+    expect(names[mina.id]?.name).toBeTruthy();
+    // The portal's manager runs the event too.
+    expect((await award(admin, 'خوش‌تیپ‌ترین')).nominated).toHaveLength(4);
+
+    // Colleagues and the jury see nothing of it.
+    for (const agent of [ali.agent, sara.agent, j1.agent]) {
+      const theirs = await view(agent);
+      expect(theirs.awards.map((a) => a.nominated)).toEqual([null, null, null]);
+      expect(theirs.awardsInfo.nominators).toBeNull();
+    }
+
+    // Someone who asks to be left out after being nominated is marked: the shortlist will pass them by.
+    await mina.agent.put(`/api/special_events/${eventId}/awards/opt_out`).send({ out: true }).expect(200);
+    expect((await award(organizer.agent, 'خوش‌تیپ‌ترین')).nominated?.find((n) => n.id === mina.id)).toEqual({ id: mina.id, count: 1, out: true });
+    await mina.agent.put(`/api/special_events/${eventId}/awards/opt_out`).send({ out: false }).expect(200);
+    expect((await award(organizer.agent, 'خوش‌تیپ‌ترین')).nominated?.find((n) => n.id === mina.id)?.out).toBe(false);
   });
 
   it('makes the shortlists the morning after signup closes and tells those on them', async () => {

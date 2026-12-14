@@ -4,7 +4,7 @@ import { usePortal } from '../../context/PortalContext';
 import { Modal, inputClass, labelClass, primaryButtonClass, secondaryButtonClass } from '../common/Modal';
 import { PeoplePicker } from './PeoplePicker';
 import { PersonAvatar, api, useEventAction } from './eventUi';
-import { AWARD_ICONS, AWARD_NOTE_MAX, AWARD_STAGE_LABEL, AWARD_TITLE_MAX, EVENT_TEXT_MAX, NOMINATION_REASON_MAX } from '../../../shared/specialEvents';
+import { AWARD_ICONS, AWARD_NOTE_MAX, AWARD_STAGE_LABEL, AWARD_TITLE_MAX, EVENT_TEXT_MAX, NOMINATION_REASON_MAX, SHORTLIST_SIZE } from '../../../shared/specialEvents';
 import { toJalali, toPersianDigits } from '../../lib/jalali';
 import type { AwardNominee, EventAward, EventView } from './types';
 
@@ -232,6 +232,64 @@ const NomineeRow: React.FC<{ view: EventView; award: EventAward; nominee: AwardN
   );
 };
 
+/** How many of the tally a card shows before «همه». */
+const NOMINATED_SHOWN = 5;
+
+/**
+ * For the organizers: who has been nominated in this category so far and how often (never by whom).
+ * While nominating is open, those who would be shortlisted right now are marked.
+ */
+const NominatedList: React.FC<{ view: EventView; award: EventAward }> = ({ view, award }) => {
+  const [all, setAll] = useState(false);
+  const list = award.nominated ?? [];
+  const open = award.stage === 'nominating';
+  const total = list.reduce((sum, n) => sum + n.count, 0);
+  const leading = new Set(
+    list
+      .filter((n) => !n.out)
+      .slice(0, SHORTLIST_SIZE)
+      .map((n) => n.id),
+  );
+  const shown = all ? list : list.slice(0, NOMINATED_SHOWN);
+  return (
+    <div className="p-3 rounded-2xl border border-dashed border-line space-y-2" role="group" aria-label={`معرفی‌های ${award.title}`}>
+      <div className="flex flex-wrap items-baseline gap-x-2">
+        <p className="text-xs font-black text-ink">{open ? 'معرفی‌ها تا این لحظه' : 'معرفی‌های همکاران'}</p>
+        <p className="text-[11px] text-muted">
+          {list.length === 0 ? 'هنوز کسی معرفی نشده است.' : `${toPersianDigits(total)} معرفی برای ${toPersianDigits(list.length)} همکار`}
+        </p>
+      </div>
+      {list.length > 0 && (
+        <ol className="space-y-1.5">
+          {shown.map((n) => {
+            const person = view.people[n.id];
+            const lead = open && leading.has(n.id);
+            return (
+              <li key={n.id} className={`flex items-center gap-2 ${n.out ? 'opacity-60' : ''}`}>
+                <PersonAvatar person={person} className="w-7 h-7 rounded-full" />
+                <span className={`flex-1 min-w-0 truncate text-xs ${lead ? 'font-black text-ink' : 'font-bold text-ink-soft'}`}>{person?.name ?? 'همکار'}</span>
+                {n.out && <span className="text-[11px] text-muted whitespace-nowrap">در فهرست نمی‌آید</span>}
+                <span className={`px-2 py-0.5 rounded-md text-[11px] font-bold whitespace-nowrap ${lead ? 'bg-amber-100 text-amber-950' : 'bg-surface text-ink-soft'}`}>
+                  {toPersianDigits(n.count)} معرفی
+                </span>
+              </li>
+            );
+          })}
+        </ol>
+      )}
+      {list.length > NOMINATED_SHOWN && (
+        <button type="button" onClick={() => setAll((v) => !v)} aria-expanded={all} className="text-[11px] font-bold text-red-700 hover:underline">
+          {all ? 'کمتر' : `همهٔ ${toPersianDigits(list.length)} نفر`}
+        </button>
+      )}
+      <p className="text-[11px] text-muted leading-relaxed">
+        {open && list.length > 0 ? `اگر فهرست همین حالا ساخته شود، ${toPersianDigits(leading.size)} نفرِ پررنگ نامزد می‌شوند. ` : ''}
+        فقط برگزارکنندگان این را می‌بینند؛ نام معرفی‌کننده‌ها هیچ‌جا نیست.
+      </p>
+    </div>
+  );
+};
+
 const AwardCard: React.FC<{ view: EventView; award: EventAward }> = ({ view, award }) => {
   const { isGuest } = usePortal();
   const run = useEventAction();
@@ -317,6 +375,7 @@ const AwardCard: React.FC<{ view: EventView; award: EventAward }> = ({ view, awa
         </div>
       )}
       {nominating_ && me.isJuror && <p className="text-xs text-muted">شما داور هستید؛ بعد از ساخته شدن فهرست نامزدها، برنده را انتخاب می‌کنید.</p>}
+      {award.nominated && award.stage !== 'revealed' && <NominatedList view={view} award={award} />}
 
       {shown.length > 0 && award.stage !== 'revealed' && (
         <ul className="space-y-2">
@@ -410,6 +469,11 @@ export const AwardsSection: React.FC<{ view: EventView }> = ({ view }) => {
                 ? `فهرست نامزدها ${when(awardsInfo.publishAt)} برای همه منتشر می‌شود.`
                 : `در هر بخش یک همکار را معرفی کنید (اسم شما هیچ‌جا دیده نمی‌شود). ${when(awardsInfo.shortlistAt)}، ۳ نفری که بیشتر معرفی شده‌اند نامزد می‌شوند و برنده را هیئت داوران انتخاب می‌کند. هر نفر فقط در یک بخش برنده می‌شود.`}
           </p>
+          {awardsInfo.nominators !== null && awards.length > 0 && !awardsInfo.shortlistedAt && (
+            <p className="text-xs font-bold text-ink-soft mt-1">
+              {awardsInfo.nominators === 0 ? 'هنوز هیچ همکاری نامزد معرفی نکرده است.' : `تا این لحظه ${toPersianDigits(awardsInfo.nominators)} همکار نامزد معرفی کرده‌اند.`}
+            </p>
+          )}
         </div>
         {me.isOrganizer && !awardsInfo.shortlistedAt && (
           <button type="button" onClick={() => setCreating(true)} className={secondaryButtonClass}>

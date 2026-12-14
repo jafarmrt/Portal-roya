@@ -84,6 +84,18 @@ async function optedOut(eventId: string) {
   return new Set(rows.map((r) => r.id));
 }
 
+/** The nominated colleagues of one category: the most nominated first; between equals, the one nominated first. */
+function tally(nominations: { nomineeId: string; createdAt: Date }[]) {
+  const counts = new Map<string, { count: number; first: number }>();
+  for (const n of nominations) {
+    const c = counts.get(n.nomineeId) ?? { count: 0, first: n.createdAt.getTime() };
+    c.count++;
+    c.first = Math.min(c.first, n.createdAt.getTime());
+    counts.set(n.nomineeId, c);
+  }
+  return [...counts.entries()].sort((a, b) => b[1].count - a[1].count || a[1].first - b[1].first).map(([id, c]) => ({ id, count: c.count }));
+}
+
 /** Colleagues who can be nominated: active, with a portal account (so they can step down), not on the jury. */
 async function eligible(ev: EventRow, ids: string[]) {
   if (ids.length === 0) return new Set<string>();
@@ -108,16 +120,19 @@ export async function awardsView(ev: EventRow, viewer: Viewer) {
   const times = awardTimes(ev);
   const out = await optedOut(ev.id);
   const ids = awards.map((a) => a.id);
-  const [nominees, mine, reasons, votes] = ids.length
+  const [nominees, mine, all, votes] = ids.length
     ? await Promise.all([
         db.select().from(eventNominees).where(inArray(eventNominees.awardId, ids)).orderBy(asc(eventNominees.rank), asc(eventNominees.createdAt)),
         viewer ? db.select().from(eventNominations).where(and(inArray(eventNominations.awardId, ids), eq(eventNominations.nominatorId, viewer.id))) : [],
-        roles.isJuror || (ev.juryIds.length === 0 && roles.isOrganizer)
-          ? db.select().from(eventNominations).where(inArray(eventNominations.awardId, ids)).orderBy(asc(eventNominations.createdAt))
-          : [],
+        roles.referee ? db.select().from(eventNominations).where(inArray(eventNominations.awardId, ids)).orderBy(asc(eventNominations.createdAt)) : [],
         db.select().from(eventAwardVotes).where(inArray(eventAwardVotes.awardId, ids)),
       ])
     : [[], [], [], []];
+  // The lines nominators wrote are for those who vote.
+  const reasons = roles.isJuror || (ev.juryIds.length === 0 && roles.isOrganizer) ? all : [];
+  // Who has been nominated so far, and how often, is for the organizers: never who nominated them.
+  const tallied = roles.isOrganizer ? all : null;
+  const canBeListed = tallied ? await eligible(ev, [...new Set(tallied.map((n) => n.nomineeId))]) : new Set<string>();
   const seesShortlist = Boolean(ev.awardsPublishedAt) || (Boolean(ev.awardsShortlistedAt) && roles.referee);
   const voterIds = voters(ev);
   const people = new Set<string>();
@@ -132,6 +147,8 @@ export async function awardsView(ev: EventRow, viewer: Viewer) {
     const winner = a.revealedAt ? a.winnerId : null;
     if (winner) people.add(winner);
     const awardVotes = votes.filter((v) => v.awardId === a.id && voterIds.includes(v.jurorId));
+    const nominated = tallied ? tally(tallied.filter((n) => n.awardId === a.id)).map((t) => ({ ...t, out: !canBeListed.has(t.id) })) : null;
+    for (const t of nominated ?? []) people.add(t.id);
     return {
       id: a.id,
       title: a.title,
@@ -140,6 +157,7 @@ export async function awardsView(ev: EventRow, viewer: Viewer) {
       sortOrder: a.sortOrder,
       stage: awardStage(ev, a),
       myNomination: own ? { nomineeId: own.nomineeId, reason: own.reason } : null,
+      nominated,
       nominees: shortlist.map((n) => ({
         id: n.employeeId,
         // The jury's own additions and removals are for organizers and jurors only.
@@ -172,6 +190,8 @@ export async function awardsView(ev: EventRow, viewer: Viewer) {
       closedAt: ev.awardsClosedAt?.toISOString() ?? null,
       optedOut: Boolean(viewer && out.has(viewer.id)),
       voters: voterIds.length,
+      // How many colleagues have nominated someone, for the organizers.
+      nominators: tallied ? new Set(tallied.map((n) => n.nominatorId)).size : null,
       // Shortlisted colleagues may step down until the list is public.
       canStepDown: Boolean(viewer && ev.awardsShortlistedAt && !ev.awardsPublishedAt),
       votes: Boolean(viewer && voterIds.includes(viewer.id)),
@@ -273,7 +293,8 @@ eventAwardsRouter.put(
         target: [eventNominations.awardId, eventNominations.nominatorId],
         set: { nomineeId: input.nomineeId, reason: input.reason ?? '', hidden: false, createdAt: new Date() },
       });
-    signalUser(viewer.id, 'special_event');
+    // The organizers' tally of nominations follows along.
+    for (const id of new Set([viewer.id, ...ev.organizerIds])) signalUser(id, 'special_event');
     res.json(await freshView(ev.id, viewer));
   }),
 );
@@ -285,7 +306,7 @@ eventAwardsRouter.delete(
     const { award, ev } = await awardOf(req.params.id);
     requireNominating(ev, viewer);
     await db.delete(eventNominations).where(and(eq(eventNominations.awardId, award.id), eq(eventNominations.nominatorId, viewer.id)));
-    signalUser(viewer.id, 'special_event');
+    for (const id of new Set([viewer.id, ...ev.organizerIds])) signalUser(id, 'special_event');
     res.json(await freshView(ev.id, viewer));
   }),
 );
@@ -348,19 +369,13 @@ async function fillShortlist(ev: EventRow, award: AwardRow) {
   let free = SHORTLIST_SIZE - existing.filter(onList).length;
   if (free <= 0) return [];
   const nominations = await db.select().from(eventNominations).where(eq(eventNominations.awardId, award.id)).orderBy(asc(eventNominations.createdAt));
-  const counts = new Map<string, { count: number; first: number }>();
-  for (const n of nominations) {
-    const c = counts.get(n.nomineeId) ?? { count: 0, first: n.createdAt.getTime() };
-    c.count++;
-    counts.set(n.nomineeId, c);
-  }
-  const ok = await eligible(ev, [...counts.keys()]);
+  const counted = tally(nominations);
+  const ok = await eligible(ev, counted.map((c) => c.id));
   const taken = new Set(existing.map((e) => e.employeeId));
-  // The most nominated first; between equals, the one nominated first.
-  const order = [...counts.entries()].filter(([id]) => ok.has(id) && !taken.has(id)).sort((a, b) => b[1].count - a[1].count || a[1].first - b[1].first);
+  const order = counted.filter(({ id }) => ok.has(id) && !taken.has(id));
   const added: string[] = [];
   let rank = existing.length;
-  for (const [id] of order) {
+  for (const { id } of order) {
     if (free <= 0) break;
     await db.insert(eventNominees).values({ awardId: award.id, employeeId: id, source: 'auto', rank: rank++ }).onConflictDoNothing();
     added.push(id);
