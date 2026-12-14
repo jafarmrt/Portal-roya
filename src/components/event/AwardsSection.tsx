@@ -107,7 +107,7 @@ const NominateModal: React.FC<{ view: EventView; award: EventAward; onClose: () 
       }
     >
       <form id={id} onSubmit={save} className="space-y-3">
-        <PeoplePicker label="همکار" value={picked} onChange={setPicked} max={1} accountsOnly unavailable={unavailable} />
+        <PeoplePicker label="همکار" value={picked} onChange={setPicked} max={1} unavailable={unavailable} />
         <div>
           <label htmlFor={`${id}-reason`} className={labelClass}>
             یک جمله برای داوران (اختیاری)
@@ -152,7 +152,7 @@ const AddNomineeModal: React.FC<{ view: EventView; award: EventAward; onClose: (
       }
     >
       <form id={id} onSubmit={save} className="space-y-3">
-        <PeoplePicker label="همکار" value={picked} onChange={setPicked} max={1} accountsOnly unavailable={unavailable} />
+        <PeoplePicker label="همکار" value={picked} onChange={setPicked} max={1} unavailable={unavailable} />
         <div>
           <label htmlFor={`${id}-note`} className={labelClass}>
             دلیل (در تاریخچه می‌ماند)
