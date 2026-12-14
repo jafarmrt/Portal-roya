@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { ArrowRight, ChevronDown, ChevronLeft, ChevronUp, Network, Phone, Plus, Search, TriangleAlert, UserRound } from 'lucide-react';
 import { usePortal } from '../../context/PortalContext';
 import { api } from '../../lib/api';
@@ -194,6 +194,25 @@ const BranchCard: React.FC<{ p: UserProfile; ctx: Ctx; tone: (typeof TONES)[numb
   );
 };
 
+/** Narrowest a branch card gets before the row wraps. */
+const BRANCH_MIN = 180;
+
+/** The element's width, kept current as it resizes. */
+function useWidth(ref: React.RefObject<HTMLElement | null>) {
+  const [width, setWidth] = useState(0);
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const fit = () => setWidth(el.clientWidth);
+    fit();
+    if (typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(fit);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [ref]);
+  return width;
+}
+
 /** A top and its branches: the top's card, a line down to a row of branches, and the open branch below. */
 const TreeOf: React.FC<{ top: UserProfile; ctx: Ctx; main: boolean }> = ({ top, ctx, main }) => {
   const { org } = ctx;
@@ -210,10 +229,15 @@ const TreeOf: React.FC<{ top: UserProfile; ctx: Ctx; main: boolean }> = ({ top, 
   const branches = leads(last.id);
   const [selected, setSelected] = useState<string | null>(main ? (branches[0]?.id ?? null) : null);
   const n = branches.length;
-  const selectedIndex = branches.findIndex((b) => b.id === selected);
+  const rowRef = useRef<HTMLDivElement>(null);
+  const width = useWidth(rowRef);
+  // Rows as even as they can be: seven branches where five fit make rows of four and three, not five and two.
+  const fit = Math.max(1, Math.min(n, width < 640 ? 1 : Math.floor((width + 16) / (BRANCH_MIN + 16))));
+  const cols = Math.ceil(n / Math.ceil(n / fit));
+  const rows = Array.from({ length: Math.ceil(n / cols) }, (_, r) => branches.slice(r * cols, r * cols + cols));
 
   return (
-    <div className="bg-white border border-line rounded-3xl p-4 sm:p-8 flex flex-col items-center overflow-x-auto">
+    <div className="bg-white border border-line rounded-3xl p-4 sm:p-8 flex flex-col items-center min-w-0">
       {spine.map((p, i) => {
         const office = org.reportsOf(p.id).filter((r) => org.reportsOf(r.id).length === 0);
         const dark = main && i === spine.length - 1;
@@ -252,33 +276,42 @@ const TreeOf: React.FC<{ top: UserProfile; ctx: Ctx; main: boolean }> = ({ top, 
       {n > 0 && (
         <>
           <div className="w-0.5 h-6 bg-line" />
-          {/* From md up, a row of branches joined by a line; on a phone, a column with the open branch under its card. */}
-          <div className="relative w-full md:min-w-[calc(var(--cols)*210px)]" style={{ '--cols': n } as React.CSSProperties}>
-            {n > 1 && <div className="hidden md:block absolute top-0 h-0.5 bg-line" style={{ insetInlineStart: `${50 / n}%`, insetInlineEnd: `${50 / n}%` }} />}
-            <div className="grid gap-3 md:gap-4 md:[grid-template-columns:repeat(var(--cols),minmax(0,1fr))]">
-              {branches.map((b, i) => (
-                <div key={b.id} className="flex flex-col items-center">
-                  <div className="hidden md:block w-0.5 h-5 bg-line" />
-                  <BranchCard p={b} ctx={ctx} tone={TONES[i % TONES.length]} selected={b.id === selected} onSelect={() => setSelected(b.id === selected ? null : b.id)} />
-                  {b.id === selected && (
-                    <div className="md:hidden w-full mt-3">
-                      <BranchTray head={b} ctx={ctx} tone={TONES[i % TONES.length]} />
+          {/* As many branch cards in a row as the width allows: the rest wrap to more rows, never past the edge.
+              The open branch's units show under the row its card is in; on a phone, one card a row. */}
+          <div ref={rowRef} className="w-full min-w-0 space-y-4">
+            {rows.map((row, r) => {
+              const at = row.findIndex((b) => b.id === selected);
+              const k = row.length;
+              return (
+                <div key={r} className="relative">
+                  {cols > 1 && k > 1 && (
+                    <div className="absolute top-0 h-0.5 bg-line" style={{ insetInlineStart: `${50 / cols}%`, insetInlineEnd: `${(100 * (cols - k)) / cols + 50 / cols}%` }} />
+                  )}
+                  <div className="grid gap-3 md:gap-4" style={{ gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))` }}>
+                    {row.map((b) => {
+                      const i = branches.indexOf(b);
+                      return (
+                        <div key={b.id} className="flex flex-col items-center min-w-0">
+                          {cols > 1 && <div className="w-0.5 h-5 bg-line" />}
+                          <BranchCard p={b} ctx={ctx} tone={TONES[i % TONES.length]} selected={b.id === selected} onSelect={() => setSelected(b.id === selected ? null : b.id)} />
+                        </div>
+                      );
+                    })}
+                  </div>
+                  {at >= 0 && (
+                    <div className="mt-3">
+                      <div className="h-3 relative">
+                        <div
+                          className="absolute bottom-0 w-0 h-0 border-x-[10px] border-x-transparent border-b-[10px] border-b-line"
+                          style={{ insetInlineStart: `calc(${((at + 0.5) * 100) / cols}% - 10px)` }}
+                        />
+                      </div>
+                      <BranchTray key={selected} head={row[at]} ctx={ctx} tone={TONES[branches.indexOf(row[at]) % TONES.length]} />
                     </div>
                   )}
                 </div>
-              ))}
-            </div>
-            {selectedIndex >= 0 && (
-              <div className="hidden md:block mt-3">
-                <div className="h-3 relative">
-                  <div
-                    className="absolute bottom-0 w-0 h-0 border-x-[10px] border-x-transparent border-b-[10px] border-b-line"
-                    style={{ insetInlineStart: `calc(${((selectedIndex + 0.5) * 100) / n}% - 10px)` }}
-                  />
-                </div>
-                <BranchTray key={selected} head={branches[selectedIndex]} ctx={ctx} tone={TONES[selectedIndex % TONES.length]} />
-              </div>
-            )}
+              );
+            })}
           </div>
         </>
       )}

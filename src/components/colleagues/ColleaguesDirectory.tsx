@@ -136,7 +136,7 @@ export const ColleaguesDirectory: React.FC = () => {
         </div>
 
         {/* Department Tabs */}
-        <div className="flex items-center gap-1.5 overflow-x-auto pb-1 no-scrollbar">
+        <div className="flex items-center gap-1.5 overflow-x-auto sm:overflow-visible sm:flex-wrap pb-1 no-scrollbar">
           {departments.map((dept) => (
             <button
               key={dept.id}
@@ -156,7 +156,7 @@ export const ColleaguesDirectory: React.FC = () => {
 
         {/* Location chips, when colleagues work in more than one place */}
         {locations.length > 1 && (
-          <div className="flex items-center gap-1.5 overflow-x-auto pb-1 no-scrollbar" role="group" aria-label="محل استقرار">
+          <div className="flex items-center gap-1.5 overflow-x-auto sm:overflow-visible sm:flex-wrap pb-1 no-scrollbar" role="group" aria-label="محل استقرار">
             <MapPin className="w-3.5 h-3.5 text-faint shrink-0" />
             {[{ id: 'all', label: 'همه محل‌ها', count: active.length }, ...locations].map((loc) => (
               <button
