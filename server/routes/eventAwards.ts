@@ -96,13 +96,17 @@ function tally(nominations: { nomineeId: string; createdAt: Date }[]) {
   return [...counts.entries()].sort((a, b) => b[1].count - a[1].count || a[1].first - b[1].first).map(([id, c]) => ({ id, count: c.count }));
 }
 
-/** Colleagues who can be nominated: active, with a portal account (so they can step down), not on the jury. */
+/**
+ * Colleagues who can be nominated: every active one who is not on the jury and has not asked to be left out,
+ * with or without a portal account. Someone without an account cannot step down alone; the jury takes them
+ * off the list when they ask.
+ */
 async function eligible(ev: EventRow, ids: string[]) {
   if (ids.length === 0) return new Set<string>();
   const rows = await db
     .select({ id: employees.id })
     .from(employees)
-    .where(and(inArray(employees.id, ids), eq(employees.isActive, true), eq(employees.hasAccount, true)));
+    .where(and(inArray(employees.id, ids), eq(employees.isActive, true)));
   const out = await optedOut(ev.id);
   return new Set(rows.map((r) => r.id).filter((id) => !ev.juryIds.includes(id) && !out.has(id)));
 }
@@ -285,7 +289,7 @@ eventAwardsRouter.put(
     if (input.nomineeId === viewer.id) throw new HttpError(400, 'خودتان را نمی‌توانید معرفی کنید 🙂');
     if (ev.juryIds.includes(input.nomineeId)) throw new HttpError(400, 'داوران در بخش‌های نامزدی نیستند.');
     if ((await optedOut(ev.id)).has(input.nomineeId)) throw new HttpError(400, 'این همکار خواسته در بخش‌های نامزدی نباشد.');
-    if (!(await eligible(ev, [input.nomineeId])).has(input.nomineeId)) throw new HttpError(400, 'فقط همکاران فعال با حساب پرتال را می‌شود معرفی کرد.');
+    if (!(await eligible(ev, [input.nomineeId])).has(input.nomineeId)) throw new HttpError(400, 'فقط همکاران فعال را می‌شود معرفی کرد.');
     await db
       .insert(eventNominations)
       .values({ id: newId('nomination'), awardId: award.id, nominatorId: viewer.id, nomineeId: input.nomineeId, reason: input.reason ?? '' })
@@ -566,7 +570,7 @@ eventAwardsRouter.post(
     if (!ev.awardsShortlistedAt || ev.awardsClosedAt) throw new HttpError(400, 'الان فهرست نامزدها را نمی‌شود تغییر داد.');
     const input = parse(z.object({ employeeId: z.string().min(1), note: z.string().trim().min(3, 'دلیل را بنویسید.').max(AWARD_NOTE_MAX) }), req.body);
     if (!(await eligible(ev, [input.employeeId])).has(input.employeeId)) {
-      throw new HttpError(400, 'این همکار را نمی‌شود نامزد کرد (داور است، حساب پرتال ندارد یا خواسته در نامزدی‌ها نباشد).');
+      throw new HttpError(400, 'این همکار را نمی‌شود نامزد کرد (داور است، دیگر همکار فعال نیست یا خواسته در نامزدی‌ها نباشد).');
     }
     await db
       .insert(eventNominees)
