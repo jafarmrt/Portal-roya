@@ -508,8 +508,8 @@ export const RemotePanel: React.FC<{ view: EventView }> = ({ view }) => {
             <button
               key={s.id}
               type="button"
-              // «فال حافظ» draws a new verse for the hall at each tap.
-              onClick={() => void show(s.id, s.id === 'fal' ? { falIndex: randomFal() } : {})}
+              // «فال حافظ» draws a new verse for the hall at each tap, never the one already on the screen.
+              onClick={() => void show(s.id, s.id === 'fal' ? { falIndex: randomFal(Math.random, screen.falIndex ?? null) } : {})}
               aria-pressed={screen.scene === s.id}
               className={`p-3 rounded-2xl text-sm font-bold border-2 ${screen.scene === s.id ? 'border-red-700 bg-red-50 text-red-900' : 'border-line bg-white text-ink'}`}
             >

@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { pool } from '../server/db/index';
-import { HAFEZ_FAL, scheduleNow } from '../shared/specialEvents';
+import { HAFEZ_FAL, pickFal, randomFal, scheduleNow } from '../shared/specialEvents';
 import { toJalali } from '../shared/jalali';
 import { addJalaliDays } from '../shared/todos';
 import { createEmployee, resetDatabase, setupAdmin } from './helpers';
@@ -44,6 +44,40 @@ describe('«برنامهٔ امشب» in order, the item on now', () => {
       expect(f.verse[1].length).toBeGreaterThan(10);
       expect(f.reading.length).toBeGreaterThan(20);
     }
+  });
+
+  it('has 60 different couplets', () => {
+    expect(HAFEZ_FAL).toHaveLength(60);
+    expect(new Set(HAFEZ_FAL.map((f) => f.verse[0])).size).toBe(HAFEZ_FAL.length);
+    expect(new Set(HAFEZ_FAL.map((f) => f.verse[1])).size).toBe(HAFEZ_FAL.length);
+    expect(new Set(HAFEZ_FAL.map((f) => f.reading)).size).toBe(HAFEZ_FAL.length);
+  });
+
+  it('deals every couplet once before any comes twice, then evenly', () => {
+    const drawn: number[] = [];
+    for (let i = 0; i < HAFEZ_FAL.length; i++) drawn.push(pickFal(drawn));
+    expect(new Set(drawn).size).toBe(HAFEZ_FAL.length);
+    // The second round: again each one once.
+    for (let i = 0; i < HAFEZ_FAL.length; i++) drawn.push(pickFal(drawn));
+    for (let index = 0; index < HAFEZ_FAL.length; index++) expect(drawn.filter((d) => d === index)).toHaveLength(2);
+    // Which of the free ones is random, and the ends of the range are safe.
+    expect(pickFal([0, 1, 2], () => 0)).toBe(3);
+    expect(pickFal([0, 1, 2], () => 0.999999)).toBe(HAFEZ_FAL.length - 1);
+    expect(pickFal([0, 1, 2], () => 1)).toBe(HAFEZ_FAL.length - 1);
+    // A verse number from an older, longer list does not break the count.
+    expect(pickFal([999, -1], () => 0)).toBe(0);
+  });
+
+  it('never repeats the hall\'s verse on the screen at the next tap', () => {
+    for (const r of [0, 0.3, 0.5, 0.999999]) {
+      for (const except of [0, 7, HAFEZ_FAL.length - 1]) {
+        const next = randomFal(() => r, except);
+        expect(next).not.toBe(except);
+        expect(next).toBeGreaterThanOrEqual(0);
+        expect(next).toBeLessThan(HAFEZ_FAL.length);
+      }
+    }
+    expect(randomFal(() => 0.5)).toBe(Math.floor(HAFEZ_FAL.length / 2));
   });
 });
 
@@ -100,6 +134,17 @@ describe('«رویداد ویژه»: the night\'s schedule, the envelopes and «
     const again = ((await ali.agent.post(`/api/special_events/${eventId}/fal`).expect(200)).body as View).fal;
     expect(again).toMatchObject({ mine: first.mine, count: 1 });
     expect((await view(organizer.agent)).fal).toMatchObject({ mine: null, count: 1 });
+  });
+
+  it('gives colleagues different verses, also when they tap at the same moment', async () => {
+    const people = await Promise.all(Array.from({ length: 8 }, (_, i) => createEmployee(admin, { username: `nt.fal${i}` })));
+    const drawn = await Promise.all(people.map(async (p) => ((await p.agent.post(`/api/special_events/${eventId}/fal`).expect(200)).body as View).fal.mine));
+    const aliVerse = (await view(ali.agent)).fal.mine;
+    expect(new Set([aliVerse, ...drawn]).size).toBe(9);
+    // Tapping again changes nothing.
+    const again = await Promise.all(people.map(async (p) => ((await p.agent.post(`/api/special_events/${eventId}/fal`).expect(200)).body as View).fal.mine));
+    expect(again).toEqual(drawn);
+    expect((await view(organizer.agent)).fal.count).toBe(9);
   });
 
   it('puts an envelope or a verse on the big screen', async () => {
