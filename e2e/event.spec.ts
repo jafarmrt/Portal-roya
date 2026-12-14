@@ -128,6 +128,10 @@ test.describe('special event', () => {
     await nominate.getByLabel(/یک جمله برای داوران/).fill('همیشه مرتب');
     await nominate.getByRole('button', { name: 'ثبت معرفی' }).click();
     await expect(award).toContainText('معرفی شما: سارا احمدی');
+    // The organizers see who has been nominated so far, before any shortlist.
+    const nominated = award.getByRole('group', { name: 'معرفی‌های خوش‌تیپ‌ترین' });
+    await expect(nominated).toContainText('۱ معرفی برای ۱ همکار');
+    await expect(nominated.getByRole('listitem')).toContainText('سارا احمدی');
 
     await page.getByRole('button', { name: 'ساختن فهرست نامزدها الان' }).click();
     await expect(award).toContainText('«همیشه مرتب»');
