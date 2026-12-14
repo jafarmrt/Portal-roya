@@ -12,7 +12,7 @@ import { CompetitionFormModal } from './CompetitionFormModal';
 import { MyTeamPhoto, TeamPhotoViewer, photoOfEntry, useTeamPhoto } from './TeamPhotos';
 import { FileUpload, IMAGE_ACCEPT } from '../common/FileUpload';
 import { EntryPicture, api, entryName, knockedOut, nextMatchOf, useEventAction } from './eventUi';
-import { FORMATS, RANK_BY, SCORINGS, STAGE_POLICIES, TIE_RULES, teamPhotoOpen } from '../../../shared/specialEvents';
+import { FORMATS, RANK_BY, SCORINGS, STAGE_POLICIES, TIE_RULES, competitionLimitText, competitionsOf, teamPhotoOpen } from '../../../shared/specialEvents';
 import { toPersianDigits } from '../../lib/jalali';
 import type { EventCompetition, EventMatch, EventView } from './types';
 
@@ -35,6 +35,10 @@ export const CompetitionCard: React.FC<{ view: EventView; competition: EventComp
   const myEntry = competition.entries.find((e) => (me ? e.members.includes(me) : false));
   const signupOpen = !competition.drawnAt && (event.phase === 'signup' || roles.isOrganizer);
   const isJuror = Boolean(me && event.juryIds.includes(me));
+  // «هر نفر فقط در یک مسابقه»: with as many as the event allows, one is left before another is joined.
+  const limit = event.limits.competitionsPerPerson;
+  const elsewhere = me && !myEntry ? competitionsOf(view.competitions, me, competition.id) : [];
+  const noRoom = elsewhere.length >= limit;
   const inEntries = competition.entries.filter((e) => e.status === 'in');
   const waiting = competition.entries.filter((e) => e.status === 'waitlist');
   const mine = new Set(myEntry ? [myEntry.id] : []);
@@ -177,6 +181,10 @@ export const CompetitionCard: React.FC<{ view: EventView; competition: EventComp
                 </div>
               )}
             </div>
+          ) : signupOpen && !isJuror && noRoom ? (
+            <p className="text-xs text-muted">
+              شما در {elsewhere.map((c) => `«${c.title}»`).join(' و ')} ثبت‌نام کرده‌اید و {competitionLimitText(limit)}. برای آمدن به این مسابقه، اول از آن انصراف دهید.
+            </p>
           ) : signupOpen && !isJuror ? (
             <button
               type="button"

@@ -416,6 +416,10 @@ test('rehearsal: the Yalda night of 1405, from the draft to the memories', async
   expect.soft(view.event.phase).toBe('signup');
   if (stop('activate')) return;
 
+  // Twenty colleagues fill twenty-four places here, so some play two competitions: the organizer raises
+  // «مسابقهٔ هر نفر» (an event starts with one competition for each colleague).
+  await ok(await P.negar.api.put(`/api/special_events/${ev}/limits`, { data: { competitionsPerPerson: 2 } }));
+
 
   // ══════════ 4. 23 to 29 Azar: signup on the phones ══════════
   await at('1405/09/23 10:15');
@@ -610,7 +614,7 @@ test('rehearsal: the Yalda night of 1405, from the draft to the memories', async
   }
   const settingsCard = parisa.locator('section', { has: parisa.getByRole('heading', { name: 'تنظیم‌های رویداد' }) });
   await settingsCard.scrollIntoViewIfNeeded();
-  await shot(settingsCard, 'org-event-limits', 'برگزارکننده: سقف آهنگ، آرزو و ایدهٔ هر نفر (قابل تغییر از ۱ تا ۲۰)');
+  await shot(settingsCard, 'org-event-limits', 'برگزارکننده: سقف مسابقه، آهنگ، آرزو و ایدهٔ هر نفر (قابل تغییر از ۱ تا ۲۰)');
   view = await current(P.parisa.api);
   expect.soft(view.wishes.wall.length, 'five wishes on the wall').toBe(6);
   if (stop('signup')) return;

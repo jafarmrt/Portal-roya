@@ -9,12 +9,20 @@ test.describe('special event', () => {
   test.describe.configure({ mode: 'serial' });
 
   test('a competition from signup to champion, shown on the big screen', async ({ page, browser }) => {
+    // Two whole competitions, a paired big screen and the celebrations it waits for: 23 to 29 seconds on
+    // the CI runner, which is too close to the usual 30.
+    test.setTimeout(60_000);
     page.on('dialog', (dialog) => void dialog.accept());
     await page.goto('/#event');
     await expect(page.getByRole('heading', { name: 'رویداد ویژهٔ تازه' })).toBeVisible();
     await page.getByRole('button', { name: 'ساختن پیش‌نویس' }).click();
     await expect(page.getByText('پیش‌نویس؛ همکاران هنوز نمی‌بینند')).toBeVisible();
     await expect(page.getByRole('heading', { name: 'الان چه کنم؟' })).toBeVisible();
+
+    // The administrator and Sara play every competition of these tests, so this event lets each colleague
+    // into as many as there are (an event starts with one; the last test of this file is about that).
+    const draft = (await (await page.request.get('/api/special_events/current')).json()) as { event: { id: string } };
+    expect((await page.request.put(`/api/special_events/${draft.event.id}/limits`, { data: { competitionsPerPerson: 20 } })).ok()).toBe(true);
 
     // A competition from the form.
     await page.getByRole('button', { name: 'مسابقهٔ تازه' }).click();
@@ -589,5 +597,32 @@ test.describe('special event', () => {
     await page.getByRole('button', { name: 'خوش‌آمد', exact: true }).click();
     await tv.close();
     expect((await page.request.delete(`/api/event_competitions/${competitionId}`)).ok()).toBe(true);
+  });
+
+  test('«هر نفر فقط در یک مسابقه»: the card says why, and the organizers change the number', async ({ page }) => {
+    const current = (await (await page.request.get('/api/special_events/current')).json()) as { event: { id: string } };
+    expect((await page.request.put(`/api/special_events/${current.event.id}/limits`, { data: { competitionsPerPerson: 1 } })).ok()).toBe(true);
+    const made = await page.request.post(`/api/special_events/${current.event.id}/competitions`, {
+      data: { title: 'دارت', kind: 'individual', capacity: 4, scoring: 'points', tieRule: 'organizer', stagePolicy: 'all' },
+    });
+    expect(made.ok()).toBe(true);
+
+    // He already plays other competitions of this event: no signup button, and the reason instead.
+    await page.goto('/#event');
+    const darts = page.locator('article', { has: page.getByRole('heading', { name: 'دارت' }) });
+    await expect(darts.getByText(/ثبت‌نام کرده‌اید و هر نفر فقط در یک مسابقه شرکت می‌کند/)).toBeVisible();
+    await expect(darts.getByText(/شما در «پینگ‌پنگ»/)).toBeVisible();
+    await expect(darts.getByRole('button', { name: 'ثبت‌نام می‌کنم' })).toHaveCount(0);
+
+    // «تنظیم‌های رویداد»: the organizers raise «مسابقهٔ هر نفر», and the button is back.
+    await page.getByRole('tab', { name: 'میز برگزارکننده' }).click();
+    const settings = page.getByRole('region', { name: 'تنظیم‌های رویداد' });
+    await expect(settings.getByLabel('مسابقهٔ هر نفر')).toHaveValue('۱');
+    await settings.getByLabel('مسابقهٔ هر نفر').fill('۲۰');
+    await settings.getByRole('button', { name: 'ذخیرهٔ تنظیم‌ها' }).click();
+    await expect(page.getByText('مسابقهٔ هر نفر: ۱ ← ۲۰').first()).toBeVisible();
+    await page.getByRole('tab', { name: 'مسابقه‌ها' }).click();
+    await darts.getByRole('button', { name: 'ثبت‌نام می‌کنم' }).click();
+    await expect(darts.getByText('شما ثبت‌نام کرده‌اید')).toBeVisible();
   });
 });

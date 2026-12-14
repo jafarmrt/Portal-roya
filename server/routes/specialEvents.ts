@@ -1,5 +1,5 @@
 import { createHash, randomBytes, randomInt } from 'crypto';
-import { and, asc, desc, eq, gt, inArray, isNull, lt, ne, or } from 'drizzle-orm';
+import { and, asc, desc, eq, gt, inArray, isNull, lt, ne, or, sql } from 'drizzle-orm';
 import { Router } from 'express';
 import { z } from 'zod';
 import { isValidJalaliDate, jalaliToDate, TIME_RE, toJalali, toPersianDigits } from '../../shared/jalali.js';
@@ -46,6 +46,7 @@ import {
   TIE_RULES,
   championOf,
   cleanWords,
+  competitionLimitText,
   datesProblem,
   CELEBRATE_SEC_RANGE,
   CHEER_KINDS,
@@ -641,8 +642,8 @@ const limitNumber = z
   .max(EVENT_LIMIT_RANGE.max, `عدد نباید بیشتر از ${toPersianDigits(EVENT_LIMIT_RANGE.max)} باشد.`);
 
 /**
- * The organizers change what each colleague may send (songs, wishes, ideas), at any time. What was
- * already sent stays, also when the new number is smaller.
+ * The organizers change what each colleague may join or send (competitions, songs, wishes, ideas), at any
+ * time. What was already sent and who already signed up stay, also when the new number is smaller.
  */
 specialEventsRouter.put(
   '/special_events/:id/limits',
@@ -650,7 +651,15 @@ specialEventsRouter.put(
     const viewer = currentUser(req);
     const ev = await eventOf(req.params.id);
     requireOrganizer(ev, viewer);
-    const input = parse(z.object({ songsPerPerson: limitNumber.optional(), wishesPerPerson: limitNumber.optional(), ideasPerPerson: limitNumber.optional() }), req.body);
+    const input = parse(
+      z.object({
+        competitionsPerPerson: limitNumber.optional(),
+        songsPerPerson: limitNumber.optional(),
+        wishesPerPerson: limitNumber.optional(),
+        ideasPerPerson: limitNumber.optional(),
+      }),
+      req.body,
+    );
     const before = eventLimits(ev.limits);
     const after = eventLimits({ ...ev.limits, ...input });
     const changed = EVENT_LIMIT_FIELDS.filter((f) => before[f.key] !== after[f.key]);
@@ -943,6 +952,36 @@ async function checkMembers(ev: EventRow, competition: CompetitionRow, ids: stri
   return found;
 }
 
+type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
+
+/**
+ * «هر نفر فقط در یک مسابقه»: nobody joining is already in as many competitions of this event as it allows
+ * (the waiting list counts). Checked in the transaction that saves the entry, under a lock on the event,
+ * so two signups sent together cannot both get through.
+ */
+async function requireCompetitionRoom(tx: Tx, ev: EventRow, competition: CompetitionRow, joining: string[], viewer: SessionUser) {
+  if (joining.length === 0) return;
+  await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`event_signup:${ev.id}`}))`);
+  const limit = eventLimits(ev.limits).competitionsPerPerson;
+  const rows = await tx
+    .select({ employeeId: eventEntryMembers.employeeId, title: eventCompetitions.title })
+    .from(eventEntryMembers)
+    .innerJoin(eventCompetitions, eq(eventCompetitions.id, eventEntryMembers.competitionId))
+    .where(and(eq(eventCompetitions.eventId, ev.id), ne(eventCompetitions.id, competition.id), inArray(eventEntryMembers.employeeId, joining)))
+    .orderBy(asc(eventCompetitions.sortOrder), asc(eventCompetitions.createdAt));
+  const full = joining.find((id) => rows.filter((r) => r.employeeId === id).length >= limit);
+  if (!full) return;
+  const titles = rows
+    .filter((r) => r.employeeId === full)
+    .map((r) => `«${r.title}»`)
+    .join(' و ');
+  if (full === viewer.id) {
+    throw new HttpError(400, `شما در ${titles} ثبت‌نام کرده‌اید و ${competitionLimitText(limit)}. برای آمدن به این مسابقه، اول از آن انصراف دهید.`);
+  }
+  const [person] = await tx.select().from(employees).where(eq(employees.id, full));
+  throw new HttpError(400, `${person ? fullName(person) : 'این همکار'} در ${titles} ثبت‌نام کرده است و ${competitionLimitText(limit)}.`);
+}
+
 async function inCount(competitionId: string) {
   const rows = await db
     .select({ id: eventEntries.id })
@@ -1018,6 +1057,7 @@ specialEventsRouter.post(
     const entryId = newId('entry');
     const ordered = memberIds.map((id) => people.find((p) => p.id === id)!);
     await db.transaction(async (tx) => {
+      await requireCompetitionRoom(tx, ev, competition, memberIds, viewer);
       await tx.insert(eventEntries).values({
         id: entryId,
         competitionId: competition.id,
@@ -1093,6 +1133,8 @@ specialEventsRouter.patch(
       added = next.filter((id) => !memberIds.includes(id));
       const removed = memberIds.filter((id) => !next.includes(id));
       await db.transaction(async (tx) => {
+        // Only those joining now: a team signed up under an earlier, larger number stays as it is.
+        await requireCompetitionRoom(tx, ev, competition, added, viewer);
         if (removed.length > 0) {
           await tx.delete(eventEntryMembers).where(and(eq(eventEntryMembers.entryId, entry.id), inArray(eventEntryMembers.employeeId, removed)));
         }

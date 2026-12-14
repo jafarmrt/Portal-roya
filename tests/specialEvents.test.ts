@@ -83,6 +83,8 @@ describe('«رویداد ویژه»: the Yalda night page', () => {
         .expect(201)
     ).body as View;
     eventId = created.event!.id;
+    // The colleagues of these tests play several competitions of one event; this event allows it.
+    await admin.put(`/api/special_events/${eventId}/limits`).send({ competitionsPerPerson: 5 }).expect(200);
     expect(created.event).toMatchObject({ status: 'draft', phase: 'signup' });
     // The suggested last day stays two days after the program.
     expect((created.event as unknown as { showUntil: string }).showUntil).toBe(day(12));

@@ -115,7 +115,11 @@ function nowLines(view: EventView, userId: string | undefined, isGuest: boolean)
   if (phase === 'signup') {
     const before = lines.length;
     if (mine.size === 0) {
-      lines.push({ text: `در مسابقه‌ها ثبت‌نام کنید؛ تنها یا با تیم. ثبت‌نام تا پایان ${toPersianDigits(event.signupEnd)} باز است.`, target: view.competitions[0]?.id });
+      const one = event.limits.competitionsPerPerson === 1 && view.competitions.length > 1;
+      lines.push({
+        text: `${one ? 'در یکی از مسابقه‌ها' : 'در مسابقه‌ها'} ثبت‌نام کنید؛ تنها یا با تیم. ثبت‌نام تا پایان ${toPersianDigits(event.signupEnd)} باز است.`,
+        target: view.competitions[0]?.id,
+      });
     } else {
       for (const c of view.competitions) {
         const entry = mine.get(c.id);
@@ -201,7 +205,7 @@ export const NowCard: React.FC<{ view: EventView; onJump: (target: string) => vo
   );
 };
 
-/** The jury of the event, with their photos: shown to everyone from the draw on (and to organizers always). */
+/** The jury of the event, with their photos: shown to everyone from the first day of signup. */
 export const JuryStrip: React.FC<{ view: EventView; fileUrl?: (url: string) => string; big?: boolean }> = ({ view, fileUrl = (u) => u, big }) => {
   const { event, people } = view;
   if (event.juryIds.length === 0) return null;
@@ -209,12 +213,12 @@ export const JuryStrip: React.FC<{ view: EventView; fileUrl?: (url: string) => s
   return (
     <section className={big ? '' : 'bg-white border border-line rounded-3xl p-4 sm:p-5'} aria-labelledby={big ? undefined : 'event-jury-title'}>
       {!big && (
-        <div className="flex items-center gap-2 mb-3">
-          <Scale className="w-4 h-4 text-red-700" aria-hidden />
-          <h2 id="event-jury-title" className="text-sm font-black text-ink">
+        <div className="flex flex-wrap items-center gap-x-2 gap-y-1 mb-3">
+          <Scale className="w-4 h-4 text-red-700 shrink-0" aria-hidden />
+          <h2 id="event-jury-title" className="text-sm font-black text-ink whitespace-nowrap">
             هیئت داوران
           </h2>
-          <span className="text-[11px] text-muted">نتیجه‌ها، اصلاح‌ها و اعتراض‌ها با آن‌هاست؛ خودشان در هیچ مسابقه‌ای نیستند.</span>
+          <span className="text-[11px] text-muted basis-full sm:basis-auto">نتیجه‌ها، اصلاح‌ها و اعتراض‌ها با آن‌هاست؛ خودشان در هیچ مسابقه‌ای نیستند.</span>
         </div>
       )}
       <ul className={`flex flex-wrap justify-center ${big ? 'gap-10' : 'gap-4'}`}>

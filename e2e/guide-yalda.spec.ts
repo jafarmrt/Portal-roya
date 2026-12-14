@@ -187,6 +187,9 @@ test('guide: a whole Yalda night with screenshots', async ({ browser, playwright
   ]) await ok(await P.negar.api.post(`/api/special_events/${ev}/awards`, { data: a }));
 
   // The night: schedule, the quiz everyone answers, «چند دانه؟».
+  // A dozen colleagues fill both competitions here, so some play two: the organizer raises «مسابقهٔ هر نفر»
+  // (an event starts with one competition for each colleague).
+  await ok(await P.negar.api.put(`/api/special_events/${ev}/limits`, { data: { competitionsPerPerson: 2 } }));
   await ok(await P.negar.api.put(`/api/special_events/${ev}/schedule`, {
     data: { items: [
       { time: '15:00', title: 'خوش‌آمد و چای و آجیل' },
