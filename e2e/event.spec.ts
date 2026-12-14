@@ -142,6 +142,17 @@ test.describe('special event', () => {
     await expect(rankForm).toBeHidden();
     const panto = page.locator('article', { has: page.getByRole('heading', { name: 'پانتومیم' }) });
     await expect(panto).toContainText('رتبه‌بندی (امتیاز بیشتر)');
+    // «هر نفر فقط در یک مسابقه»: he already plays ping-pong, so the card says why instead of signing him up.
+    await expect(panto.getByText(/شما در «پینگ‌پنگ» ثبت‌نام کرده‌اید و هر نفر فقط در یک مسابقه شرکت می‌کند/)).toBeVisible();
+    await expect(panto.getByRole('button', { name: 'ثبت‌نام می‌کنم' })).toHaveCount(0);
+    // The organizers raise the number in «تنظیم‌های رویداد», and the button is back.
+    await page.getByRole('tab', { name: 'میز برگزارکننده' }).click();
+    const rule = page.getByRole('region', { name: 'تنظیم‌های رویداد' });
+    await expect(rule.getByLabel('مسابقهٔ هر نفر')).toHaveValue('۱');
+    await rule.getByLabel('مسابقهٔ هر نفر').fill('۵');
+    await rule.getByRole('button', { name: 'ذخیرهٔ تنظیم‌ها' }).click();
+    await expect(page.getByText('مسابقهٔ هر نفر: ۱ ← ۵')).toBeVisible();
+    await page.getByRole('tab', { name: 'مسابقه‌ها' }).click();
     await panto.getByRole('button', { name: 'ثبت‌نام می‌کنم' }).click();
     await panto.getByRole('button', { name: /به‌جای دیگران/ }).click();
     const others2 = page.getByRole('dialog', { name: /ثبت‌نام همکار/ });

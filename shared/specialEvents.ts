@@ -774,9 +774,11 @@ export function countAwards(awards: AwardCount[], headId: string | null): AwardO
 
 // ─── Songs and ideas: everyone takes part ────────────────────────────────────
 
-// What each colleague may send. The numbers below are where an event starts; its organizers change them
-// at «میز برگزارکننده» whenever they like.
+// What each colleague may send or join. The numbers below are where an event starts; its organizers
+// change them at «میز برگزارکننده» whenever they like.
 export interface EventLimits {
+  /** Competitions of the event one colleague may be signed up in at a time (the waiting list counts). */
+  competitionsPerPerson: number;
   /** Songs each colleague may suggest for the night; the others say «من هم». */
   songsPerPerson: number;
   /** Wishes each colleague may write for «آرزوهای یلدا». */
@@ -784,9 +786,10 @@ export interface EventLimits {
   /** Ideas each colleague may write in «امسال چه کنیم؟». */
   ideasPerPerson: number;
 }
-export const DEFAULT_EVENT_LIMITS: EventLimits = { songsPerPerson: 3, wishesPerPerson: 3, ideasPerPerson: 5 };
+export const DEFAULT_EVENT_LIMITS: EventLimits = { competitionsPerPerson: 1, songsPerPerson: 3, wishesPerPerson: 3, ideasPerPerson: 5 };
 export const EVENT_LIMIT_RANGE = { min: 1, max: 20 } as const;
 export const EVENT_LIMIT_FIELDS: { key: keyof EventLimits; label: string; unit: string }[] = [
+  { key: 'competitionsPerPerson', label: 'مسابقهٔ هر نفر', unit: 'مسابقه' },
   { key: 'songsPerPerson', label: 'آهنگ پیشنهادی هر نفر', unit: 'آهنگ' },
   { key: 'wishesPerPerson', label: 'آرزوی هر نفر', unit: 'آرزو' },
   { key: 'ideasPerPerson', label: 'ایدهٔ هر نفر', unit: 'ایده' },
@@ -800,6 +803,18 @@ export function eventLimits(saved?: Partial<EventLimits> | null): EventLimits {
     if (typeof value === 'number' && Number.isInteger(value) && value >= EVENT_LIMIT_RANGE.min && value <= EVENT_LIMIT_RANGE.max) limits[key] = value;
   }
   return limits;
+}
+
+/** The rule as colleagues read it: «هر نفر فقط در یک مسابقه شرکت می‌کند». */
+export const competitionLimitText = (limit: number) =>
+  limit === 1 ? 'هر نفر فقط در یک مسابقه شرکت می‌کند' : `هر نفر حداکثر در ${toPersianDigits(limit)} مسابقه شرکت می‌کند`;
+
+/**
+ * The competitions of an event a colleague is signed up in (playing or waiting), besides `exceptId`:
+ * with as many as the event allows, they leave one before joining another.
+ */
+export function competitionsOf<C extends { id: string; entries: { members: string[] }[] }>(competitions: C[], personId: string, exceptId?: string): C[] {
+  return competitions.filter((c) => c.id !== exceptId && c.entries.some((e) => e.members.includes(personId)));
 }
 
 // ─── Effects of the big screen ───────────────────────────────────────────────

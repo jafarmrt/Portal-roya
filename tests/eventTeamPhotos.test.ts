@@ -85,6 +85,8 @@ describe('«رویداد ویژه»: «عکس گروه»', () => {
     mina = await createEmployee(admin, { username: 'tp.mina' });
     const created = (await admin.post('/api/special_events').send({ title: 'یلدا', programDate: day(10), programTime: '15:00', signupEnd: day(5) }).expect(201)).body as View;
     eventId = created.event.id;
+    // The colleagues of these tests play several competitions of one event; this event allows it.
+    await admin.put(`/api/special_events/${eventId}/limits`).send({ competitionsPerPerson: 5 }).expect(200);
     await admin.patch(`/api/special_events/${eventId}`).send({ organizerIds: [organizer.id] }).expect(200);
     await organizer.agent.post(`/api/special_events/${eventId}/competitions`).send({ title: 'پانتومیم', ...competition }).expect(201);
     await organizer.agent.post(`/api/special_events/${eventId}/competitions`).send({ title: 'دانه کردن انار', ...competition }).expect(201);

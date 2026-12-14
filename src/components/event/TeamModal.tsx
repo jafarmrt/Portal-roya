@@ -6,7 +6,7 @@ import { Modal, inputClass, labelClass, primaryButtonClass, secondaryButtonClass
 import { FileUpload, IMAGE_ACCEPT } from '../common/FileUpload';
 import { PeoplePicker } from './PeoplePicker';
 import { api, entryName, useEventAction } from './eventUi';
-import { BADGE_PREFIX, TEAM_BADGES, TEAM_NAME_MAX, isBadge } from '../../../shared/specialEvents';
+import { BADGE_PREFIX, TEAM_BADGES, TEAM_NAME_MAX, competitionsOf, isBadge } from '../../../shared/specialEvents';
 import { toPersianDigits } from '../../lib/jalali';
 import type { EventCompetition, EventEntry, EventView } from './types';
 
@@ -32,9 +32,17 @@ export const TeamModal: React.FC<TeamModalProps> = ({ view, competition, entry, 
   const [memberIds, setMemberIds] = useState<string[]>(entry ? entry.members.filter((id) => id !== captain) : []);
   const [saving, setSaving] = useState(false);
 
-  // Jurors take part in nothing; nobody is in two entries of one competition.
+  // Jurors take part in nothing; nobody is in two entries of one competition, or in more competitions
+  // than the event allows (those already in this team stay).
   const unavailable = useMemo(() => {
     const map = new Map<string, string>();
+    const limit = view.event.limits.competitionsPerPerson;
+    const others = view.competitions.filter((c) => c.id !== competition.id);
+    for (const id of new Set(others.flatMap((c) => c.entries.flatMap((e) => e.members)))) {
+      if (entry?.members.includes(id)) continue;
+      const joined = competitionsOf(others, id);
+      if (joined.length >= limit) map.set(id, `در «${joined[0].title}» ثبت‌نام کرده`);
+    }
     for (const id of view.event.juryIds) map.set(id, 'داور رویداد است');
     for (const e of competition.entries) {
       if (e.id === entry?.id) continue;

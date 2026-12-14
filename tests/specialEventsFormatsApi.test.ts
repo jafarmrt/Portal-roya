@@ -72,6 +72,8 @@ describe('«رویداد ویژه»: points tables, rankings and the pantomime w
       event: { id: string };
     };
     eventId = created.event.id;
+    // The colleagues of these tests play several competitions of one event; this event allows it.
+    await admin.put(`/api/special_events/${eventId}/limits`).send({ competitionsPerPerson: 5 }).expect(200);
     await admin
       .patch(`/api/special_events/${eventId}`)
       .send({ organizerIds: [organizer.id], juryIds: [juror1.id, juror2.id, juror3.id], juryHeadId: juror1.id })

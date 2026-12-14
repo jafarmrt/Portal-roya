@@ -206,11 +206,9 @@ const CompetitionControls: React.FC<{ competition: EventCompetition }> = ({ comp
 const EventSettings: React.FC<{ eventId: string; limits: EventLimits }> = ({ eventId, limits }) => {
   const run = useEventAction();
   const id = useId();
-  const [values, setValues] = useState<Record<keyof EventLimits, string>>({
-    songsPerPerson: toPersianDigits(limits.songsPerPerson),
-    wishesPerPerson: toPersianDigits(limits.wishesPerPerson),
-    ideasPerPerson: toPersianDigits(limits.ideasPerPerson),
-  });
+  const [values, setValues] = useState(
+    () => Object.fromEntries(EVENT_LIMIT_FIELDS.map((f) => [f.key, toPersianDigits(limits[f.key])])) as Record<keyof EventLimits, string>,
+  );
   const [problem, setProblem] = useState('');
   const numbers = Object.fromEntries(
     EVENT_LIMIT_FIELDS.map((f) => {
@@ -235,10 +233,10 @@ const EventSettings: React.FC<{ eventId: string; limits: EventLimits }> = ({ eve
         <SlidersHorizontal className="w-4 h-4 text-muted" /> تنظیم‌های رویداد
       </h2>
       <p className="text-[11px] text-muted mt-1">
-        هر وقت بخواهید عوض می‌شود. آنچه همکاران تا حالا فرستاده‌اند سر جایش می‌ماند، حتی اگر عدد را کم کنید.
+        هر وقت بخواهید عوض می‌شود. آنچه همکاران تا حالا فرستاده‌اند و ثبت‌نام‌های قبلی سر جایش می‌ماند، حتی اگر عدد را کم کنید. «مسابقهٔ هر نفر» یعنی هر همکار هم‌زمان در چند مسابقهٔ این رویداد می‌تواند ثبت‌نام کند؛ فهرست انتظار هم شمرده می‌شود.
       </p>
       <form onSubmit={save} className="mt-3 space-y-2">
-        <div className="grid sm:grid-cols-3 gap-3">
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
           {EVENT_LIMIT_FIELDS.map((f) => (
             <div key={f.key}>
               <label htmlFor={`${id}-${f.key}`} className={labelClass}>

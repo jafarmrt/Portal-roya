@@ -153,7 +153,6 @@ export const EventPage: React.FC = () => {
   const { me, event } = view;
   const sections = SECTIONS.filter((s) => (s.id === 'console' || s.id === 'remote' ? me.referee : s.id === 'settings' ? view.canManage : true));
   const current = sections.some((s) => s.id === section) ? section : 'competitions';
-  const juryShown = event.phase !== 'signup' || me.referee;
   // Once the night is over the photos are what people come back for, so they lead the page.
   const photosFirst = event.phase === 'memories' || event.phase === 'ended';
 
@@ -207,7 +206,7 @@ export const EventPage: React.FC = () => {
 
       {current === 'competitions' && (
         <div className="space-y-4">
-          {juryShown && <JuryStrip view={view} />}
+          <JuryStrip view={view} />
           {photosFirst && <TeamPhotosCard view={view} />}
           <ScheduleCard view={view} />
           <PredictionsSection view={view} />
