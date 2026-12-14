@@ -1,4 +1,4 @@
-import { and, asc, eq, inArray, isNotNull } from 'drizzle-orm';
+import { and, asc, eq, inArray, isNotNull, sql } from 'drizzle-orm';
 import { Router } from 'express';
 import { z } from 'zod';
 import { jalaliToDate, TIME_RE, toJalali, toPersianDigits } from '../../shared/jalali.js';
@@ -12,7 +12,7 @@ import {
   guessOrder,
   predictionRight,
   programStart,
-  randomFal,
+  pickFal,
 } from '../../shared/specialEvents.js';
 import type { SessionUser } from '../auth.js';
 import { db } from '../db/index.js';
@@ -332,7 +332,13 @@ eventGamesRouter.post(
     const ev = await eventOf(req.params.id);
     if (ev.status !== 'active' && !rolesOf(ev, viewer).referee) throw new HttpError(400, 'رویداد هنوز شروع نشده است.');
     if (!falOpen(ev)) throw new HttpError(400, 'وقت فال این رویداد گذشته است.');
-    await db.insert(eventFals).values({ eventId: ev.id, employeeId: viewer.id, verse: randomFal() }).onConflictDoNothing();
+    await db.transaction(async (tx) => {
+      // One at a time on an event, so two colleagues tapping together still get different verses.
+      await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`event_fal:${ev.id}`}))`);
+      const drawn = await tx.select({ employeeId: eventFals.employeeId, verse: eventFals.verse }).from(eventFals).where(eq(eventFals.eventId, ev.id));
+      if (drawn.some((f) => f.employeeId === viewer.id)) return;
+      await tx.insert(eventFals).values({ eventId: ev.id, employeeId: viewer.id, verse: pickFal(drawn.map((f) => f.verse)) }).onConflictDoNothing();
+    });
     res.json(await freshView(ev.id, viewer));
   }),
 );
