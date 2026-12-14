@@ -67,6 +67,9 @@ export interface HrStepView {
   step: HrStep;
   state: 'done' | 'current' | 'later' | 'skipped';
   approvers: NamedPerson[];
+  /** Who finished the step and on which day (Jalali); in the list of requests only. */
+  doneBy?: string;
+  doneAt?: string;
 }
 
 export interface HrRequestView {

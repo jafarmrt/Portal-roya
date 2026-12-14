@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect, useRef } from 'react';
 import { ClipboardList, Settings2, Smile } from 'lucide-react';
 import { usePortal } from '../../context/PortalContext';
 import { PageHeader } from '../common/PageHeader';
@@ -15,8 +15,14 @@ export function openHrTab(setActiveTab: (tab: 'hr' | 'recruitment', focus?: stri
   else setActiveTab('hr', tab === 'lists' ? 'list' : tab);
 }
 
-const Count: React.FC<{ n: number }> = ({ n }) =>
-  n > 0 ? <span className="mr-1 px-1.5 rounded-full bg-amber-400 text-ink text-[11px]">{toPersianDigits(n)}</span> : null;
+/** A tab's number: amber when it waits on this person, grey when it only says how many are on their way. */
+const Count: React.FC<{ n: number; label?: string; quiet?: boolean }> = ({ n, label, quiet }) =>
+  n > 0 ? (
+    <span className={`px-2 rounded-full text-[11px] font-black ${quiet ? 'bg-surface text-muted' : 'bg-amber-400 text-amber-950'}`}>
+      {toPersianDigits(n)}
+      {label ? ` ${label}` : ''}
+    </span>
+  ) : null;
 
 /**
  * The head of «اداری و منابع انسانی» and its one row of tabs, the same on every page of the section,
@@ -26,10 +32,18 @@ export const HrFrame: React.FC<{
   current: HrTab;
   /** The inbox tab; by default, for approvers and whoever has something waiting. */
   showInbox?: boolean;
+  /** The person's own requests and forms still on their way; by default, from the summary. */
+  myOpen?: number;
   onSelect?: (tab: HrTab) => void;
   children: React.ReactNode;
-}> = ({ current, showInbox, onSelect, children }) => {
+}> = ({ current, showInbox, myOpen, onSelect, children }) => {
   const { setActiveTab, appSettings } = usePortal();
+  // On a phone the row scrolls: the open tab is brought into sight.
+  const row = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const el = row.current?.querySelector<HTMLElement>('[aria-selected="true"]');
+    if (el && row.current && row.current.scrollWidth > row.current.clientWidth) el.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  }, [current]);
   const { hr: summary, recruitment, hostsRecruitment } = useHrSection();
   if (!summary) return <>{children}</>;
   const listsWaiting = summary.items.filter((i) => i.kind === 'batch').length;
@@ -37,22 +51,18 @@ export const HrFrame: React.FC<{
   const select = onSelect ?? ((tab: HrTab) => openHrTab(setActiveTab, tab));
   const tabs: { id: HrTab; label: React.ReactNode; show: boolean }[] = [
     { id: 'new', label: 'درخواست تازه', show: true },
-    { id: 'mine', label: 'درخواست‌های من', show: true },
-    { id: 'inbox', label: <>کارتابل <Count n={requestsWaiting} /></>, show: showInbox ?? (summary.approver || summary.waiting > 0) },
+    { id: 'mine', label: <>درخواست‌های من <Count n={myOpen ?? summary.mine.length} label="در جریان" quiet /></>, show: true },
+    { id: 'inbox', label: <>کارتابل <Count n={requestsWaiting} label="منتظر شما" /></>, show: showInbox ?? (summary.approver || summary.waiting > 0) },
     { id: 'lists', label: <>فهرست مساعده <Count n={listsWaiting} /></>, show: summary.seesLists },
     { id: 'recruitment', label: <>جذب و استخدام <Count n={recruitment?.waiting ?? 0} /></>, show: hostsRecruitment },
   ];
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-5">
       <PageHeader
         icon={<ClipboardList />}
         title="اداری و منابع انسانی"
-        description={
-          hostsRecruitment
-            ? 'مساعدهٔ حقوق، مأموریت برون‌شهری، بیمهٔ تکمیلی، درخواست نیرو و پیگیری درخواست‌ها؛ از ارسال تا پرداخت.'
-            : 'مساعدهٔ حقوق، مأموریت برون‌شهری، بیمهٔ تکمیلی و پیگیری درخواست‌ها؛ از ارسال تا پرداخت.'
-        }
+        description="هر درخواست اداری را از همین‌جا بفرستید و ببینید کجاست؛ لازم نیست سراغ کاغذ و امضا بروید."
       >
         {featureInPreview(appSettings, 'hrServices') && <span className="self-center px-2 py-0.5 text-xs font-bold bg-violet-100 text-violet-800 rounded-full">پیش‌نمایش</span>}
         {summary.canPrepareList && (
@@ -67,7 +77,8 @@ export const HrFrame: React.FC<{
         )}
       </PageHeader>
 
-      <div className="flex flex-wrap gap-2" role="tablist" aria-label="اداری و منابع انسانی">
+      {/* One underlined row, like the mockup; on a phone it scrolls sideways instead of wrapping. */}
+      <div ref={row} className="flex gap-1 border-b border-line overflow-x-auto overflow-y-hidden" role="tablist" aria-label="اداری و منابع انسانی">
         {tabs
           .filter((t) => t.show)
           .map((t) => (
@@ -77,7 +88,9 @@ export const HrFrame: React.FC<{
               role="tab"
               aria-selected={current === t.id}
               onClick={() => select(t.id)}
-              className={`px-4 py-2 rounded-xl text-sm font-bold border ${current === t.id ? 'bg-brand-deep text-white border-brand-deep' : 'bg-white text-ink border-line-strong hover:bg-surface'}`}
+              className={`shrink-0 flex items-center gap-2 px-3 sm:px-4 py-2.5 -mb-px border-b-[3px] text-sm font-bold whitespace-nowrap transition-colors ${
+                current === t.id ? 'border-red-600 text-red-800' : 'border-transparent text-muted hover:text-ink'
+              }`}
             >
               {t.label}
             </button>

@@ -1,205 +1,119 @@
 import React, { useMemo, useState } from 'react';
 import toast from 'react-hot-toast';
-import { AlertTriangle, Banknote, CalendarClock, CheckCheck, ExternalLink, FileText, Inbox, Plane, Plus, ShieldPlus, Smile, UserPlus, UserRound } from 'lucide-react';
+import { AlertTriangle, CheckCheck, Inbox, Plus, UserRound } from 'lucide-react';
 import { usePortal } from '../../context/PortalContext';
 import { EmptyState } from '../common/Placeholder';
-import { primaryButtonClass, secondaryButtonClass } from '../common/Modal';
+import { secondaryButtonClass } from '../common/Modal';
 import { api, errorMessage } from '../../lib/api';
-import { toPersianDigits } from '../../lib/jalali';
-import { BULK_FORMS, formatRial, HR_FORMS, type HrFormId } from '../../../shared/hrServices';
+import { jalaliToDate, toPersianDigits } from '../../lib/jalali';
+import { AMOUNT_STEPS, BULK_FORMS, formatRial, type HrFormId, type MissionData } from '../../../shared/hrServices';
 import { hrChanged, type HrRequestView, type HrSummary, useHrRequests, useHrSummary, useMyRatings } from './hrStore';
 
-import { HrStatusPill, ProgressLine, requestTitle, whereItIs } from './parts';
+import { requestTitle, whereItIs } from './parts';
 import { HrFormModal } from './HrFormModal';
 import { HrRequestModal } from './HrRequestModal';
 import { AdvanceListsView, BatchModal } from './AdvanceListsView';
 import { HrSettingsView } from './HrSettingsView';
 import type { CaseFormId } from '../../../shared/hrCases';
-import type { CaseSummary, CaseView } from './cases/caseStore';
+import type { CaseView } from './cases/caseStore';
 import { CaseFormModal } from './cases/CaseFormModal';
 import { CaseModal } from './cases/CaseModal';
-import { CaseCards, CaseList, useManagerCases } from './cases/ManagerForms';
+import { CaseList, useManagerCases } from './cases/ManagerForms';
 import { HrFrame, type HrTab } from './HrFrame';
 import { InsuranceFormModal } from './InsuranceFormModal';
 import { RatingReportModal } from './RatingParts';
-import { RATING_LABELS, type RatingScore } from '../../../shared/hrRating';
+import type { RatingScore } from '../../../shared/hrRating';
 import { useHrSection } from './hrSection';
 import { DelegationBar } from './Delegations';
+import { Catalog, FormTile } from './Catalog';
+import { DoneRow, RequestTracker } from './Tracker';
 
 type Tab = Exclude<HrTab, 'recruitment'>;
 type InboxView = 'waiting' | 'open' | 'all';
 
-const FORM_ICONS: Record<HrFormId, React.ReactNode> = { advance: <Banknote className="w-6 h-6" />, mission: <Plane className="w-6 h-6" />, insurance: <ShieldPlus className="w-6 h-6" /> };
+const order = (a: HrRequestView, b: HrRequestView) => Number(b.waitingOnMe) - Number(a.waitingOnMe) || b.createdAt.localeCompare(a.createdAt);
+const onItsWay = (r: HrRequestView) => r.status === 'pending' || r.status === 'returned' || r.status === 'approved';
 
-/** One card of the catalog: what it is for, how long it takes, and why it cannot be sent now. */
-const CatalogCard: React.FC<{ icon: React.ReactNode; title: string; meta: string; hint: string; blocked?: string | null; action: string; onStart: () => void }> = ({
-  icon,
-  title,
-  meta,
-  hint,
-  blocked = null,
-  action,
-  onStart,
-}) => (
-  <li className="flex flex-col gap-3 p-5 rounded-3xl border border-line bg-white">
-    <div className="flex items-start gap-3">
-      <span className="p-2.5 rounded-2xl bg-brand-soft text-brand-strong shrink-0">{icon}</span>
-      <div className="min-w-0">
-        <h3 className="text-base font-black text-ink">{title}</h3>
-        <p className="text-xs text-muted">{meta}</p>
-      </div>
-    </div>
-    <p className="text-sm text-ink-soft leading-relaxed flex-1">{hint}</p>
-    {blocked && <p className="text-xs font-bold text-amber-900 bg-amber-50 rounded-xl p-2.5">{blocked}</p>}
-    <button type="button" onClick={onStart} disabled={Boolean(blocked)} className={`${primaryButtonClass} self-start`}>
-      <Plus className="w-4 h-4" /> {action}
-    </button>
-  </li>
-);
+/** How long a request has waited on the viewer: «امروز», «دیروز», «۳ روز». */
+const waitedLabel = (days: number) => (days <= 0 ? 'امروز' : days === 1 ? 'دیروز' : `${toPersianDigits(days)} روز`);
 
-const FormCard: React.FC<{ form: HrFormId; blocked: string | null; onStart: () => void }> = ({ form, blocked, onStart }) => {
-  const info = HR_FORMS[form];
-  return (
-    <CatalogCard
-      icon={FORM_ICONS[form]}
-      title={info.label}
-      meta={`${info.code} · حدود ${toPersianDigits(info.minutes)} دقیقه`}
-      hint={info.hint}
-      blocked={blocked}
-      action={`درخواست ${info.label}`}
-      onStart={onStart}
-    />
-  );
+/** A mission's length in days, both ends counted. */
+function tripDays(r: HrRequestView) {
+  const d = r.data as Partial<MissionData>;
+  const from = d.fromDate ? jalaliToDate(d.fromDate) : null;
+  const to = d.toDate ? jalaliToDate(d.toDate) : null;
+  return from && to ? Math.max(1, Math.round((to.getTime() - from.getTime()) / 86_400_000) + 1) : 0;
+}
+
+const amountCell = (r: HrRequestView) => {
+  const parts: string[] = [];
+  if (r.amount > 0) parts.push(formatRial(r.amount));
+  if (r.form === 'mission' && tripDays(r)) parts.push(`${toPersianDigits(tripDays(r))} روز`);
+  return parts.join(' · ') || '—';
 };
 
-const GroupTitle: React.FC<{ id: string; children: React.ReactNode }> = ({ id, children }) => (
-  <h3 id={id} className="text-sm font-black text-muted">
-    {children}
-  </h3>
-);
+const INBOX_COLUMNS = 'md:grid md:grid-cols-[2rem_minmax(0,1.6fr)_minmax(0,1.1fr)_minmax(0,0.9fr)_minmax(0,0.8fr)_6.5rem] md:items-center';
 
-/**
- * «درخواست تازه»: the forms this part runs, then the managers' own forms (a new hire, unit training,
- * transfer, salary change, clearance and handover), and where the others are asked for.
- */
-const Catalog: React.FC<{
-  summary: HrSummary;
-  onStart: (form: HrFormId) => void;
-  onStaffRequest: (() => void) | null;
-  cases: { summary: CaseSummary | null; onStart: (form: CaseFormId) => void };
-}> = ({ summary, onStart, onStaffRequest, cases }) => {
-  const managers = Boolean(onStaffRequest) || Boolean(cases.summary?.canStart);
-  return (
-  <div className="space-y-4" role="tabpanel">
-    <section aria-labelledby={managers ? 'hr-forms-all' : undefined} className="space-y-3">
-      {managers && <GroupTitle id="hr-forms-all">برای همهٔ همکاران</GroupTitle>}
-      <ul className="grid grid-cols-1 md:grid-cols-2 gap-4">
-        <FormCard form="advance" blocked={summary.forms.advance.blocked} onStart={() => onStart('advance')} />
-        <FormCard form="mission" blocked={summary.forms.mission.blocked} onStart={() => onStart('mission')} />
-        <FormCard form="insurance" blocked={summary.forms.insurance?.blocked ?? null} onStart={() => onStart('insurance')} />
-      </ul>
-    </section>
-    {managers && (
-      <section aria-labelledby="hr-forms-managers" className="space-y-3">
-        <GroupTitle id="hr-forms-managers">ویژهٔ مدیران</GroupTitle>
-        <ul className="grid grid-cols-1 md:grid-cols-2 gap-4">
-          {onStaffRequest && (
-            <CatalogCard
-              icon={<UserPlus className="w-6 h-6" />}
-              title="درخواست نیرو"
-              meta="F-HR-010 · برای واحدهای زیر نظر شما"
-              hint="نیروی تازه برای واحد خود. پس از تأییدها، منابع انسانی مسیر جذب را شروع می‌کند و پیشرفت آن در «جذب و استخدام» دیده می‌شود."
-              action="درخواست نیرو"
-              onStart={onStaffRequest}
-            />
-          )}
-          {cases.summary?.canStart && <CaseCards onStart={cases.onStart} />}
-        </ul>
-      </section>
-    )}
-    <ul className="grid grid-cols-1 md:grid-cols-2 gap-4">
-      {summary.attendanceUrl && (
-        <li>
-          <a
-            href={summary.attendanceUrl}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="flex items-start gap-3 p-4 rounded-3xl border border-line bg-white hover:border-red-300 transition-colors h-full"
-          >
-            <span className="p-2 rounded-xl bg-surface-strong text-ink shrink-0">
-              <CalendarClock className="w-5 h-5" />
-            </span>
-            <span className="min-w-0">
-              <span className="flex items-center gap-1 text-sm font-black text-ink">
-                مرخصی، اضافه‌کار و مأموریت درون‌شهری <ExternalLink className="w-3.5 h-3.5" />
-              </span>
-              <span className="block text-xs text-muted">در سامانهٔ حضور و غیاب ثبت می‌شود.</span>
-            </span>
-          </a>
-        </li>
-      )}
-      <li className="flex items-start gap-3 p-4 rounded-3xl border border-dashed border-line-strong">
-        <span className="p-2 rounded-xl bg-surface-strong text-ink shrink-0">
-          <FileText className="w-5 h-5" />
-        </span>
-        <span className="min-w-0">
-          <span className="block text-sm font-black text-ink">گواهی اشتغال به کار</span>
-          <span className="block text-xs text-muted">از اتوماسیون اداری درخواست کنید؛ واحد اداری و منابع انسانی آن را صادر می‌کند.</span>
-        </span>
-      </li>
-    </ul>
-  </div>
-  );
-};
-
-const RequestCard: React.FC<{ request: HrRequestView; onOpen: () => void; selectable?: { checked: boolean; onChange: (v: boolean) => void }; rating?: RatingScore | 'pending' }> = ({
-  request: r,
-  onOpen,
-  selectable,
-  rating,
-}) => {
+/** A row of «کارتابل»: what, from whom, how much, how long it has waited, and approving it right there. */
+const InboxRow: React.FC<{
+  request: HrRequestView;
+  onOpen: () => void;
+  selectable?: { checked: boolean; onChange: (v: boolean) => void };
+  onApprove?: () => void;
+  busy: boolean;
+}> = ({ request: r, onOpen, selectable, onApprove, busy }) => {
   const where = whereItIs(r);
+  const setsAmount = r.waitingOnMe && r.status === 'pending' && r.currentStep !== null && AMOUNT_STEPS[r.form].includes(r.currentStep);
   return (
-    <li className={`flex items-stretch rounded-2xl border bg-white transition-colors hover:border-red-300 ${where.mine ? 'border-amber-300' : 'border-line'}`}>
-      {selectable && (
-        <label className="flex items-center px-3 border-l border-line cursor-pointer">
+    <li
+      onClick={onOpen}
+      className={`${INBOX_COLUMNS} flex flex-wrap items-center gap-x-3 gap-y-1.5 px-3 md:px-4 py-3 border-t border-line first:border-t-0 cursor-pointer transition-colors ${
+        selectable?.checked ? 'bg-red-50/70' : r.waitingOnMe ? 'bg-amber-50/40 hover:bg-amber-50' : 'bg-white hover:bg-surface-soft'
+      }`}
+    >
+      <span className="flex items-center justify-center" onClick={(e) => e.stopPropagation()}>
+        {selectable && (
           <input type="checkbox" checked={selectable.checked} onChange={(e) => selectable.onChange(e.target.checked)} aria-label={`انتخاب ${requestTitle(r)} ${r.subject.name}`} className="accent-red-700 w-4 h-4" />
-        </label>
-      )}
-      <button type="button" onClick={onOpen} className="flex-1 min-w-0 text-right p-4 space-y-2">
-        <div className="flex flex-wrap items-center gap-2">
-          <span className="text-xs font-bold text-faint" dir="ltr">
-            {toPersianDigits(r.number)}
+        )}
+      </span>
+      <span className="flex items-center gap-2 min-w-0 basis-[calc(100%-3rem)] md:basis-auto">
+        <FormTile form={r.form} />
+        <button type="button" onClick={(e) => { e.stopPropagation(); onOpen(); }} className="text-sm font-black text-ink text-right md:truncate hover:underline">
+          {requestTitle(r)}
+        </button>
+        {setsAmount && <span className="shrink-0 px-2 py-0.5 rounded-full bg-surface text-muted text-[11px] font-bold">تعیین مبلغ با شما</span>}
+        {r.stuck && (
+          <span className="shrink-0 flex items-center gap-1 text-[11px] text-red-800 font-bold">
+            <AlertTriangle className="w-3.5 h-3.5" /> نیاز به تنظیم
           </span>
-          <span className="text-sm font-black text-ink">{requestTitle(r)}</span>
-          {!r.mine && <span className="text-xs text-muted">· {r.subject.name} · {r.department}</span>}
-          <span className="flex-1" />
-          <HrStatusPill request={r} />
-        </div>
-        <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-          <ProgressLine request={r} compact />
-          <span className={`text-xs ${where.mine ? 'font-bold text-amber-800' : 'text-muted'}`}>{where.text}</span>
-          {r.stuck && (
-            <span className="flex items-center gap-1 text-xs text-red-800 font-bold">
-              <AlertTriangle className="w-3.5 h-3.5" /> نیاز به تنظیم
-            </span>
-          )}
-          {rating === 'pending' ? (
-            <span className="flex items-center gap-1 px-2 py-0.5 rounded-full bg-violet-100 text-violet-900 text-xs font-bold">
-              <Smile className="w-3.5 h-3.5" /> امتیاز بدهید
-            </span>
-          ) : rating ? (
-            <span className="flex items-center gap-1 text-xs text-muted">
-              <Smile className="w-3.5 h-3.5" /> نظر شما: {RATING_LABELS[rating]}
-            </span>
-          ) : null}
-        </div>
-      </button>
+        )}
+      </span>
+      <span className="text-xs text-ink-soft truncate">
+        {r.subject.name}
+        {r.department && <span className="text-muted"> · {r.department}</span>}
+      </span>
+      <span className="text-xs font-bold text-ink">
+        <span className="md:hidden text-muted font-normal">· </span>
+        {amountCell(r)}
+      </span>
+      <span className={`text-xs ${r.waitingOnMe ? (r.daysWaiting >= 2 ? 'font-bold text-amber-800' : 'text-ink-soft') : 'text-muted'}`}>
+        <span className="md:hidden text-muted">· </span>
+        {r.waitingOnMe && r.status === 'pending' ? waitedLabel(r.daysWaiting) : where.text}
+      </span>
+      <span className="flex justify-end mr-auto md:mr-0" onClick={(e) => e.stopPropagation()}>
+        {onApprove ? (
+          <button type="button" onClick={onApprove} disabled={busy} className="px-4 py-1.5 rounded-xl text-xs font-black text-white bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60">
+            تأیید
+          </button>
+        ) : (
+          <button type="button" onClick={onOpen} className="px-3 py-1.5 rounded-xl text-xs font-bold text-ink bg-white border border-line-strong hover:bg-surface">
+            باز کردن
+          </button>
+        )}
+      </span>
     </li>
   );
 };
-
-const order = (a: HrRequestView, b: HrRequestView) => Number(b.waitingOnMe) - Number(a.waitingOnMe) || b.createdAt.localeCompare(a.createdAt);
 
 /** «کارتابل»: what waits on this person, the requests in progress they can see, and all of them. */
 const Inbox_: React.FC<{ requests: HrRequestView[]; open: (id: string) => void; extra?: React.ReactNode }> = ({ requests, open, extra }) => {
@@ -211,19 +125,19 @@ const Inbox_: React.FC<{ requests: HrRequestView[]; open: (id: string) => void; 
   const [query, setQuery] = useState('');
   const views: { id: InboxView; label: string; list: HrRequestView[] }[] = [
     { id: 'waiting', label: 'منتظر من', list: waiting },
-    { id: 'open', label: 'در جریان', list: others.filter((r) => r.status === 'pending' || r.status === 'returned' || r.status === 'approved') },
+    { id: 'open', label: 'در جریان', list: others.filter(onItsWay) },
     { id: 'all', label: 'همه', list: others },
   ];
   const q = query.trim();
   const shown = (views.find((v) => v.id === view)?.list ?? []).filter((r) => !q || `${r.subject.name} ${r.department} ${r.number} ${requestTitle(r)}`.includes(q)).sort(order);
   const bulkable = shown.filter((r) => r.waitingOnMe && r.status === 'pending' && BULK_FORMS.includes(r.form) && r.currentStep !== 'payment' && r.currentStep !== 'receipt');
   const chosen = bulkable.filter((r) => picked.has(r.id));
-  const approveAll = async () => {
+  const approve = async (list: HrRequestView[]) => {
     setBusy(true);
     try {
-      const result = await api.post<{ approved: number; failed: string[] }>('/api/hr/decisions', { ids: chosen.map((r) => r.id) });
-      if (result.approved) toast.success(`${toPersianDigits(result.approved)} درخواست تأیید شد.`);
-      if (result.failed.length) toast.error(`${toPersianDigits(result.failed.length)} درخواست تأیید نشد؛ آن‌ها را یکی‌یکی باز کنید.`);
+      const result = await api.post<{ approved: number; failed: string[] }>('/api/hr/decisions', { ids: list.map((r) => r.id) });
+      if (result.approved) toast.success(list.length === 1 ? 'تأیید شد.' : `${toPersianDigits(result.approved)} درخواست تأیید شد.`);
+      if (result.failed.length) toast.error(list.length === 1 ? 'تأیید نشد؛ درخواست را باز کنید.' : `${toPersianDigits(result.failed.length)} درخواست تأیید نشد؛ آن‌ها را یکی‌یکی باز کنید.`);
       setPicked(new Set());
       hrChanged();
     } catch (err) {
@@ -232,6 +146,13 @@ const Inbox_: React.FC<{ requests: HrRequestView[]; open: (id: string) => void; 
       setBusy(false);
     }
   };
+  const toggle = (id: string, v: boolean) =>
+    setPicked((p) => {
+      const next = new Set(p);
+      if (v) next.add(id);
+      else next.delete(id);
+      return next;
+    });
   return (
     <div className="space-y-3" role="tabpanel">
       {extra}
@@ -256,47 +177,77 @@ const Inbox_: React.FC<{ requests: HrRequestView[]; open: (id: string) => void; 
           className="flex-1 min-w-40 sm:max-w-64 px-3 py-1.5 rounded-xl border border-line-strong text-sm bg-white"
         />
       </div>
-      {bulkable.length > 1 && (
-        <div className="flex flex-wrap items-center gap-3 p-3 rounded-2xl bg-surface">
-          <label className="flex items-center gap-2 text-xs font-bold cursor-pointer">
-            <input
-              type="checkbox"
-              checked={chosen.length === bulkable.length}
-              onChange={(e) => setPicked(e.target.checked ? new Set(bulkable.map((r) => r.id)) : new Set())}
-              className="accent-red-700 w-4 h-4"
-            />
-            انتخاب همهٔ مساعده‌ها ({toPersianDigits(bulkable.length)})
-          </label>
-          {chosen.length > 0 && (
-            <>
-              <span className="text-xs text-muted">جمع: {formatRial(chosen.reduce((s, r) => s + r.amount, 0))} ریال</span>
-              <button type="button" onClick={approveAll} disabled={busy} className={primaryButtonClass}>
-                <CheckCheck className="w-4 h-4" /> تأیید {toPersianDigits(chosen.length)} درخواست
-              </button>
-            </>
-          )}
+      {chosen.length > 0 && (
+        <div className="flex flex-wrap items-center gap-3 p-3 rounded-2xl bg-brand-deep text-white" role="status">
+          <span className="text-sm font-black">{toPersianDigits(chosen.length)} مورد انتخاب شده</span>
+          <span className="text-xs text-on-brand-muted">جمع {formatRial(chosen.reduce((sum, r) => sum + r.amount, 0))} ریال</span>
+          <span className="flex-1" />
+          <button type="button" onClick={() => void approve(chosen)} disabled={busy} className="flex items-center gap-1.5 px-4 py-2 rounded-xl text-sm font-black bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60">
+            <CheckCheck className="w-4 h-4" /> {chosen.length === 1 ? 'تأیید' : chosen.length === 2 ? 'تأیید هر دو' : `تأیید هر ${toPersianDigits(chosen.length)}`}
+          </button>
+          <button type="button" onClick={() => setPicked(new Set())} className="px-4 py-2 rounded-xl text-sm font-bold bg-white text-ink">
+            لغو انتخاب
+          </button>
         </div>
       )}
       {shown.length === 0 ? (
         <EmptyState icon={<Inbox />} title={view === 'waiting' ? 'چیزی منتظر شما نیست.' : 'درخواستی در این فهرست نیست.'} />
       ) : (
-        <ul className="space-y-3">
-          {shown.map((r) => (
-            <RequestCard
-              key={r.id}
-              request={r}
-              onOpen={() => open(r.id)}
-              selectable={bulkable.length > 1 && bulkable.includes(r) ? { checked: picked.has(r.id), onChange: (v) => setPicked((p) => { const next = new Set(p); if (v) next.add(r.id); else next.delete(r.id); return next; }) } : undefined}
-            />
-          ))}
-        </ul>
+        <div className="rounded-3xl border border-line bg-white overflow-hidden">
+          <div className={`${INBOX_COLUMNS} hidden px-4 py-2.5 bg-surface-soft border-b border-line text-xs font-bold text-muted`}>
+            <span className="flex items-center justify-center">
+              {bulkable.length > 1 && (
+                <input
+                  type="checkbox"
+                  checked={chosen.length === bulkable.length}
+                  onChange={(e) => setPicked(e.target.checked ? new Set(bulkable.map((r) => r.id)) : new Set())}
+                  aria-label={`انتخاب همهٔ مساعده‌ها (${toPersianDigits(bulkable.length)})`}
+                  className="accent-red-700 w-4 h-4"
+                />
+              )}
+            </span>
+            <span>درخواست</span>
+            <span>از طرف</span>
+            <span>مبلغ / مدت</span>
+            <span>{view === 'waiting' ? 'نزد شما از' : 'کجاست'}</span>
+            <span />
+          </div>
+          {bulkable.length > 1 && (
+            <label className="md:hidden flex items-center gap-2 px-3 py-2.5 bg-surface-soft border-b border-line text-xs font-bold cursor-pointer">
+              <input
+                type="checkbox"
+                checked={chosen.length === bulkable.length}
+                onChange={(e) => setPicked(e.target.checked ? new Set(bulkable.map((r) => r.id)) : new Set())}
+                className="accent-red-700 w-4 h-4"
+              />
+              انتخاب همهٔ مساعده‌ها ({toPersianDigits(bulkable.length)})
+            </label>
+          )}
+          <ul>
+            {shown.map((r) => (
+              <InboxRow
+                key={r.id}
+                request={r}
+                busy={busy}
+                onOpen={() => open(r.id)}
+                selectable={bulkable.length > 1 && bulkable.includes(r) ? { checked: picked.has(r.id), onChange: (v) => toggle(r.id, v) } : undefined}
+                onApprove={bulkable.includes(r) ? () => void approve([r]) : undefined}
+              />
+            ))}
+          </ul>
+        </div>
       )}
     </div>
   );
 };
 
+/** «درخواست‌های من»: the ones on their way as trackers, then the finished ones as single lines. */
 const MyRequests: React.FC<{ requests: HrRequestView[]; open: (id: string) => void; onNew: () => void; extra?: React.ReactNode }> = ({ requests, open, onNew, extra }) => {
+  const { currentUser } = usePortal();
   const mine = requests.filter((r) => r.mine).sort(order);
+  const going = mine.filter(onItsWay);
+  const finished = mine.filter((r) => !onItsWay(r));
+  const [allFinished, setAllFinished] = useState(false);
   const { data: ratings } = useMyRatings(mine.length > 0);
   const ratingOf = (id: string): RatingScore | 'pending' | undefined => (ratings?.pending.includes(id) ? 'pending' : ratings?.scores[id]);
   if (mine.length === 0 && extra) return <div className="space-y-3" role="tabpanel">{extra}</div>;
@@ -313,14 +264,34 @@ const MyRequests: React.FC<{ requests: HrRequestView[]; open: (id: string) => vo
       />
     );
   }
+  const shownFinished = allFinished ? finished : finished.slice(0, 8);
   return (
-    <div className="space-y-3" role="tabpanel">
+    <div className="space-y-5" role="tabpanel">
+      {going.length > 0 && (
+        <ul className="space-y-3" aria-label="در جریان">
+          {going.map((r) => (
+            <RequestTracker key={r.id} request={r} me={currentUser?.id} onOpen={() => open(r.id)} />
+          ))}
+        </ul>
+      )}
       {extra}
-      <ul className="space-y-3">
-        {mine.map((r) => (
-          <RequestCard key={r.id} request={r} onOpen={() => open(r.id)} rating={ratingOf(r.id)} />
-        ))}
-      </ul>
+      {finished.length > 0 && (
+        <section className="space-y-2" aria-labelledby="hr-mine-finished">
+          <h3 id="hr-mine-finished" className="text-xs font-black text-faint">
+            تمام‌شده
+          </h3>
+          <ul className="space-y-2">
+            {shownFinished.map((r) => (
+              <DoneRow key={r.id} request={r} me={currentUser?.id} onOpen={() => open(r.id)} rating={ratingOf(r.id)} />
+            ))}
+          </ul>
+          {finished.length > shownFinished.length && (
+            <button type="button" onClick={() => setAllFinished(true)} className="text-xs font-bold text-red-800 hover:underline">
+              همه ({toPersianDigits(finished.length)})
+            </button>
+          )}
+        </section>
+      )}
     </div>
   );
 };
@@ -332,13 +303,14 @@ const HrHome: React.FC<{ summary: HrSummary }> = ({ summary }) => {
   const { data, error } = useHrRequests(true);
   const requests = useMemo(() => data?.requests ?? [], [data]);
   const [tab, setTab] = useState<Tab | null>(null);
-  const [form, setForm] = useState<{ form: HrFormId; request?: HrRequestView } | null>(null);
+  const [form, setForm] = useState<{ form: HrFormId; request?: HrRequestView; forColleague?: boolean } | null>(null);
   // «ویژهٔ مدیران» (cases/): the forms managers start; they show next to the requests in each tab.
   const managers = useManagerCases(true);
   const [caseForm, setCaseForm] = useState<{ form: CaseFormId; existing?: CaseView } | null>(null);
   const caseId = focusId?.startsWith('case-') ? focusId.slice(5) : null;
   const showInbox = summary.approver || summary.waiting > 0 || requests.some((r) => !r.mine) || Boolean(managers.summary?.approver) || managers.cases.some((c) => !c.mine);
-  const myOpen = requests.some((r) => r.mine && (r.status === 'pending' || r.status === 'returned' || r.status === 'approved'));
+  const myOpenCount = requests.filter((r) => r.mine && onItsWay(r)).length + managers.cases.filter((c) => c.mine && (c.status === 'pending' || c.status === 'returned')).length;
+  const myOpen = myOpenCount > 0;
   const batchId = focusId?.startsWith('list-') ? focusId.slice(5) : null;
   const current: Tab =
     tab ??
@@ -358,12 +330,13 @@ const HrHome: React.FC<{ summary: HrSummary }> = ({ summary }) => {
   // A new insurance form starts from the colleague's last one: the family and the account rarely change.
   const lastInsurance = requests.find((r) => r.mine && r.form === 'insurance' && r.subject.id === r.requester.id);
   const openRequest = (id: string) => setActiveTab('hr', id);
-  const start = (f: HrFormId) => setForm({ form: f });
+  const start = (f: HrFormId, options?: { forColleague?: boolean }) => setForm({ form: f, forColleague: options?.forColleague });
 
   return (
     <HrFrame
       current={current}
       showInbox={showInbox}
+      myOpen={data ? myOpenCount : undefined}
       onSelect={(t) => {
         if (t === 'recruitment') return setActiveTab('recruitment');
         setTab(t);
@@ -438,6 +411,7 @@ const HrHome: React.FC<{ summary: HrSummary }> = ({ summary }) => {
           form={form?.form ?? newForm!}
           summary={summary}
           request={form?.request}
+          forColleague={form?.forColleague}
           onClose={() => {
             setForm(null);
             if (newForm) setActiveTab('hr');

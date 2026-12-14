@@ -294,7 +294,29 @@ async function actedOn(viewerId: string) {
 
 const daysSince = (from: Date, now = new Date()) => Math.max(0, Math.floor((now.getTime() - from.getTime()) / 86_400_000));
 
-function serialize(r: RequestRow, access: Access, batches: Map<string, BatchRow>, now = new Date()) {
+/** Who finished a step of a request and on which day, for the tracker of «درخواست‌های من». */
+type StepMarks = Map<string, Map<HrStep, { by: string; at: string }>>;
+const STEP_DONE_ACTIONS: HrAction[] = ['approved', 'auto_approved', 'paid', 'received', 'reported', 'settled'];
+
+/** The last time each step of these requests was done (a step done again after a return counts once more). */
+async function stepMarksOf(ids: string[]): Promise<StepMarks> {
+  const marks: StepMarks = new Map();
+  if (ids.length === 0) return marks;
+  const rows = await db
+    .select({ recordId: hrEvents.recordId, step: hrEvents.step, action: hrEvents.action, actorName: hrEvents.actorName, createdAt: hrEvents.createdAt })
+    .from(hrEvents)
+    .where(and(eq(hrEvents.recordType, 'request'), inArray(hrEvents.recordId, ids), isNotNull(hrEvents.step), inArray(hrEvents.action, STEP_DONE_ACTIONS)))
+    .orderBy(asc(hrEvents.createdAt), asc(hrEvents.id));
+  for (const e of rows) {
+    if (!e.step) continue;
+    const own = marks.get(e.recordId) ?? new Map();
+    own.set(e.step, { by: e.actorName, at: toJalali(e.createdAt) });
+    marks.set(e.recordId, own);
+  }
+  return marks;
+}
+
+function serialize(r: RequestRow, access: Access, batches: Map<string, BatchRow>, now = new Date(), marks?: StepMarks) {
   const step = currentStep(r);
   const waiting = waitingOn(access, r);
   // A substitute is named with whose place they take: «… (جانشین …)».
@@ -319,11 +341,16 @@ function serialize(r: RequestRow, access: Access, batches: Map<string, BatchRow>
     requestedAmount: r.requestedAmount,
     amount: r.amount,
     status: r.status,
-    steps: r.steps.map((s, i) => ({
-      step: s,
-      state: skipped(r, s) ? 'skipped' : finished || i < r.stepIndex ? 'done' : i === r.stepIndex && r.status === 'pending' ? 'current' : 'later',
-      approvers: (isApprovalStep(s) ? signersOf(access, r, s) : approversOf(access, r, s)).map((id) => named(id, s)!),
-    })),
+    steps: r.steps.map((s, i) => {
+      const state = skipped(r, s) ? 'skipped' : finished || i < r.stepIndex ? 'done' : i === r.stepIndex && r.status === 'pending' ? 'current' : 'later';
+      const done = state === 'done' ? marks?.get(r.id)?.get(s) : undefined;
+      return {
+        step: s,
+        state,
+        approvers: (isApprovalStep(s) ? signersOf(access, r, s) : approversOf(access, r, s)).map((id) => named(id, s)!),
+        ...(done ? { doneBy: done.by, doneAt: done.at } : {}),
+      };
+    }),
     currentStep: step,
     stepSince: r.stepSince.toISOString(),
     waitingOn: step ? waiting.map((id) => named(id, step)).filter(Boolean) : waiting.map((id) => person(access.people, id)).filter(Boolean),
@@ -889,7 +916,9 @@ hrRouter.get(
     const rows = await db.select().from(hrRequests).orderBy(desc(hrRequests.createdAt)).limit(1000);
     const visible = rows.filter((r) => sees(access, r, acted));
     const batches = await batchMap(visible.map((r) => r.batchId));
-    res.json({ requests: visible.map((r) => serialize(r, access, batches)) });
+    const marks = await stepMarksOf(visible.map((r) => r.id));
+    const now = new Date();
+    res.json({ requests: visible.map((r) => serialize(r, access, batches, now, marks)) });
   }),
 );
 

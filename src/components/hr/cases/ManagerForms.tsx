@@ -1,11 +1,8 @@
 import React, { useMemo, useState } from 'react';
-import { AlertTriangle, Plus } from 'lucide-react';
+import { AlertTriangle } from 'lucide-react';
 import { usePortal } from '../../../context/PortalContext';
-import { primaryButtonClass } from '../../common/Modal';
 import { toPersianDigits } from '../../../lib/jalali';
-import { CASE_FORM_IDS, CASE_FORMS, type CaseFormId } from '../../../../shared/hrCases';
 import { type CaseView, useCases, useCaseSummary } from './caseStore';
-import { CASE_ICONS } from './CaseFormModal';
 import { CaseProgress, CaseStatusPill, caseTitle, caseWhere } from './CaseModal';
 
 /** What the section's page needs of the managers' forms: what this person may start, and the cases they read. */
@@ -15,37 +12,6 @@ export function useManagerCases(enabled: boolean) {
   const cases = useMemo(() => data?.cases ?? [], [data]);
   return { summary, cases };
 }
-
-/** A form of the «ویژهٔ مدیران» group of the catalog. */
-const CaseCard: React.FC<{ form: CaseFormId; onStart: () => void }> = ({ form, onStart }) => {
-  const def = CASE_FORMS[form];
-  return (
-    <li className="flex flex-col gap-3 p-5 rounded-3xl border border-line bg-white">
-      <div className="flex items-start gap-3">
-        <span className="p-2.5 rounded-2xl bg-surface-strong text-ink shrink-0">{CASE_ICONS[form]('w-6 h-6')}</span>
-        <div className="min-w-0">
-          <h3 className="text-base font-black text-ink">{def.label}</h3>
-          <p className="text-xs text-muted">
-            {def.code} · حدود {toPersianDigits(def.minutes)} دقیقه
-          </p>
-        </div>
-      </div>
-      <p className="text-sm text-ink-soft leading-relaxed flex-1">{def.hint}</p>
-      <button type="button" onClick={onStart} className={`${primaryButtonClass} self-start`}>
-        <Plus className="w-4 h-4" /> {def.label}
-      </button>
-    </li>
-  );
-};
-
-/** The managers' forms of the «ویژهٔ مدیران» group of the catalog, as its cards. */
-export const CaseCards: React.FC<{ onStart: (form: CaseFormId) => void }> = ({ onStart }) => (
-  <>
-    {CASE_FORM_IDS.map((form) => (
-      <CaseCard key={form} form={form} onStart={() => onStart(form)} />
-    ))}
-  </>
-);
 
 const CaseRowCard: React.FC<{ c: CaseView; onOpen: () => void }> = ({ c, onOpen }) => {
   const where = caseWhere(c);
