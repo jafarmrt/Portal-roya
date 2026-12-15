@@ -476,6 +476,18 @@ export async function openThanks(id: string) {
   }
 }
 
+/**
+ * The receiver looks at a card they opened before, to which colleagues have since added coins with «من هم»:
+ * the server notes those as read, so their givers see it. Quiet; nothing on the screen depends on it.
+ */
+export async function seeThanks(id: string) {
+  try {
+    replaceReceived(await api.post<OpenedCard>(`/api/recognitions/${id}/open`));
+  } catch {
+    // Reversed or taken back meanwhile; the next load shows it.
+  }
+}
+
 /** The receiver's own emoji on a recognition ('' takes it back). */
 export async function answerThanks(id: string, reaction: string) {
   try {
