@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import toast from 'react-hot-toast';
 import { Eye, EyeOff, Flag, Loader2, MailOpen } from 'lucide-react';
 import { WISH_REACTIONS } from '../../../shared/celebrations';
@@ -10,7 +10,7 @@ import { ModalCloseButton, ModalShell, inputClass, primaryButtonClass, secondary
 import { Coin3D, CoinFace } from './Coin';
 import { useCountUp, useEffectsLevel, type EffectsLevel } from './effects';
 import { ThanksCardFace, toneClass } from './ThanksCardFace';
-import { answerThanks, closeReveal, hideThanks, openThanks, reportThanks, useThanks, type OpenedCard, type ThanksPerson } from './thanksStore';
+import { answerThanks, closeReveal, hideThanks, openThanks, reportThanks, seeThanks, useThanks, type OpenedCard, type ThanksPerson } from './thanksStore';
 
 const fa = toPersianDigits;
 const wait = (ms: number) => new Promise<void>((resolve) => window.setTimeout(resolve, ms));
@@ -195,6 +195,11 @@ export const RevealModal: React.FC<{ id: string }> = ({ id }) => {
   const [stage, setStage] = useState<Stage>(opened ? 'open' : 'sealed');
   const [fresh, setFresh] = useState(false);
   const [busy, setBusy] = useState(false);
+  // Opened before: the coins colleagues added since with «من هم» are seen now.
+  const seenJoiners = opened ? opened.joiners.length : 0;
+  useEffect(() => {
+    if (seenJoiners > 0) void seeThanks(id);
+  }, [id, seenJoiners]);
   if (!currentUser) return null;
 
   const me: ThanksPerson = {

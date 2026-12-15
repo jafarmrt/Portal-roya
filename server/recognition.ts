@@ -630,7 +630,11 @@ async function receivedBy(viewer: Pick<Viewer, 'id'>, id: string) {
 const cardFor = async (viewer: Pick<Viewer, 'id'>, found: Joined) =>
   receivedCard(found, (await joinsOf([found.r.id], viewer.id)).get(found.r.id) ?? []);
 
-/** The receiver breaks the seal: from now on they see the message and the coins, and the sender sees it was read. */
+/**
+ * The receiver breaks the seal: from now on they see the message and the coins, and the sender sees it was
+ * read. Opening a card again, once colleagues joined it with «من هم», is how the receiver sees their coins:
+ * each «من هم» handed over by then counts as read too, so its giver no longer sees «هنوز باز نشده».
+ */
 export async function openRecognition(viewer: Pick<Viewer, 'id'>, id: string, now = new Date()) {
   const found = await receivedBy(viewer, id);
   if (!found.r.openedAt) {
@@ -639,6 +643,12 @@ export async function openRecognition(viewer: Pick<Viewer, 'id'>, id: string, no
     signalUser(found.r.fromId, 'recognition');
     signalUser(viewer.id, 'recognition');
   }
+  const joinsRead = await db
+    .update(recognitions)
+    .set({ openedAt: now })
+    .where(and(eq(recognitions.parentId, id), eq(recognitions.toId, viewer.id), isNotNull(recognitions.deliveredAt), standing, isNull(recognitions.openedAt)))
+    .returning({ fromId: recognitions.fromId });
+  for (const giver of new Set(joinsRead.map((j) => j.fromId))) signalUser(giver, 'recognition');
   return cardFor(viewer, found);
 }
 

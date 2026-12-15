@@ -121,6 +121,7 @@ describe('«سپاس»: giving coins with a message of thanks', () => {
   let hr: Person;
   /** The public recognition (ali to sara, 10 coins) most of the tests are about, and the private one. */
   let publicId: string;
+  let firstOpenedAt: string;
   let privateId: string;
 
   const setState = (state: string) => admin.put('/api/settings/features/recognition').send({ state }).expect(200);
@@ -296,6 +297,7 @@ describe('«سپاس»: giving coins with a message of thanks', () => {
     // Opening it again changes nothing, and the sender sees that it was read.
     const again = (await sara.agent.post(`/api/recognitions/${publicId}/open`).expect(200)).body;
     expect(again.openedAt).toBe(opened.openedAt);
+    firstOpenedAt = opened.openedAt;
     const given = (await mine(ali)).given;
     expect(given.find((g: { id: string }) => g.id === publicId)).toMatchObject({ delivered: true, opened: true, withdrawUntil: null });
     expect(given.find((g: { id: string }) => g.id === privateId)).toMatchObject({ delivered: true, opened: false, amount: 5, isPublic: false });
@@ -374,11 +376,18 @@ describe('«سپاس»: giving coins with a message of thanks', () => {
     expect(told).toHaveLength(4);
     expect(told[2]).toMatchObject({ linkId: publicId });
     expect(told[2].title).toContain('همکار rec.reza');
+    // sara opened this card before they joined it, so their coins are not read yet.
+    expect((await mine(reza)).given[0]).toMatchObject({ joinOf: publicId, delivered: true, opened: false });
     const card = (await sara.agent.post(`/api/recognitions/${publicId}/open`).expect(200)).body;
     expect(card).toMatchObject({ amount: 10, total: 14, joiners: [{ name: 'همکار rec.reza', amount: 2 }, { name: 'همکار rec.mina', amount: 2 }] });
     expect((await wallet(sara)).received).toEqual({ coins: 14, sealed: 1 });
     // What reza gave shows as a «من هم» of that card.
     expect((await mine(reza)).given[0]).toMatchObject({ joinOf: publicId, amount: 2, message: '', to: { id: sara.id } });
+    // Looking at the card again is how sara sees what was added: both givers now see it was read, not «هنوز باز نشده».
+    expect((await mine(reza)).given[0]).toMatchObject({ joinOf: publicId, delivered: true, opened: true });
+    expect((await mine(mina)).given[0]).toMatchObject({ joinOf: publicId, delivered: true, opened: true });
+    // The card itself keeps the time it was first opened.
+    expect(card.openedAt).toBe(firstOpenedAt);
   });
 
   it('lets nobody give more than 20 coins to the same colleague in a month, «من هم» included', async () => {

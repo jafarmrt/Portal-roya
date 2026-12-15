@@ -25,6 +25,7 @@ import {
   loadMoreThanks,
   openGive,
   openReveal,
+  seeThanks,
   setThanksPreference,
   setThanksReminders,
   clearTabRequest,
@@ -207,6 +208,8 @@ export const ThanksPage: React.FC = () => {
     handled.current = focusId;
     const card = received.find((c) => c.id === focusId);
     if (card?.sealed) openReveal(card.id);
+    // A «من هم» added to a card opened before: the colleague came to see it.
+    else if (card && !card.sealed && card.joiners.length > 0) void seeThanks(card.id);
     if (card) setTab('received');
     else if (given.some((g) => g.id === focusId)) setTab('given');
     else setTab('wall');
