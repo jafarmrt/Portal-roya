@@ -38,19 +38,22 @@ const freshView = async (eventId: string, viewer: SessionUser) => eventView(awai
 
 // ─── «پیش‌بینی برنده» ─────────────────────────────────────────────────────────
 
-/** When predictions for a match close: a stage match at the program, a daytime one at its time. */
-function predictionCloses(ev: EventRow, m: MatchRow) {
-  if (m.onStage) return programStart(ev);
+/**
+ * When predictions for a daytime match close: at its time. A stage match has no set time: it closes
+ * when it begins on the night (`startedAt`), whenever that is.
+ */
+function predictionCloses(m: MatchRow) {
+  if (m.onStage) return null;
   return m.day && m.time ? jalaliToDate(m.day, m.time) : null;
 }
 
 /** Whether colleagues may still predict this match: both sides known, not started, not over. */
 function predictionOpen(ev: EventRow, c: CompetitionRow, m: MatchRow, now: Date) {
   if (c.format === 'ranking' || !c.publishedAt) return false;
-  if (m.bye || !m.entryA || !m.entryB || m.done || m.live) return false;
+  if (m.bye || !m.entryA || !m.entryB || m.done || m.live || m.startedAt) return false;
   const phase = phaseOf(ev, now);
   if (phase === 'memories' || phase === 'ended') return false;
-  const closes = predictionCloses(ev, m);
+  const closes = predictionCloses(m);
   return !closes || Number.isNaN(closes.getTime()) || now.getTime() < closes.getTime();
 }
 
@@ -94,7 +97,7 @@ export async function gamesView(ev: EventRow, viewer: Viewer, { competitions, ma
     const canPick = open && takingPart && !players.includes(viewer!.id);
     const mine = viewer ? (own.find((p) => p.employeeId === viewer.id)?.pick ?? null) : null;
     if (canPick && !mine) waiting.push(m.id);
-    const closes = predictionCloses(ev, m);
+    const closes = predictionCloses(m);
     perMatch[m.id] = {
       open,
       closesAt: closes && !Number.isNaN(closes.getTime()) ? closes.toISOString() : null,

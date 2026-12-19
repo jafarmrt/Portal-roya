@@ -1900,6 +1900,7 @@ specialEventsRouter.post(
       .update(eventMatches)
       .set({ scoreA: input.scoreA, scoreB: input.scoreB, live: input.live ?? true })
       .where(eq(eventMatches.id, match.id));
+    if (input.live !== false) await markStarted(ev, match.id);
     announceChange(ev);
     res.json({ ok: true });
   }),
@@ -2000,6 +2001,29 @@ const screenSchema = z.object({
   falIndex: z.number().int().min(0).max(HAFEZ_FAL.length - 1).nullable().optional(),
 });
 
+/**
+ * A stage match begins on the night when it first comes on the big screen or gets its first live score:
+ * its predictions close from then on. Before the program (a rehearsal, a test on the day before) nothing
+ * is marked.
+ */
+async function markStarted(ev: EventRow, matchId: string) {
+  if (ev.status !== 'active' || phaseOf(ev) !== 'live') return false;
+  const marked = await db
+    .update(eventMatches)
+    .set({ startedAt: new Date() })
+    .where(
+      and(
+        eq(eventMatches.id, matchId),
+        inArray(eventMatches.competitionId, db.select({ id: eventCompetitions.id }).from(eventCompetitions).where(eq(eventCompetitions.eventId, ev.id))),
+        eq(eventMatches.onStage, true),
+        eq(eventMatches.done, false),
+        isNull(eventMatches.startedAt),
+      ),
+    )
+    .returning({ id: eventMatches.id });
+  return marked.length > 0;
+}
+
 export async function saveScreen(ev: EventRow, screen: ScreenState) {
   await db.update(specialEvents).set({ screen }).where(eq(specialEvents.id, ev.id));
   for (const id of new Set([...ev.organizerIds, ...ev.juryIds])) signalUser(id, 'special_event');
@@ -2021,6 +2045,8 @@ specialEventsRouter.put(
         throw new HttpError(400, `«همه با هم روی صحنه» برای مسابقهٔ رتبه‌بندی با ۲ تا ${toPersianDigits(TOGETHER_MAX)} اجراکننده است که قرعه‌اش کشیده شده.`);
       }
     }
+    // Colleagues' phones drop the match from «پیش‌بینی برنده» once it is on the screen.
+    if (input.scene === 'match' && input.matchId && (await markStarted(ev, input.matchId))) announceChange(ev);
     const current = ev.screen ?? DEFAULT_SCREEN;
     const screen: ScreenState = {
       ...current,
