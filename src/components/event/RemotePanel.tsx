@@ -573,6 +573,9 @@ export const RemotePanel: React.FC<{ view: EventView }> = ({ view }) => {
             })}
           </ul>
         )}
+        {playable.length > 0 && competition?.format !== 'ranking' && (
+          <p className="text-[11px] text-muted">پیش‌بینی همکاران برای هر بازی وقتی بسته می‌شود که در شب برنامه آن را این‌جا روی صفحهٔ بزرگ بیاورید یا امتیاز زنده‌اش را بزنید.</p>
+        )}
         {stageMatch && competition && screen.scene === 'match' && !stageMatch.done && (
           <div className="p-3 rounded-2xl bg-surface space-y-3">
             <div className="flex flex-wrap justify-around gap-2">

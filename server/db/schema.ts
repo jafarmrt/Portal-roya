@@ -1259,6 +1259,9 @@ export const eventMatches = pgTable(
     // Being played on stage now; the remote moves the score.
     live: boolean('live').notNull().default(false),
     onStage: boolean('on_stage').notNull().default(false),
+    // When a stage match began on the night: first shown on the big screen or first live score. Its
+    // predictions close then (not at the program's start, so a final whose sides are known late still has them).
+    startedAt: timestamp('started_at', { withTimezone: true }),
     day: text('day').notNull().default(''), // Jalali
     time: text('time').notNull().default(''), // HH:MM
     place: text('place').notNull().default(''),

@@ -519,6 +519,13 @@
       "when": 1797673454737,
       "tag": "0073_event_overall",
       "breakpoints": true
+    },
+    {
+      "idx": 74,
+      "version": "7",
+      "when": 1797675406393,
+      "tag": "0074_match_started",
+      "breakpoints": true
     }
   ]
 }

@@ -214,6 +214,22 @@ describe('«رویداد ویژه»: winner predictions, «چند دانه؟» a
     expect(screen.scene).toBe('guess');
   });
 
+  it('keeps a stage match open for predictions after the program starts, until it comes on the big screen', async () => {
+    // The program has started (the test above); the final on stage is still open.
+    const final = (await matches(w1.agent)).find((m) => m.round === 2)!;
+    expect((await view(w2.agent)).predictions.matches[final.id]).toMatchObject({ open: true, closesAt: null });
+    await w2.agent.put(`/api/event_matches/${final.id}/prediction`).send({ pick: final.entryB }).expect(200);
+
+    // Another scene does not close it; the match itself on the screen does, for good.
+    await organizer.agent.put(`/api/special_events/${eventId}/screen`).send({ scene: 'bracket', competitionId: null, matchId: final.id, caption: '' }).expect(200);
+    await w2.agent.put(`/api/event_matches/${final.id}/prediction`).send({ pick: final.entryA }).expect(200);
+    await organizer.agent.put(`/api/special_events/${eventId}/screen`).send({ scene: 'match', competitionId: null, matchId: final.id, caption: '' }).expect(200);
+    await w2.agent.put(`/api/event_matches/${final.id}/prediction`).send({ pick: final.entryB }).expect(400);
+    await organizer.agent.put(`/api/special_events/${eventId}/screen`).send({ scene: 'bracket', competitionId: null, matchId: null, caption: '' }).expect(200);
+    const closed = await view(w2.agent);
+    expect(closed.predictions.matches[final.id]).toMatchObject({ open: false, mine: final.entryA });
+  });
+
   it('gives the champion a badge in the phone book for a year', async () => {
     expect((await w1.agent.get('/api/event_badges').expect(200)).body).toEqual({});
     const final = (await matches(organizer.agent)).find((m) => m.round === 2)!;
