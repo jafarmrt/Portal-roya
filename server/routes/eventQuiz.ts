@@ -100,6 +100,8 @@ export async function quizView(ev: EventRow, viewer: Viewer) {
       live: quizTime(ev),
     },
     peopleIds: leaders.map((l) => l.employeeId),
+    // Everyone's points and right answers so far, for «برندگان همگانی شب».
+    tally: totals,
   };
 }
 
