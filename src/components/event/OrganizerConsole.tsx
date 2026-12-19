@@ -6,8 +6,9 @@ import { MatchCard } from './Bracket';
 import { ResultModal } from './ResultModal';
 import { api, isReady, scoreLine, sidesLine, useEventAction } from './eventUi';
 import { EffectsSettings } from './EffectsControls';
-import { EVENT_LIMIT_FIELDS, EVENT_LIMIT_RANGE, OBJECTION_MAX, PLACE_MAX, autoDrawNote, type EventLimits } from '../../../shared/specialEvents';
+import { EVENT_LIMIT_FIELDS, EVENT_LIMIT_RANGE, OBJECTION_MAX, PLACE_MAX, autoDrawNote, byesFor, type EventLimits } from '../../../shared/specialEvents';
 import { timeAgo, toLatinDigits, toPersianDigits } from '../../lib/jalali';
+import type { EventPhase } from '../../../shared/specialEvents';
 import type { EventCompetition, EventMatch, EventObjection, EventView } from './types';
 
 const card = 'bg-white border border-line rounded-3xl p-4 sm:p-5';
@@ -126,11 +127,14 @@ const ObjectionItem: React.FC<{ view: EventView; objection: EventObjection }> = 
 };
 
 /** The draw and publishing of one competition, and moving its daytime matches when the day runs late. */
-const CompetitionControls: React.FC<{ competition: EventCompetition }> = ({ competition }) => {
+const CompetitionControls: React.FC<{ competition: EventCompetition; phase: EventPhase }> = ({ competition, phase }) => {
   const run = useEventAction();
   const played = competition.matches.some((m) => m.done && !m.bye);
   const inEntries = competition.entries.filter((e) => e.status === 'in').length;
   const daytime = competition.matches.some((m) => !m.onStage && !m.done && m.time);
+  const unit = competition.kind === 'team' ? 'تیم' : 'نفر';
+  // Fewer entries than places: the empty places of a knockout send someone through without playing.
+  const byes = !competition.drawnAt && competition.format === 'knockout' ? byesFor(inEntries) : 0;
   return (
     <li className="flex flex-wrap items-center gap-2 py-2.5">
       <span className="text-lg" aria-hidden>
@@ -141,7 +145,14 @@ const CompetitionControls: React.FC<{ competition: EventCompetition }> = ({ comp
         <p className="text-[11px] text-muted">
           {toPersianDigits(inEntries)} {competition.kind === 'team' ? 'تیم' : 'نفر'} ·{' '}
           {competition.publishedAt ? 'جدول منتشر شده' : competition.drawnAt ? 'قرعه کشیده شده، منتشر نشده' : 'هنوز قرعه‌کشی نشده'}
+          {!competition.autoDraw && !competition.publishedAt && ' · قرعه و انتشار با خودتان'}
         </p>
+        {!competition.drawnAt && inEntries < 2 && <p className="text-[11px] text-amber-800">با کمتر از ۲ شرکت‌کننده قرعه کشیده نمی‌شود.</p>}
+        {byes > 0 && (
+          <p className="text-[11px] text-amber-800">
+            با {toPersianDigits(inEntries)} {unit}، {toPersianDigits(byes)} {unit} در دور اول بدون بازی به دور بعد می‌رود.
+          </p>
+        )}
       </div>
       {!competition.drawnAt && (
         <button
@@ -159,7 +170,11 @@ const CompetitionControls: React.FC<{ competition: EventCompetition }> = ({ comp
         <button
           type="button"
           onClick={() => {
-            if (window.confirm('قرعه پاک شود؟ جدول از بین می‌رود و ثبت‌نام دوباره باز می‌شود.')) void run(() => api.delete(`/api/event_competitions/${competition.id}/draw`), 'قرعه پاک شد.');
+            const message =
+              phase === 'signup'
+                ? 'قرعه پاک شود؟ جدول از بین می‌رود و ثبت‌نام دوباره باز می‌شود.'
+                : 'قرعه پاک شود؟ جدول از بین می‌رود و شما می‌توانید شرکت‌کننده اضافه یا کم کنید. از این به بعد پرتال خودش قرعه نمی‌کشد و منتشر نمی‌کند؛ هر وقت آماده شد، خودتان قرعه بکشید و جدول را منتشر کنید.';
+            if (window.confirm(message)) void run(() => api.delete(`/api/event_competitions/${competition.id}/draw`), 'قرعه پاک شد.');
           }}
           className={secondaryButtonClass}
         >
@@ -330,7 +345,7 @@ export const OrganizerConsole: React.FC<{ view: EventView }> = ({ view }) => {
           <p className="text-[11px] text-muted mt-1">{autoDrawNote(view.event)}</p>
           <ul className="divide-y divide-line mt-2">
             {view.competitions.map((c) => (
-              <CompetitionControls key={c.id} competition={c} />
+              <CompetitionControls key={c.id} competition={c} phase={view.event.phase} />
             ))}
           </ul>
         </section>

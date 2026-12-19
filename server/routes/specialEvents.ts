@@ -369,6 +369,17 @@ export async function eventView(ev: EventRow, viewer: Viewer) {
         warnings.push(`${people[juror]?.name ?? 'یکی از داوران'} داور است ولی در «${c?.title ?? ''}» ثبت‌نام شده؛ او را از مسابقه خارج کنید.`);
       }
     }
+    // Near the end of signup and after it, a competition that cannot be drawn is said so (nothing else tells).
+    const late = phase !== 'signup' || toJalali(now) >= signupReminderDay(ev.signupEnd);
+    for (const c of competitions) {
+      if (c.drawnAt) continue;
+      const signedUp = entries.filter((x) => x.competitionId === c.id && x.status === 'in').length;
+      if (late && signedUp < 2) warnings.push(fewEntriesWarning(c, signedUp));
+      else if (!c.autoDraw) warnings.push(`قرعهٔ «${c.title}» را پاک کردید؛ پرتال دیگر خودش قرعه نمی‌کشد. هر وقت آماده شد، قرعه بکشید و جدول را منتشر کنید.`);
+    }
+    for (const c of competitions) {
+      if (c.drawnAt && !c.publishedAt && !c.autoDraw) warnings.push(`جدول «${c.title}» منتشر نشده و پرتال خودش منتشرش نمی‌کند؛ آن را منتشر کنید.`);
+    }
     for (const c of competitions) {
       if (c.kind !== 'team' || c.drawnAt) continue;
       for (const e of entries.filter((x) => x.competitionId === c.id && x.status === 'in')) {
@@ -1336,6 +1347,10 @@ async function draw(competition: CompetitionRow, ev: EventRow, by: string | null
   await logAction(ev, by, 'قرعه‌کشی', `${competition.title}: ${toPersianDigits(entries.length)} شرکت‌کننده`);
 }
 
+/** A competition with fewer than two entries is never drawn: it has no bracket and nobody is told. */
+const fewEntriesWarning = (c: Pick<CompetitionRow, 'title' | 'kind'>, signedUp: number) =>
+  `«${c.title}» ${signedUp === 0 ? 'هیچ شرکت‌کننده‌ای ندارد' : `فقط ${toPersianDigits(signedUp)} ${c.kind === 'team' ? 'تیم' : 'نفر'} دارد`}؛ با کمتر از ۲ شرکت‌کننده قرعه کشیده نمی‌شود و جدولی ندارد. خودتان کسی را ثبت‌نام کنید یا مسابقه را از برنامه بردارید.`;
+
 /** Played results (not empty places) make a new draw impossible. */
 async function hasPlayed(competitionId: string) {
   const played = await db
@@ -1372,9 +1387,14 @@ specialEventsRouter.delete(
     const { competition, ev } = await competitionOf(req.params.id);
     requireOrganizer(ev, viewer);
     if (await hasPlayed(competition.id)) throw new HttpError(400, 'نتیجهٔ بازی‌ای ثبت شده و قرعه پاک نمی‌شود.');
+    // After signup the minute job would draw again at once; the organizer takes over the draw instead.
+    const byHand = phaseOf(ev) !== 'signup';
     await db.transaction(async (tx) => {
       await tx.delete(eventMatches).where(eq(eventMatches.competitionId, competition.id));
-      await tx.update(eventCompetitions).set({ drawnAt: null, publishedAt: null }).where(eq(eventCompetitions.id, competition.id));
+      await tx
+        .update(eventCompetitions)
+        .set({ drawnAt: null, publishedAt: null, ...(byHand ? { autoDraw: false } : {}) })
+        .where(eq(eventCompetitions.id, competition.id));
     });
     await logAction(ev, viewer.id, 'قرعه پاک شد', competition.title);
     announceChange(ev);
@@ -2105,11 +2125,19 @@ export async function processSpecialEvents(now = new Date()) {
           });
         }
       }
+      // A competition still short of two entries would get no bracket at all: the organizers hear it now.
+      for (const c of competitions.filter((x) => !x.drawnAt)) {
+        const signedUp = entries.filter((x) => x.competitionId === c.id && x.status === 'in').length;
+        if (signedUp >= 2) continue;
+        await createNotifications(ev.organizerIds, { ...NOTIFY, title: `«${c.title}» شرکت‌کنندهٔ کافی ندارد`, message: fewEntriesWarning(c, signedUp), linkId: c.id });
+      }
     }
 
     if (phase !== 'signup') {
       const competitions = await db.select().from(eventCompetitions).where(eq(eventCompetitions.eventId, ev.id));
       for (const c of competitions) {
+        // An organizer took this draw back by hand: they draw and publish it themselves.
+        if (!c.autoDraw) continue;
         if (!c.drawnAt) {
           if ((await inCount(c.id)) < 2) continue;
           await draw(c, ev, null);

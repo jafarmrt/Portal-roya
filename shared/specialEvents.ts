@@ -163,6 +163,9 @@ export function bracketSize(entries: number) {
 
 export const roundsFor = (entries: number) => Math.log2(bracketSize(entries));
 
+/** How many entries of a knockout go through the first round without playing (empty places in the draw). */
+export const byesFor = (entries: number) => (entries < 2 ? 0 : bracketSize(entries) - entries);
+
 /** «فینال»، «نیمه‌نهایی»، «یک‌چهارم»… counted back from the final. */
 export function roundName(round: number, rounds: number, third = false) {
   if (third) return 'ردهٔ سوم';
