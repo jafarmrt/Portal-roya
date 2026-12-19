@@ -512,6 +512,13 @@
       "when": 1797669396150,
       "tag": "0072_event_auto_draw",
       "breakpoints": true
+    },
+    {
+      "idx": 73,
+      "version": "7",
+      "when": 1797673454737,
+      "tag": "0073_event_overall",
+      "breakpoints": true
     }
   ]
 }

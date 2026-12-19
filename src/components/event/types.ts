@@ -1,6 +1,8 @@
 import type {
   EventEffects,
   EventLimits,
+  EventOverall,
+  OverallRow,
   AwardStage,
   EntryKind,
   EventPhase,
@@ -264,6 +266,8 @@ export interface EventView {
   wishes: EventWishes;
   wheel: EventWheel;
   kid: EventKid;
+  /** «برندگان همگانی شب»: the quiz, the predictions and «این بچه کیه؟» added up. */
+  overall: { settings: EventOverall; leaders: OverallRow[]; me: OverallRow | null };
   serverNow: string;
 }
 

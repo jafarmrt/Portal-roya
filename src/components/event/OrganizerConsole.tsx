@@ -6,6 +6,7 @@ import { MatchCard } from './Bracket';
 import { ResultModal } from './ResultModal';
 import { api, isReady, scoreLine, sidesLine, useEventAction } from './eventUi';
 import { EffectsSettings } from './EffectsControls';
+import { OverallSettings } from './OverallSection';
 import { EVENT_LIMIT_FIELDS, EVENT_LIMIT_RANGE, OBJECTION_MAX, PLACE_MAX, autoDrawNote, byesFor, type EventLimits } from '../../../shared/specialEvents';
 import { timeAgo, toLatinDigits, toPersianDigits } from '../../lib/jalali';
 import type { EventPhase } from '../../../shared/specialEvents';
@@ -352,6 +353,7 @@ export const OrganizerConsole: React.FC<{ view: EventView }> = ({ view }) => {
       )}
 
       {view.me.isOrganizer && <EventSettings key={JSON.stringify(view.event.limits)} eventId={view.event.id} limits={view.event.limits} />}
+      {view.me.isOrganizer && <OverallSettings key={JSON.stringify(view.overall.settings)} view={view} />}
       {view.me.isOrganizer && <EffectsSettings key={JSON.stringify(view.event.effects)} eventId={view.event.id} effects={view.event.effects} />}
 
       <section className={card} id="event-objections">

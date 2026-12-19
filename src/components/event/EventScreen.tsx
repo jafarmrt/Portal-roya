@@ -6,7 +6,7 @@ import { CompetitionBoard } from './Standings';
 import { JuryStrip, countdownText } from './EventParts';
 import { EntryPicture, PersonAvatar, YALDA, entryName, heroStyle, isReady, performanceLine, scoreLine, sidesLine } from './eventUi';
 import { playChime, playTick } from '../../lib/sound';
-import { CHEER_FRESH_MS, HAFEZ_FAL, TEAM_PHOTO_SECONDS, WHEEL_SPIN_MS, canPlayTogether, eventEffects, formatRankValue, programStart, rankingTable, songsUpNext, teamPhotos, timerLeft, wheelPosition, wheelProgress, type RevealedWord, type ScreenCheer, type ScreenState } from '../../../shared/specialEvents';
+import { CHEER_FRESH_MS, HAFEZ_FAL, TEAM_PHOTO_SECONDS, WHEEL_SPIN_MS, canPlayTogether, eventEffects, formatRankValue, programStart, rankingTable, songsUpNext, teamPhotos, timerLeft, wheelPosition, wheelProgress, type OverallRow, type RevealedWord, type ScreenCheer, type ScreenState } from '../../../shared/specialEvents';
 import { StageFx, useCelebrate, useStageFx } from './stage/StageFx';
 import { Candle, CrownArt, Envelope, Equalizer, Laurel, LuckWheel, Medal, NightSky, Rays, Shamseh, Trophy, YaldaTrio } from './stage/YaldaArt';
 import { Couplet, useScheduleNow } from './NightSection';
@@ -409,6 +409,72 @@ const Predictors: React.FC<{ view: EventView }> = ({ view }) => {
         <p className="text-[2.4vw] opacity-80">هنوز بازی‌ای که پیش‌بینی شده باشد تمام نشده.</p>
       ) : (
         <Leaders view={view} rows={leaders.map((l) => ({ employeeId: l.employeeId, rank: l.rank, value: `${toPersianDigits(l.correct)} از ${toPersianDigits(l.total)}` }))} />
+      )}
+    </Big>
+  );
+};
+
+/** One winner of «برندگان همگانی شب»: medal, face, name, total and what made it. */
+const OverallWinner: React.FC<{ view: EventView; row: OverallRow; big: boolean; delayMs: number }> = ({ view, row, big, delayMs }) => {
+  const person = view.people[row.employeeId];
+  const parts = [
+    row.quiz > 0 && `مسابقه ${toPersianDigits(row.quiz)}`,
+    row.predictions > 0 && `پیش‌بینی ${toPersianDigits(row.predictions)}`,
+    row.kid > 0 && `بچه ${toPersianDigits(row.kid)}`,
+  ].filter(Boolean);
+  const face = (
+    <PersonAvatar
+      person={person}
+      src={person?.avatarUrl ? fileUrl(person.avatarUrl) : undefined}
+      className={`${big ? 'w-[15vw] h-[15vw] text-[6vw]' : 'w-[10vw] h-[10vw] text-[4vw]'} rounded-full object-cover`}
+    />
+  );
+  return (
+    <li className="w-[26vw] flex flex-col items-center gap-[0.8vw] yx-rise" style={{ animationDelay: `${delayMs}ms` }}>
+      <Medal rank={row.rank} className={`${big ? 'h-[6vw]' : 'h-[4.4vw]'} w-auto`} />
+      {big ? (
+        <Honored size={15} round>
+          {face}
+        </Honored>
+      ) : (
+        face
+      )}
+      <p className={`${big ? 'text-[3.2vw]' : 'text-[2.3vw]'} font-black leading-tight`}>{person?.name ?? 'همکار'}</p>
+      <p className={`${big ? 'text-[2.6vw]' : 'text-[2vw]'} font-black tabular-nums`} style={{ color: YALDA.gold }}>
+        {toPersianDigits(row.points)} امتیاز
+      </p>
+      <p className="text-[1.3vw] opacity-75">{parts.join(' · ')}</p>
+    </li>
+  );
+};
+
+/**
+ * «برندگان همگانی شب»: the quiz, the predictions and «این بچه کیه؟» added up. With up to three winners
+ * they come up as a podium, third first and the first last; with more, as a table.
+ */
+const OverallScene: React.FC<{ view: EventView }> = ({ view }) => {
+  const { settings, leaders } = view.overall;
+  const winners = leaders.filter((r) => r.rank <= settings.winners);
+  const podium = winners.length > 0 && winners.length <= 3;
+  const lastDelay = podium ? 400 + (winners.length - 1) * 1100 : 0;
+  useCelebrate(winners.length > 0 ? `overall:${winners.map((w) => w.employeeId).join()}` : null, 'champion', { onShow: true, delayMs: lastDelay + 450, y: 0.5 });
+  // Second, first, third from right to left: the first in the middle, raised.
+  const order = podium ? [winners[1], winners[0], winners[2]].filter((w): w is OverallRow => Boolean(w)) : [];
+  return (
+    <Big className="gap-[1.6vw]">
+      <Title className="text-[4.4vw] yx-gold">برندگان همگانی شب</Title>
+      <p className="text-[1.7vw] opacity-80">جمع امتیاز مسابقهٔ همه، پیش‌بینی برنده و «این بچه کیه؟»</p>
+      {winners.length === 0 ? (
+        <p className="text-[2.4vw] opacity-80">هنوز کسی امتیازی نگرفته است.</p>
+      ) : podium ? (
+        <ol className="flex items-end justify-center gap-[2vw]">
+          {order.map((row) => {
+            const place = winners.indexOf(row);
+            return <OverallWinner key={row.employeeId} view={view} row={row} big={place === 0} delayMs={400 + (winners.length - 1 - place) * 1100} />;
+          })}
+        </ol>
+      ) : (
+        <Leaders view={view} rows={winners.map((w) => ({ employeeId: w.employeeId, rank: w.rank, value: `${toPersianDigits(w.points)} امتیاز` }))} />
       )}
     </Big>
   );
@@ -928,6 +994,8 @@ const Scene: React.FC<{ view: EventView; screen: ScreenState; offset: number; ti
       return <QuizBoard view={view} />;
     case 'predictors':
       return <Predictors view={view} />;
+    case 'overall':
+      return <OverallScene view={view} />;
     case 'guess':
       return <GuessScene view={view} />;
     case 'wishes':

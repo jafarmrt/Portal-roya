@@ -535,6 +535,7 @@ export const SCREEN_SCENES = [
   { id: 'quiz', label: 'سؤال مسابقهٔ همه' },
   { id: 'quizboard', label: 'جدول مسابقهٔ همه' },
   { id: 'predictors', label: 'بهترین پیش‌بین‌ها' },
+  { id: 'overall', label: 'برندگان همگانی' },
   { id: 'songs', label: 'آهنگ‌های شما' },
   { id: 'wishes', label: 'آرزوهای یلدا' },
   { id: 'teams', label: 'عکس گروه‌ها' },
@@ -818,6 +819,84 @@ export const competitionLimitText = (limit: number) =>
  */
 export function competitionsOf<C extends { id: string; entries: { members: string[] }[] }>(competitions: C[], personId: string, exceptId?: string): C[] {
   return competitions.filter((c) => c.id !== exceptId && c.entries.some((e) => e.members.includes(personId)));
+}
+
+// ─── «برندگان همگانی شب» ─────────────────────────────────────────────────────
+//
+// The everyone-plays parts of the night (the quiz, predicting the winners, «این بچه کیه؟») add up to one
+// table, and its first few are the night's winners. The quiz counts its own points (500 to 1000 for a right
+// answer, by speed); a right prediction and a right guess are worth a number of points the organizers set,
+// 500 at first, so one right answer weighs about the same in each part. The wheel is luck: it does not count.
+
+export interface EventOverall {
+  /** How many win (those sharing the last winning place win too). */
+  winners: number;
+  /** Points of each right prediction of a match. */
+  predictionPoints: number;
+  /** Points of each right guess of «این بچه کیه؟». */
+  kidPoints: number;
+}
+export const DEFAULT_EVENT_OVERALL: EventOverall = { winners: 3, predictionPoints: 500, kidPoints: 500 };
+export const OVERALL_FIELDS: { key: keyof EventOverall; label: string; unit: string; min: number; max: number }[] = [
+  { key: 'winners', label: 'تعداد برندگان', unit: 'نفر', min: 1, max: 10 },
+  { key: 'predictionPoints', label: 'هر پیش‌بینی درست', unit: 'امتیاز', min: 0, max: 2000 },
+  { key: 'kidPoints', label: 'هر حدس درست «این بچه کیه؟»', unit: 'امتیاز', min: 0, max: 2000 },
+];
+
+/** An event's choice for its overall winners: what the organizers saved, the usual for the rest. */
+export function eventOverall(saved?: Partial<EventOverall> | null): EventOverall {
+  const overall = { ...DEFAULT_EVENT_OVERALL };
+  for (const { key, min, max } of OVERALL_FIELDS) {
+    const value = saved?.[key];
+    if (typeof value === 'number' && Number.isInteger(value) && value >= min && value <= max) overall[key] = value;
+  }
+  return overall;
+}
+
+export interface OverallRow {
+  employeeId: string;
+  points: number;
+  /** Each part's share of the points. */
+  quiz: number;
+  predictions: number;
+  kid: number;
+  /** Right answers in all parts: the first tie-break. */
+  correct: number;
+  rank: number;
+}
+
+/**
+ * The overall table: everyone with points, most first; level points go to the one with more right answers,
+ * and those level in both share a place.
+ */
+export function overallStandings(
+  parts: {
+    quiz: Map<string, { points: number; correct: number }>;
+    predictions: Map<string, { correct: number }>;
+    kid: Map<string, number>;
+  },
+  settings: EventOverall,
+): OverallRow[] {
+  const ids = new Set([...parts.quiz.keys(), ...parts.predictions.keys(), ...parts.kid.keys()]);
+  const rows = [...ids].map((employeeId) => {
+    const quiz = parts.quiz.get(employeeId);
+    const predicted = parts.predictions.get(employeeId)?.correct ?? 0;
+    const guessed = parts.kid.get(employeeId) ?? 0;
+    const row = {
+      employeeId,
+      quiz: quiz?.points ?? 0,
+      predictions: predicted * settings.predictionPoints,
+      kid: guessed * settings.kidPoints,
+      correct: (quiz?.correct ?? 0) + predicted + guessed,
+    };
+    return { ...row, points: row.quiz + row.predictions + row.kid, rank: 0 };
+  });
+  const ranked = rows.filter((r) => r.points > 0).sort((a, b) => b.points - a.points || b.correct - a.correct || a.employeeId.localeCompare(b.employeeId));
+  for (const [i, r] of ranked.entries()) {
+    const first = ranked.findIndex((x) => x.points === r.points && x.correct === r.correct);
+    r.rank = first === -1 ? i + 1 : first + 1;
+  }
+  return ranked;
 }
 
 // ─── Effects of the big screen ───────────────────────────────────────────────

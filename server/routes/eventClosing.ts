@@ -58,6 +58,10 @@ export function closingReport(ev: Pick<EventRow, 'title' | 'programDate' | 'prog
   if (awards.length) parts.push(`<h3>انتخاب‌های یلدا</h3>${list(awards)}`);
 
   const games: string[] = [];
+  const overallTop = view.overall.leaders.filter((l) => l.rank <= view.overall.settings.winners);
+  if (overallTop.length) {
+    games.push(`<strong>برندگان همگانی شب:</strong> ${overallTop.map((l) => `${MEDALS[l.rank - 1] ?? ''} ${name(l.employeeId)} (${toPersianDigits(l.points)} امتیاز)`).join('، ')}`);
+  }
   const quizTop = view.quiz.leaders.slice(0, 3);
   if (quizTop.length) games.push(`<strong>مسابقهٔ همه:</strong> ${quizTop.map((l) => `${MEDALS[l.rank - 1] ?? ''} ${name(l.employeeId)}`).join('، ')}`);
   const predictTop = view.predictions.leaders.filter((l) => l.rank === 1);

@@ -13,6 +13,7 @@ import { FalCard, ScheduleCard } from './NightSection';
 import { QuizEditor, QuizPlayCard } from './QuizSection';
 import { WheelCard, WishesCard, WishesModeration } from './WishesSection';
 import { ClosingNewsCard, KidGuessCard, KidPhotoCard } from './KidSection';
+import { OverallCard } from './OverallSection';
 import { TeamPhotosCard } from './TeamPhotos';
 import { Countdown, JuryStrip, NowCard } from './EventParts';
 import { CreateEventForm, EventSettings } from './EventSettings';
@@ -183,6 +184,7 @@ export const EventPage: React.FC = () => {
       <Hero view={view} />
       <QuizPlayCard view={view} />
       <KidGuessCard view={view} />
+      <OverallCard view={view} />
       <NowCard view={view} onJump={jump} />
 
       {sections.length > 1 && (

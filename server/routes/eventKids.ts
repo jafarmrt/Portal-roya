@@ -100,6 +100,8 @@ export async function kidView(ev: EventRow, viewer: Viewer) {
       live: phaseOf(ev) === 'live',
     },
     peopleIds: [...(current?.options ?? []), ...gallery.map((g) => g.employeeId), ...leaders.map((l) => l.employeeId), ...all.map((p) => p.employeeId)],
+    // Everyone's right guesses so far, for «برندگان همگانی شب».
+    tally,
   };
 }
 

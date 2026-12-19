@@ -168,6 +168,8 @@ export async function gamesView(ev: EventRow, viewer: Viewer, { competitions, ma
       open: falOpen(ev, phase) && Boolean(viewer) && (ev.status === 'active' || roles.referee),
     },
     peopleIds: [...leaders.slice(0, 10).map((l) => l.employeeId), ...(guess?.winners.map((w) => w.employeeId) ?? [])],
+    // Everyone's right predictions so far, for «برندگان همگانی شب».
+    predictionTally: score,
   };
 }
 

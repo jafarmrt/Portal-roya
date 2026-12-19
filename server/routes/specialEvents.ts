@@ -55,6 +55,9 @@ import {
   EVENT_LIMIT_RANGE,
   eventEffects,
   eventLimits,
+  eventOverall,
+  OVERALL_FIELDS,
+  overallStandings,
   formatRankValue,
   leagueTable,
   rankingTable,
@@ -339,7 +342,21 @@ export async function eventView(ev: EventRow, viewer: Viewer) {
   const quizPart = await quizView(ev, viewer);
   const wishesPart = await wishesView(ev, viewer);
   const kidPart = await kidView(ev, viewer);
+  // «برندگان همگانی شب»: the quiz, the predictions and «این بچه کیه؟» added up (the organizers, who wrote
+  // the questions and see the photos, are not in it).
+  const overallSettings = eventOverall(ev.overall);
+  const overallRows = overallStandings(
+    { quiz: quizPart.tally, predictions: gamesPart.predictionTally, kid: kidPart.tally },
+    overallSettings,
+  ).filter((r) => !ev.organizerIds.includes(r.employeeId));
+  for (const [i, r] of overallRows.entries()) {
+    const first = overallRows.findIndex((x) => x.points === r.points && x.correct === r.correct);
+    r.rank = first + 1 || i + 1;
+  }
+  const overallShown = overallRows.slice(0, Math.max(10, overallSettings.winners));
+  const myOverall = viewer ? overallRows.find((r) => r.employeeId === viewer.id) : undefined;
   const people = await peopleById([
+    ...overallShown.map((r) => r.employeeId),
     ...awardsPart.peopleIds,
     ...funPart.peopleIds,
     ...gamesPart.peopleIds,
@@ -481,6 +498,11 @@ export async function eventView(ev: EventRow, viewer: Viewer) {
     wishes: wishesPart.wishes,
     wheel: wishesPart.wheel,
     kid: kidPart.kid,
+    overall: {
+      settings: overallSettings,
+      leaders: overallShown,
+      me: myOverall ?? null,
+    },
     serverNow: now.toISOString(),
   };
 }
@@ -727,6 +749,51 @@ specialEventsRouter.put(
     }
     const [updated] = await db.update(specialEvents).set({ effects: after, updatedAt: new Date() }).where(eq(specialEvents.id, ev.id)).returning();
     await logAction(updated, viewer.id, 'جلوه‌های صفحهٔ بزرگ عوض شد', changes.join('، '));
+    announceChange(updated);
+    res.json(await eventView(updated, viewer));
+  }),
+);
+
+/**
+ * «برندگان همگانی شب»: the organizers choose how many win and what a right prediction or a right guess of
+ * «این بچه کیه؟» is worth beside the quiz's points. The table follows at once, also on the night.
+ */
+specialEventsRouter.put(
+  '/special_events/:id/overall',
+  route(async (req, res) => {
+    const viewer = currentUser(req);
+    const ev = await eventOf(req.params.id);
+    requireOrganizer(ev, viewer);
+    const input = parse(
+      z.object(
+        Object.fromEntries(
+          OVERALL_FIELDS.map((f) => [
+            f.key,
+            z
+              .number()
+              .int()
+              .min(f.min, `«${f.label}» باید دست‌کم ${toPersianDigits(f.min)} باشد.`)
+              .max(f.max, `«${f.label}» نباید بیشتر از ${toPersianDigits(f.max)} باشد.`)
+              .optional(),
+          ]),
+        ),
+      ),
+      req.body,
+    );
+    const before = eventOverall(ev.overall);
+    const after = eventOverall({ ...ev.overall, ...(input as Partial<typeof before>) });
+    const changed = OVERALL_FIELDS.filter((f) => before[f.key] !== after[f.key]);
+    if (changed.length === 0) {
+      res.json(await eventView(ev, viewer));
+      return;
+    }
+    const [updated] = await db.update(specialEvents).set({ overall: after, updatedAt: new Date() }).where(eq(specialEvents.id, ev.id)).returning();
+    await logAction(
+      updated,
+      viewer.id,
+      'برندگان همگانی تنظیم شد',
+      changed.map((f) => `${f.label}: ${toPersianDigits(before[f.key])} ← ${toPersianDigits(after[f.key])}`).join('، '),
+    );
     announceChange(updated);
     res.json(await eventView(updated, viewer));
   }),
