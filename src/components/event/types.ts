@@ -124,6 +124,8 @@ export interface EventCompetition {
   slotMinutes: number;
   sortOrder: number;
   drawnAt: string | null;
+  /** Off once an organizer took the draw back after signup: they draw and publish it by hand. */
+  autoDraw: boolean;
   publishedAt: string | null;
   rounds: number;
   bracketVisible: boolean;

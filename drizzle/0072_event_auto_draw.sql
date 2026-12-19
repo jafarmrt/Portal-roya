@@ -1,0 +1,1 @@
+ALTER TABLE "event_competitions" ADD COLUMN "auto_draw" boolean DEFAULT true NOT NULL;

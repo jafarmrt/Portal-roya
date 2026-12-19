@@ -1190,6 +1190,9 @@ export const eventCompetitions = pgTable(
     slotMinutes: integer('slot_minutes').notNull().default(20),
     sortOrder: integer('sort_order').notNull().default(0),
     drawnAt: timestamp('drawn_at', { withTimezone: true }),
+    // Off once an organizer takes a draw back after signup closed: from then on they draw and publish by
+    // hand, so the minute job does not draw again behind them while they add someone.
+    autoDraw: boolean('auto_draw').notNull().default(true),
     // Everyone sees the bracket from here on (before it, only organizers and the jury).
     publishedAt: timestamp('published_at', { withTimezone: true }),
     championAnnouncedAt: timestamp('champion_announced_at', { withTimezone: true }),
