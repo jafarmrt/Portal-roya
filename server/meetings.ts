@@ -1,14 +1,14 @@
 import { and, eq, inArray, isNotNull, isNull, ne, or } from 'drizzle-orm';
 import { addJalaliDays } from '../shared/todos.js';
 import { jalaliToDate, toJalali, toPersianDigits } from '../shared/jalali.js';
-import { LATE_WINDOW_DAYS, type MeetingSettings, meetingSettings, shorten } from '../shared/meetings.js';
+import { type MeetingSettings, meetingSettings, shorten } from '../shared/meetings.js';
 import { managerOf, unitHeads } from '../shared/profile.js';
 import { featureVisible } from '../shared/features.js';
 import { normalizeForSearch } from '../shared/search.js';
 import type { SessionUser } from './auth.js';
 import { can } from './auth.js';
 import { db } from './db/index.js';
-import { departmentPages, employees, meetingActionOwners, meetingDecisions, meetingItems, meetingPeople, meetings, settings } from './db/schema.js';
+import { departmentPages, employees, meetingActionEvents, meetingActionOwners, meetingDecisions, meetingItems, meetingPeople, meetings, settings } from './db/schema.js';
 import { signalUser } from './events.js';
 import { featureConfig } from './features.js';
 import { createNotifications, type NotificationInput } from './notify.js';
@@ -133,6 +133,17 @@ export const signalMeeting = (userIds: (string | null | undefined)[]) => {
   for (const id of new Set(userIds)) if (id) signalUser(id, 'meetings');
 };
 
+/**
+ * Who approves a new date asked beyond the free ones: the secretary, but for the secretary's own action the chair
+ * (the secretary only when the meeting has no chair of its own).
+ */
+export const extensionDeciderId = (m: Pick<MeetingRow, 'secretaryId' | 'chairId'>, o: Pick<OwnerRow, 'responderId'>) =>
+  o.responderId && o.responderId === m.secretaryId && m.chairId && m.chairId !== m.secretaryId ? m.chairId : m.secretaryId;
+
+/** Whether the viewer decides on a waiting new date: the one above, or the person in charge for a meeting that is not confidential. */
+export const decidesExtension = (viewer: SessionUser, m: Pick<MeetingRow, 'secretaryId' | 'chairId' | 'confidential'>, o: Pick<OwnerRow, 'responderId'>) =>
+  viewer.id === extensionDeciderId(m, o) || (canManageMeetings(viewer) && !m.confidential);
+
 // A notification may go out by email too, so of a confidential meeting it says only that something happened
 // and where to look: never the text of a decision, a reason or a comment, nor the meeting's title.
 
@@ -198,11 +209,11 @@ export async function refreshSearchText(meetingId: string) {
 
 // ── Reminders ───────────────────────────────────────────────────────────────────────────────────────
 
-type ReminderKind = 'before' | 'due' | 'late' | 'manager';
+type ReminderKind = 'before' | 'due' | 'late' | 'manager' | 'extension' | 'extensionChair';
 
 interface Due {
   owner: OwnerRow;
-  meeting: Pick<MeetingRow, 'id' | 'number' | 'title' | 'secretaryId' | 'confidential'>;
+  meeting: Pick<MeetingRow, 'id' | 'number' | 'title' | 'secretaryId' | 'chairId' | 'confidential'>;
   decision: string;
 }
 
@@ -212,7 +223,7 @@ export function remindersOwed(due: string, today: string, s: MeetingSettings, se
   const late = daysBetween(due, today);
   for (const d of s.remindBeforeDays) if (late === -d) owed.push({ key: `b${d}:${due}`, kind: 'before' });
   if (late === 0) owed.push({ key: `d:${due}`, kind: 'due' });
-  if (late > 0 && late <= LATE_WINDOW_DAYS) {
+  if (late > 0 && late <= s.lateWindowDays) {
     if (late >= Math.max(1, s.secretaryAfterDays)) owed.push({ key: `s:${due}`, kind: 'late' });
     if (s.managerAfterDays > 0 && late >= s.managerAfterDays) owed.push({ key: `m:${due}`, kind: 'manager' });
   }
@@ -232,11 +243,11 @@ export async function processMeetingReminders(now = new Date()) {
   if (now.getHours() < s.remindHour) return 0;
   const today = toJalali(now);
   const rows = await db
-    .select({ owner: meetingActionOwners, meeting: { id: meetings.id, number: meetings.number, title: meetings.title, secretaryId: meetings.secretaryId, confidential: meetings.confidential }, decision: meetingDecisions.text })
+    .select({ owner: meetingActionOwners, meeting: { id: meetings.id, number: meetings.number, title: meetings.title, secretaryId: meetings.secretaryId, chairId: meetings.chairId, confidential: meetings.confidential }, decision: meetingDecisions.text })
     .from(meetingActionOwners)
     .innerJoin(meetings, eq(meetings.id, meetingActionOwners.meetingId))
     .innerJoin(meetingDecisions, eq(meetingDecisions.id, meetingActionOwners.decisionId))
-    .where(and(eq(meetings.status, 'final'), eq(meetingActionOwners.status, 'open')));
+    .where(and(eq(meetings.status, 'final'), inArray(meetingActionOwners.status, ['open', 'extension'])));
   const owed = new Map<ReminderKind, Map<string, Due[]>>();
   const add = (kind: ReminderKind, userId: string | null | undefined, d: Due) => {
     if (!userId) return;
@@ -245,7 +256,10 @@ export async function processMeetingReminders(now = new Date()) {
     owed.set(kind, byUser);
   };
   let heads: Map<string, string> | null = null;
+  const waiting = rows.filter((r) => r.owner.status === 'extension');
+  if (waiting.length) await extensionRemindersOwed(waiting, today, s, add);
   for (const row of rows) {
+    if (row.owner.status !== 'open') continue;
     const due = row.owner.dueDate;
     if (!due || !row.owner.responderId) continue;
     const keys = remindersOwed(due, today, s, row.owner.reminded);
@@ -285,17 +299,58 @@ export async function processMeetingReminders(now = new Date()) {
               ? mine
                 ? one ? `موعد اقدام گذشت: ${actionShort(one)}` : `موعد ${count} اقدام صورت‌جلسه گذشت`
                 : `${count} اقدام از جلسه‌های شما بی‌پاسخ مانده است`
-              : `${count} اقدام عقب‌افتادهٔ همکارانتان`;
+              : kind === 'extension'
+                ? one ? `درخواست تمدید منتظر تصمیم شماست: ${actionShort(one)}` : `${count} درخواست تمدید منتظر تصمیم شماست`
+                : kind === 'extensionChair'
+                  ? `${count} درخواست تمدید در جلسه‌های شما بی‌پاسخ مانده است`
+                  : `${count} اقدام عقب‌افتادهٔ همکارانتان`;
       const ask = 'بگویید انجام شد یا نه؛ اگر انجام نشده، دلیل و تاریخ تازه را بنویسید.';
       const message =
         kind === 'due' || (kind === 'late' && mine)
           ? `${one ? actionLine(one) : list.map(actionLine).join('، ')}. ${ask}`
           : list.map(actionLine).join('، ');
-      await notifyMeeting([userId], { title, message: shorten(message, 400), ...(one ? { linkId: `action:${one.owner.id}` } : { linkId: kind === 'before' || kind === 'due' || mine ? 'mine' : 'followup' }) }, s);
+      const toFollowUp = kind === 'extension' || kind === 'extensionChair' || !(kind === 'before' || kind === 'due' || mine);
+      await notifyMeeting([userId], { title, message: shorten(message, 400), ...(one ? { linkId: `action:${one.owner.id}` } : { linkId: toFollowUp ? 'followup' : 'mine' }) }, s);
       sent++;
     }
   }
   return sent;
+}
+
+/**
+ * A new date waiting for approval: the one who decides is reminded each day it waits (by the setting), and the
+ * chair is told once when it has waited the set number of days. Keys: `xs:<day>` for the daily reminder (the
+ * older ones are dropped), `xc:<day asked>` for the chair.
+ */
+async function extensionRemindersOwed(rows: Due[], today: string, s: MeetingSettings, add: (kind: ReminderKind, userId: string | null | undefined, d: Due) => void) {
+  const asked = new Map<string, string>();
+  const events = await db
+    .select({ ownerId: meetingActionEvents.ownerId, at: meetingActionEvents.createdAt })
+    .from(meetingActionEvents)
+    .where(and(inArray(meetingActionEvents.ownerId, rows.map((r) => r.owner.id)), eq(meetingActionEvents.kind, 'extension_requested')))
+    .orderBy(meetingActionEvents.createdAt);
+  for (const e of events) asked.set(e.ownerId, toJalali(e.at));
+  for (const row of rows) {
+    const day = asked.get(row.owner.id) ?? toJalali(row.owner.updatedAt);
+    const waited = daysBetween(day, today);
+    if (waited < 1) continue;
+    const decider = extensionDeciderId(row.meeting, row.owner);
+    const keys: { key: string; kind: ReminderKind; to: string | null }[] = [];
+    if (s.extensionReminders && !row.owner.reminded.includes(`xs:${today}`)) keys.push({ key: `xs:${today}`, kind: 'extension', to: decider });
+    const chair = row.meeting.chairId;
+    if (s.extensionEscalateDays > 0 && waited >= s.extensionEscalateDays && chair && chair !== decider && !row.owner.reminded.includes(`xc:${day}`)) {
+      keys.push({ key: `xc:${day}`, kind: 'extensionChair', to: chair });
+    }
+    if (keys.length === 0) continue;
+    const kept = row.owner.reminded.filter((k) => !k.startsWith('xs:'));
+    const [claimed] = await db
+      .update(meetingActionOwners)
+      .set({ reminded: [...kept, ...keys.map((k) => k.key)], updatedAt: new Date() })
+      .where(and(eq(meetingActionOwners.id, row.owner.id), eq(meetingActionOwners.updatedAt, row.owner.updatedAt), eq(meetingActionOwners.status, 'extension')))
+      .returning({ id: meetingActionOwners.id });
+    if (!claimed) continue;
+    for (const k of keys) add(k.kind, k.to, row);
+  }
 }
 
 /**

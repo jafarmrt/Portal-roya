@@ -167,9 +167,6 @@ export const OWNERS_PER_DECISION_MAX = 10;
 export const MEETING_FILES_MAX = 20;
 /** Where the files of «صورت‌جلسات» are uploaded and served from; they are kept privately, never under /uploads. */
 export const MEETING_FILES_ENDPOINT = '/api/meetings/files';
-/** A late step is only sent for actions whose date passed at most this many days ago (not years-old imports). */
-export const LATE_WINDOW_DAYS = 30;
-
 /** What the person in charge of the module can change; every number has a setting (Jafar: make things adjustable). */
 export interface MeetingSettings {
   /** Days before the due date the person responsible is reminded (several allowed, e.g. [7, 2]). */
@@ -180,8 +177,16 @@ export interface MeetingSettings {
   secretaryAfterDays: number;
   /** Days after the due date without an answer when the responsible person's manager is told (0 = never). */
   managerAfterDays: number;
+  /** Days late reminders keep going after the due date (the secretary and the manager included). */
+  lateWindowDays: number;
+  /** Minutes made final (or imported to be followed) with an action already past due: its new due date is today plus this. */
+  lateFinalizeDays: number;
   /** New dates a person may set on their own; from the next one the secretary approves. */
   freeExtensions: number;
+  /** The secretary is reminded every day of new dates waiting for their approval. */
+  extensionReminders: boolean;
+  /** Days a new date may wait before the chair is told as well (0 = never). */
+  extensionEscalateDays: number;
   /** Days the attendees have to approve the minutes; silence after that counts as approval. */
   approvalDays: number;
   /** A finished action needs a file or photo as evidence. */
@@ -238,7 +243,11 @@ export const DEFAULT_MEETING_SETTINGS: MeetingSettings = {
   remindHour: 8,
   secretaryAfterDays: 1,
   managerAfterDays: 3,
+  lateWindowDays: 30,
+  lateFinalizeDays: 7,
   freeExtensions: 1,
+  extensionReminders: true,
+  extensionEscalateDays: 3,
   approvalDays: 2,
   requireEvidence: false,
   ownersSeeMinutes: true,
@@ -283,7 +292,11 @@ export function meetingSettings(stored: Partial<MeetingSettings> | null | undefi
     remindHour: clampInt(s.remindHour, 0, 23, 8),
     secretaryAfterDays: clampInt(s.secretaryAfterDays, 0, 60, 1),
     managerAfterDays: clampInt(s.managerAfterDays, 0, 90, 3),
+    lateWindowDays: clampInt(s.lateWindowDays, 1, 365, DEFAULT_MEETING_SETTINGS.lateWindowDays),
+    lateFinalizeDays: clampInt(s.lateFinalizeDays, 1, 60, DEFAULT_MEETING_SETTINGS.lateFinalizeDays),
     freeExtensions: clampInt(s.freeExtensions, 0, 10, 1),
+    extensionReminders: s.extensionReminders === undefined ? DEFAULT_MEETING_SETTINGS.extensionReminders : Boolean(s.extensionReminders),
+    extensionEscalateDays: clampInt(s.extensionEscalateDays, 0, 30, DEFAULT_MEETING_SETTINGS.extensionEscalateDays),
     approvalDays: clampInt(s.approvalDays, 0, 30, 2),
     requireEvidence: Boolean(s.requireEvidence),
     ownersSeeMinutes: Boolean(s.ownersSeeMinutes),

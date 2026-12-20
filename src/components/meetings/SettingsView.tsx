@@ -93,12 +93,19 @@ export const SettingsView: React.FC = () => {
           <NumberField id="remind-hour" label="ساعت فرستادن یادآوری‌ها" value={s.remindHour} min={0} max={23} onChange={(n) => set({ remindHour: n })} />
           <NumberField id="sec-days" label="چند روز پس از موعد، دبیر باخبر شود" value={s.secretaryAfterDays} min={0} max={60} onChange={(n) => set({ secretaryAfterDays: n })} />
           <NumberField id="mgr-days" label="چند روز پس از موعد، مدیرِ مسئول باخبر شود" hint="صفر: مدیر باخبر نمی‌شود." value={s.managerAfterDays} min={0} max={90} onChange={(n) => set({ managerAfterDays: n })} />
+          <NumberField id="late-window" label="تا چند روز پس از موعد یادآوری ادامه یابد" hint="پس از آن یادآوری خودکار نمی‌رود؛ اقدام در «پیگیری» عقب‌افتاده می‌ماند." value={s.lateWindowDays} min={1} max={365} onChange={(n) => set({ lateWindowDays: n })} />
+          <NumberField id="late-finalize" label="موعدِ گذشته هنگام نهایی شدن: امروز + چند روز" hint="اقدامی که موعدش پیش از نهایی شدن صورت‌جلسه گذشته، این مهلت را می‌گیرد؛ موعد اول در سابقه می‌ماند." value={s.lateFinalizeDays} min={1} max={60} onChange={(n) => set({ lateFinalizeDays: n })} />
         </div>
       </div>
       <div className={`${card} p-4 space-y-4`}>
         <h3 className="text-sm font-black text-ink">تمدید، تأیید و دسترسی</h3>
         <div className="grid sm:grid-cols-2 gap-4">
           <NumberField id="free-ext" label="چند تمدید بدون تأیید دبیر" hint="از تمدید بعدی، دبیر باید تاریخ تازه را تأیید کند." value={s.freeExtensions} min={0} max={10} onChange={(n) => set({ freeExtensions: n })} />
+          <NumberField id="ext-escalate" label="تمدید منتظر تأیید: پس از چند روز رئیس جلسه هم باخبر شود" hint="صفر: فقط دبیر یادآوری می‌گیرد." value={s.extensionEscalateDays} min={0} max={30} onChange={(n) => set({ extensionEscalateDays: n })} />
+          <label className="flex items-center gap-2 text-xs font-bold text-ink-soft cursor-pointer">
+            <input type="checkbox" className="accent-red-700" checked={s.extensionReminders} onChange={(e) => set({ extensionReminders: e.target.checked })} />
+            هر روز تمدیدهای منتظر تأیید به دبیر یادآوری شود
+          </label>
           <NumberField id="approval-days" label="مهلت تأیید حاضران (روز)" hint="پس از آن، سکوت یعنی تأیید. صفر: همان روز." value={s.approvalDays} min={0} max={30} onChange={(n) => set({ approvalDays: n })} />
           <label className="flex items-center gap-2 text-xs font-bold text-ink-soft cursor-pointer">
             <input type="checkbox" className="accent-red-700" checked={s.requireEvidence} onChange={(e) => set({ requireEvidence: e.target.checked })} />

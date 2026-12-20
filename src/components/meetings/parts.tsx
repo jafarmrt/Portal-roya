@@ -88,6 +88,7 @@ export const History_: React.FC<{ events: ActionEventView[] }> = ({ events }) =>
             <li key={e.id} className="text-xs text-ink-soft leading-relaxed">
               <span className="font-bold">{ACTION_EVENT_LABELS[e.kind] ?? e.kind}</span>
               {e.by && <span className="text-muted"> · {e.by}</span>}
+              {e.onBehalf && <span className={`${pill} bg-violet-50 text-violet-900 mr-1`}>ثبت از طرف دبیر</span>}
               <span className="text-faint"> · {formatDateTime(e.at)}</span>
               {e.newDue && (
                 <span className="text-muted">

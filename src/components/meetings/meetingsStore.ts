@@ -51,6 +51,8 @@ export interface ActionEventView {
   id: string;
   kind: string;
   by: string;
+  /** Recorded by the secretary for the one who answers. */
+  onBehalf?: boolean;
   reason: string;
   oldDue: string | null;
   newDue: string | null;
@@ -65,6 +67,8 @@ export interface ActionOwnerView {
   department: string;
   responder: MeetingPerson | null;
   responderId: string | null;
+  /** The one who answers has no account here any more. */
+  responderInactive?: boolean;
   originalDue: string | null;
   dueDate: string | null;
   status: ActionStatus;
@@ -77,7 +81,7 @@ export interface ActionOwnerView {
   doneOnTime: boolean | null;
   lateDays: number;
   history: ActionEventView[];
-  can: { answer: boolean; decide: boolean; manage: boolean };
+  can: { answer: boolean; onBehalf?: boolean; decide: boolean; manage: boolean };
 }
 
 export interface ActionRow extends ActionOwnerView {

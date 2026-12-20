@@ -154,4 +154,40 @@ test.describe('meeting minutes', () => {
     await context.close();
     await admin.context.close();
   });
+
+  // An action already late when the minutes become final gets a fresh date; changing it in «پیگیری مصوبات»
+  // keeps the date unless another is picked.
+  test('a late action gets a fresh date at finalize and keeps it on a change', async ({ browser }) => {
+    const admin = await asRole(browser, 'admin');
+    const people = (await (await admin.page.request.get('/api/employees')).json()) as { id: string; username: string }[];
+    const me = people.find((p) => p.username === 'admin')!;
+    const created = await admin.page.request.post('/api/meetings', {
+      data: {
+        kind: 'internal',
+        title: 'جلسهٔ بودجهٔ انبار',
+        date: day(-10),
+        people: [{ employeeId: me.id }],
+        items: [{ title: 'انبار', decisions: [{ text: 'برآورد هزینهٔ قفسه‌بندی تازه', followUp: true, owners: [{ kind: 'person', employeeId: me.id, dueDate: day(-3) }] }] }],
+      },
+    });
+    const meeting = (await created.json()) as { id: string };
+    expect((await admin.page.request.post(`/api/meetings/${meeting.id}/finalize`)).ok()).toBe(true);
+    const mine = (await (await admin.page.request.get('/api/meetings/actions/mine')).json()) as { id: string; dueDate: string; lateDays: number; meeting: { id: string } }[];
+    const action = mine.find((a) => a.meeting.id === meeting.id)!;
+    expect(action.dueDate > day(0)).toBe(true);
+    expect(action.lateDays).toBe(0);
+
+    await admin.page.goto('/#meetings/followup');
+    const row = admin.page.locator('div', { hasText: 'برآورد هزینهٔ قفسه‌بندی تازه' }).filter({ has: admin.page.getByRole('button', { name: 'تغییر' }) }).last();
+    await row.getByRole('button', { name: 'تغییر' }).click();
+    const manage = admin.page.getByRole('dialog', { name: 'تغییر اقدام' });
+    await expect(manage).toContainText('موعد همان می‌ماند.');
+    await manage.getByRole('radio', { name: 'لغو اقدام' }).click();
+    await manage.getByLabel('دلیل').fill('قفسه‌بندی به سال بعد رفت');
+    await manage.getByRole('button', { name: 'ثبت' }).click();
+    await expect(manage).toBeHidden();
+    const after = (await (await admin.page.request.get('/api/meetings/actions?status=all')).json()) as { id: string; status: string; dueDate: string }[];
+    expect(after.find((a) => a.id === action.id)).toMatchObject({ status: 'cancelled', dueDate: action.dueDate });
+    await admin.context.close();
+  });
 });
