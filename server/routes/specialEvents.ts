@@ -398,10 +398,16 @@ export async function eventView(ev: EventRow, viewer: Viewer) {
       if (c.drawnAt && !c.publishedAt && !c.autoDraw) warnings.push(`جدول «${c.title}» منتشر نشده و پرتال خودش منتشرش نمی‌کند؛ آن را منتشر کنید.`);
     }
     for (const c of competitions) {
-      if (c.kind !== 'team' || c.drawnAt) continue;
+      if (c.kind !== 'team') continue;
       for (const e of entries.filter((x) => x.competitionId === c.id && x.status === 'in')) {
+        // After the draw, only a team that still has a match to play (someone left it on the way).
+        if (c.drawnAt && !matches.some((m) => m.competitionId === c.id && !m.done && !m.bye && (m.entryA === e.id || m.entryB === e.id))) continue;
         const count = membersOf.get(e.id)?.length ?? 0;
-        if (count < c.teamMin) warnings.push(`تیم «${e.name}» در «${c.title}» ${toPersianDigits(c.teamMin - count)} نفر کم دارد.`);
+        if (count < c.teamMin) {
+          warnings.push(
+            `تیم «${e.name}» در «${c.title}» ${toPersianDigits(c.teamMin - count)} نفر کم دارد.${c.drawnAt ? ' در فهرست تیم‌ها با «ویرایش» همکاری را اضافه کنید.' : ''}`,
+          );
+        }
       }
     }
     warnings.push(...timeClashes(competitions, matches, membersOf, people));
@@ -998,8 +1004,11 @@ const entrySchema = z.object({
   image: badge.optional(),
   // Teammates (the one signing up is the captain). An organizer may sign up anyone, also for a single entry.
   memberIds: z.array(personId).max(20).optional(),
-  // An organizer signing up others without being in the team; the first person listed leads it.
+  // An organizer signing up others without being in the team; the first person listed leads it. When an
+  // organizer changes a team with it, the list is the whole team and its first person leads it.
   forOthers: z.boolean().optional(),
+  // An organizer lets someone in beyond «مسابقهٔ هر نفر» (the page asks them first).
+  overLimit: z.boolean().optional(),
 });
 
 /** Signing up is open until the draw; organizers may still change entries during the signup phase and after. */
@@ -1037,8 +1046,10 @@ type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
  * (the waiting list counts). Checked in the transaction that saves the entry, under a lock on the event,
  * so two signups sent together cannot both get through.
  */
-async function requireCompetitionRoom(tx: Tx, ev: EventRow, competition: CompetitionRow, joining: string[], viewer: SessionUser) {
+async function requireCompetitionRoom(tx: Tx, ev: EventRow, competition: CompetitionRow, joining: string[], viewer: SessionUser, overLimit = false) {
   if (joining.length === 0) return;
+  // An organizer may make an exception (a team short of a member on the day), knowingly.
+  if (overLimit && rolesOf(ev, viewer).isOrganizer) return;
   await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`event_signup:${ev.id}`}))`);
   const limit = eventLimits(ev.limits).competitionsPerPerson;
   const rows = await tx
@@ -1135,7 +1146,7 @@ specialEventsRouter.post(
     const entryId = newId('entry');
     const ordered = memberIds.map((id) => people.find((p) => p.id === id)!);
     await db.transaction(async (tx) => {
-      await requireCompetitionRoom(tx, ev, competition, memberIds, viewer);
+      await requireCompetitionRoom(tx, ev, competition, memberIds, viewer, input.overLimit);
       await tx.insert(eventEntries).values({
         id: entryId,
         competitionId: competition.id,
@@ -1177,7 +1188,11 @@ export async function entryOf(id: string) {
   return { entry, competition, ev, memberIds: members.map((m) => m.employeeId) };
 }
 
-/** The captain (or an organizer) renames the team, changes its picture or its members. */
+/**
+ * The captain renames the team, changes its picture or its members until the draw. An organizer may change
+ * any entry at every stage (a member left the team, a player is replaced on the day): the entry keeps its
+ * place in the bracket and the results it already has.
+ */
 specialEventsRouter.patch(
   '/event_entries/:id',
   route(async (req, res) => {
@@ -1188,8 +1203,10 @@ specialEventsRouter.patch(
     if (competition.drawnAt && !organizer) throw new HttpError(400, 'قرعهٔ این مسابقه کشیده شده و تیم دیگر تغییر نمی‌کند.');
     if (!competition.drawnAt) requireSignupOpen(ev, competition, viewer);
     const input = parse(entrySchema, req.body);
+    const team = competition.kind === 'team';
+    if (!team && input.memberIds !== undefined && !organizer) throw new HttpError(403, 'جایگزینی شرکت‌کننده با برگزارکننده است.');
     const changes: Partial<EntryRow> = {};
-    if (competition.kind === 'team' && input.name !== undefined) {
+    if (team && input.name !== undefined) {
       if (!input.name) throw new HttpError(400, 'نام تیم را بنویسید.');
       if (input.name !== entry.name) {
         const sameName = await db
@@ -1200,19 +1217,30 @@ specialEventsRouter.patch(
         changes.name = input.name;
       }
     }
-    if (competition.kind === 'team' && input.image !== undefined) changes.image = input.image;
+    if (team && input.image !== undefined) changes.image = input.image;
     let added: string[] = [];
-    if (input.memberIds !== undefined && competition.kind === 'team') {
-      // The captain stays first; an organizer may replace the whole team.
-      const next = [...new Set(organizer && !input.memberIds.includes(entry.captainId) ? input.memberIds : [entry.captainId, ...input.memberIds])];
+    let removed: string[] = [];
+    let next = memberIds;
+    if (input.memberIds !== undefined) {
+      const listed = [...new Set(input.memberIds)];
+      if (!team) {
+        if (listed.length !== 1) throw new HttpError(400, 'یک همکار را به‌جای این شرکت‌کننده انتخاب کنید.');
+        next = listed;
+      } else if (organizer && (input.forOthers || !listed.includes(entry.captainId))) {
+        // An organizer sends the whole team; its first person leads it.
+        next = listed;
+      } else {
+        // The captain stays first.
+        next = [entry.captainId, ...listed.filter((id) => id !== entry.captainId)];
+      }
       if (next.length === 0) throw new HttpError(400, 'تیم بدون عضو نمی‌ماند.');
       if (next.length > competition.teamMax) throw new HttpError(400, `تیم این مسابقه حداکثر ${toPersianDigits(competition.teamMax)} نفر است.`);
       await checkMembers(ev, competition, next, entry.id);
       added = next.filter((id) => !memberIds.includes(id));
-      const removed = memberIds.filter((id) => !next.includes(id));
+      removed = memberIds.filter((id) => !next.includes(id));
       await db.transaction(async (tx) => {
         // Only those joining now: a team signed up under an earlier, larger number stays as it is.
-        await requireCompetitionRoom(tx, ev, competition, added, viewer);
+        await requireCompetitionRoom(tx, ev, competition, added, viewer, input.overLimit);
         if (removed.length > 0) {
           await tx.delete(eventEntryMembers).where(and(eq(eventEntryMembers.entryId, entry.id), inArray(eventEntryMembers.employeeId, removed)));
         }
@@ -1220,26 +1248,102 @@ specialEventsRouter.patch(
           const base = Date.now();
           await tx.insert(eventEntryMembers).values(added.map((employeeId, i) => ({ competitionId: competition.id, employeeId, entryId: entry.id, joinedAt: new Date(base + i) })));
         }
-        if (!next.includes(entry.captainId)) await tx.update(eventEntries).set({ captainId: next[0] }).where(eq(eventEntries.id, entry.id));
+        if (next[0] !== entry.captainId) await tx.update(eventEntries).set({ captainId: next[0] }).where(eq(eventEntries.id, entry.id));
       });
-      if (removed.length > 0) {
-        await createNotifications(removed.filter((id) => id !== viewer.id), {
-          ...NOTIFY,
-          title: `از تیم «${changes.name ?? entry.name}» برداشته شدید`,
-          message: `${fullName(viewer)} شما را از تیم «${changes.name ?? entry.name}» در «${competition.title}» برداشت.`,
-          linkId: competition.id,
-        });
-      }
     }
     if (Object.keys(changes).length > 0) await db.update(eventEntries).set(changes).where(eq(eventEntries.id, entry.id));
-    if (added.length > 0) {
-      await createNotifications(added.filter((id) => id !== viewer.id), {
+    const teamName = changes.name ?? entry.name;
+    if (removed.length > 0) {
+      await createNotifications(removed.filter((id) => id !== viewer.id), {
         ...NOTIFY,
-        title: `شما در تیم «${changes.name ?? entry.name}» هستید`,
-        message: `${fullName(viewer)} شما را به تیم «${changes.name ?? entry.name}» در «${competition.title}» اضافه کرد. اگر نمی‌خواهید، در صفحهٔ رویداد «خروج از تیم» را بزنید.`,
+        title: team ? `از تیم «${teamName}» برداشته شدید` : `جای شما در «${competition.title}» به همکار دیگری رسید`,
+        message: team
+          ? `${fullName(viewer)} شما را از تیم «${teamName}» در «${competition.title}» برداشت.`
+          : `${fullName(viewer)} همکار دیگری را به‌جای شما در «${competition.title}» گذاشت.`,
         linkId: competition.id,
       });
     }
+    if (added.length > 0) {
+      await createNotifications(added.filter((id) => id !== viewer.id), {
+        ...NOTIFY,
+        title: team ? `شما در تیم «${teamName}» هستید` : `شما در «${competition.title}» هستید`,
+        message: team
+          ? `${fullName(viewer)} شما را به تیم «${teamName}» در «${competition.title}» اضافه کرد.${competition.drawnAt ? ' بازی‌های تیم در صفحهٔ رویداد است.' : ' اگر نمی‌خواهید، در صفحهٔ رویداد «خروج از تیم» را بزنید.'}`
+          : `${fullName(viewer)} شما را به‌جای شرکت‌کنندهٔ قبلی در «${competition.title}» گذاشت.${competition.drawnAt ? ' بازی‌هایش حالا مال شماست.' : ''}`,
+        linkId: competition.id,
+      });
+    }
+    // The rest of the team hears of who came and went, when someone else changed it.
+    const stayed = next.filter((id) => memberIds.includes(id) && id !== viewer.id);
+    if (team && (added.length > 0 || removed.length > 0) && stayed.length > 0) {
+      const people = await db.select().from(employees).where(inArray(employees.id, [...added, ...removed]));
+      const names = (ids: string[]) => people.filter((p) => ids.includes(p.id)).map(fullName).join('، ');
+      await createNotifications(stayed, {
+        ...NOTIFY,
+        title: `تیم «${teamName}» تغییر کرد`,
+        message: [added.length > 0 ? `${names(added)} به تیم آمد` : '', removed.length > 0 ? `${names(removed)} از تیم رفت` : ''].filter(Boolean).join('؛ ') + '.',
+        linkId: competition.id,
+      });
+    }
+    if (organizer && entry.captainId !== viewer.id && (added.length > 0 || removed.length > 0 || Object.keys(changes).length > 0)) {
+      const people = await db.select().from(employees).where(inArray(employees.id, [...added, ...removed]));
+      const names = (ids: string[]) => people.filter((p) => ids.includes(p.id)).map(fullName).join('، ');
+      const detail = [
+        changes.name ? `نام: «${entry.name}» ← «${changes.name}»` : '',
+        added.length > 0 ? `آمد: ${names(added)}` : '',
+        removed.length > 0 ? `رفت: ${names(removed)}` : '',
+      ]
+        .filter(Boolean)
+        .join('، ');
+      await logAction(ev, viewer.id, team ? 'تیم ویرایش شد' : 'شرکت‌کننده جایگزین شد', `${competition.title}: ${team ? `«${entry.name}»` : ''}${detail ? ` ${detail}` : ''}`.trim());
+    }
+    announceChange(ev);
+    res.json(await eventView(ev, viewer));
+  }),
+);
+
+/**
+ * «جایگزینی با فهرست انتظار»: after the draw, an entry from the waiting list takes the place in the bracket
+ * of one that cannot come (its matches, played or not, and its results become the newcomer's).
+ */
+specialEventsRouter.post(
+  '/event_entries/:id/replace',
+  route(async (req, res) => {
+    const viewer = currentUser(req);
+    const { entry, competition, ev, memberIds } = await entryOf(req.params.id);
+    requireOrganizer(ev, viewer);
+    const { byEntryId } = parse(z.object({ byEntryId: z.string().min(1).max(64) }), req.body);
+    if (!competition.drawnAt) throw new HttpError(400, 'پیش از قرعه، با کنار رفتن یک ثبت‌نام، نفر اول فهرست انتظار خودش جایش را می‌گیرد.');
+    if (entry.status !== 'in') throw new HttpError(400, 'فقط جای کسی که در جدول است را می‌توان داد.');
+    const by = await entryOf(byEntryId);
+    if (by.competition.id !== competition.id || by.entry.status !== 'waitlist') throw new HttpError(400, 'جایگزین باید از فهرست انتظار همین مسابقه باشد.');
+    await db.transaction(async (tx) => {
+      // The waiting one leaves the list and its people move into the place in the bracket.
+      await tx.delete(eventEntries).where(eq(eventEntries.id, by.entry.id));
+      await tx.delete(eventEntryMembers).where(eq(eventEntryMembers.entryId, entry.id));
+      const base = Date.now();
+      await tx.insert(eventEntryMembers).values(by.memberIds.map((employeeId, i) => ({ competitionId: competition.id, employeeId, entryId: entry.id, joinedAt: new Date(base + i) })));
+      await tx
+        .update(eventEntries)
+        .set({ name: by.entry.name, image: by.entry.image, photo: by.entry.photo, photoAt: by.entry.photoAt, captainId: by.entry.captainId })
+        .where(eq(eventEntries.id, entry.id));
+    });
+    const team = competition.kind === 'team';
+    const people = await db.select().from(employees).where(inArray(employees.id, [...memberIds, ...by.memberIds]));
+    const label = (row: EntryRow, ids: string[]) => entryLabel(competition, row, people.filter((p) => ids.includes(p.id)));
+    await createNotifications(memberIds.filter((id) => id !== viewer.id && !by.memberIds.includes(id)), {
+      ...NOTIFY,
+      title: `جای ${team ? `تیم «${entry.name}»` : 'شما'} در «${competition.title}» به فهرست انتظار رسید`,
+      message: `${fullName(viewer)} ${label(by.entry, by.memberIds)} را از فهرست انتظار به‌جای ${team ? 'تیم شما' : 'شما'} در جدول گذاشت.`,
+      linkId: competition.id,
+    });
+    await createNotifications(by.memberIds.filter((id) => id !== viewer.id), {
+      ...NOTIFY,
+      title: `از فهرست انتظار به «${competition.title}» آمدید`,
+      message: `${team ? `تیم «${by.entry.name}»` : 'شما'} جای ${label(entry, memberIds)} را در جدول گرفت؛ بازی‌ها در صفحهٔ رویداد است.`,
+      linkId: competition.id,
+    });
+    await logAction(ev, viewer.id, 'جایگزینی با فهرست انتظار', `${competition.title}: ${label(by.entry, by.memberIds)} به‌جای ${label(entry, memberIds)}`);
     announceChange(ev);
     res.json(await eventView(ev, viewer));
   }),

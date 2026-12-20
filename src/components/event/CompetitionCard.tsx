@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import toast from 'react-hot-toast';
-import { ChevronDown, Crown, LogOut, Pencil, Trash2, UserPlus, Users } from 'lucide-react';
+import { ArrowLeftRight, ChevronDown, Crown, LogOut, Pencil, Trash2, UserPlus, Users } from 'lucide-react';
 import { usePortal } from '../../context/PortalContext';
 import { primaryButtonClass, secondaryButtonClass } from '../common/Modal';
 import { MatchCard } from './Bracket';
@@ -14,7 +14,7 @@ import { FileUpload, IMAGE_ACCEPT } from '../common/FileUpload';
 import { EntryPicture, api, entryName, knockedOut, nextMatchOf, useEventAction } from './eventUi';
 import { FORMATS, RANK_BY, SCORINGS, STAGE_POLICIES, TIE_RULES, competitionLimitText, competitionsOf, teamPhotoOpen } from '../../../shared/specialEvents';
 import { toPersianDigits } from '../../lib/jalali';
-import type { EventCompetition, EventMatch, EventView } from './types';
+import type { EventCompetition, EventEntry, EventMatch, EventView } from './types';
 
 const label = <T extends string>(list: readonly { id: T; label: string }[], id: T) => list.find((x) => x.id === id)?.label ?? '';
 
@@ -27,6 +27,9 @@ export const CompetitionCard: React.FC<{ view: EventView; competition: EventComp
   const [resultFor, setResultFor] = useState<EventMatch | null>(null);
   const [objectionFor, setObjectionFor] = useState<EventMatch | null>(null);
   const [showEntries, setShowEntries] = useState(false);
+  // An organizer changing any entry, at any stage, or giving its place to one on the waiting list.
+  const [editEntry, setEditEntry] = useState<EventEntry | null>(null);
+  const [replaceFor, setReplaceFor] = useState<string | null>(null);
   const [photoFor, setPhotoFor] = useState<string | null>(null);
   const teamPhoto = useTeamPhoto();
   const me = currentUser?.id;
@@ -241,11 +244,37 @@ export const CompetitionCard: React.FC<{ view: EventView; competition: EventComp
                   <div className="flex-1 min-w-0">
                     <p className="text-xs font-bold text-ink truncate">{entryName(e, view.people)}</p>
                     {team && <p className="text-[11px] text-muted truncate">{e.members.map((id) => view.people[id]?.name ?? '').join('، ')}</p>}
+                    {team && roles.isOrganizer && e.status === 'in' && e.members.length < competition.teamMin && (
+                      <p className="text-[11px] text-amber-800">{toPersianDigits(competition.teamMin - e.members.length)} نفر کم دارد</p>
+                    )}
                     {e.status === 'waitlist' && <p className="text-[11px] text-amber-800">انتظار، نفر {toPersianDigits(e.waitlistPosition ?? 0)}</p>}
                   </div>
                   {e.photo && (
                     <button type="button" onClick={() => setPhotoFor(e.id)} className="shrink-0" aria-label={`عکس گروه ${entryName(e, view.people)}`}>
                       <img src={e.photo} alt="" loading="lazy" className="w-10 h-10 rounded-lg object-cover border border-line" />
+                    </button>
+                  )}
+                  {roles.isOrganizer && (
+                    <button
+                      type="button"
+                      onClick={() => setEditEntry(e)}
+                      className="p-1.5 rounded-lg hover:bg-surface text-muted"
+                      aria-label={`${team ? 'ویرایش تیم' : 'جایگزینی'} ${entryName(e, view.people)}`}
+                      title={team ? 'ویرایش تیم: افزودن، برداشتن یا جایگزینی عضو' : 'جایگزینی با همکار دیگر'}
+                    >
+                      <Pencil className="w-3.5 h-3.5" />
+                    </button>
+                  )}
+                  {roles.isOrganizer && competition.drawnAt && e.status === 'in' && waiting.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => setReplaceFor((v) => (v === e.id ? null : e.id))}
+                      aria-expanded={replaceFor === e.id}
+                      className="p-1.5 rounded-lg hover:bg-surface text-muted"
+                      aria-label={`جایگزینی ${entryName(e, view.people)} با فهرست انتظار`}
+                      title="جایگزینی با فهرست انتظار"
+                    >
+                      <ArrowLeftRight className="w-3.5 h-3.5" />
                     </button>
                   )}
                   {roles.isOrganizer && !competition.drawnAt && (
@@ -259,6 +288,28 @@ export const CompetitionCard: React.FC<{ view: EventView; competition: EventComp
                     >
                       <Trash2 className="w-3.5 h-3.5" />
                     </button>
+                  )}
+                  {replaceFor === e.id && (
+                    <div className="basis-full p-2 rounded-lg bg-surface space-y-1.5">
+                      <p className="text-[11px] text-ink-soft">چه کسی از فهرست انتظار جای «{entryName(e, view.people)}» را در جدول بگیرد؟ بازی‌ها و نتیجه‌هایش به او می‌رسد.</p>
+                      <div className="flex flex-wrap gap-1.5">
+                        {waiting.map((w) => (
+                          <button
+                            key={w.id}
+                            type="button"
+                            className={`${secondaryButtonClass} text-[11px]`}
+                            onClick={() => {
+                              if (!window.confirm(`«${entryName(w, view.people)}» به‌جای «${entryName(e, view.people)}» در جدول بیاید؟ همه باخبر می‌شوند.`)) return;
+                              void run(() => api.post(`/api/event_entries/${e.id}/replace`, { byEntryId: w.id }), 'جایگزین شد.').then((r) => {
+                                if (r) setReplaceFor(null);
+                              });
+                            }}
+                          >
+                            {entryName(w, view.people)}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
                   )}
                   {/* On the night an organizer often takes the photo of each team with their own phone. */}
                   {team && roles.isOrganizer && teamPhotoOpen(event.phase) && e.id !== myEntry?.id && (
@@ -302,6 +353,7 @@ export const CompetitionCard: React.FC<{ view: EventView; competition: EventComp
         <TeamModal view={view} competition={competition} forOthers={teamModal === 'others'} onClose={() => setTeamModal(null)} />
       )}
       {teamModal === 'edit' && myEntry && <TeamModal view={view} competition={competition} entry={myEntry} onClose={() => setTeamModal(null)} />}
+      {editEntry && <TeamModal view={view} competition={competition} entry={editEntry} asOrganizer onClose={() => setEditEntry(null)} />}
       {editing && <CompetitionFormModal eventId={event.id} competition={competition} onClose={() => setEditing(false)} />}
       {photoFor &&
         (() => {
