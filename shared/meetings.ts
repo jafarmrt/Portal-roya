@@ -1,4 +1,5 @@
 import { toLatinDigits, toPersianDigits } from './jalali.js';
+import { addJalaliDays } from './todos.js';
 
 // «صورت‌جلسات»: meetings, their minutes and the actions decided in them. A meeting is internal (between
 // colleagues) or external (with another company, a customer or a contractor); each kind has its own numbers.
@@ -32,6 +33,34 @@ export const ATTENDANCE = [
 ] as const;
 export type Attendance = (typeof ATTENDANCE)[number]['id'];
 export const attendanceLabel = (id: string) => ATTENDANCE.find((a) => a.id === id)?.label ?? id;
+
+/** An invited attendee's answer to the invitation: coming or not. */
+export type Rsvp = 'none' | 'yes' | 'no';
+
+/** How often the meetings of a series («کمیته») are held; the next date is suggested from it. */
+export const SERIES_RECURRENCES = [
+  { id: 'none', label: 'بدون دورهٔ ثابت', days: 0 },
+  { id: 'weekly', label: 'هفتگی', days: 7 },
+  { id: 'biweekly', label: 'دو هفته یک بار', days: 14 },
+  { id: 'monthly', label: 'ماهانه', days: 0 },
+] as const;
+export type SeriesRecurrence = (typeof SERIES_RECURRENCES)[number]['id'];
+export const recurrenceLabel = (id: string) => SERIES_RECURRENCES.find((r) => r.id === id)?.label ?? id;
+
+/** The suggested date of a series' next meeting: a week, two weeks or the same day of the next Jalali month. */
+export function nextSeriesDate(last: string, recurrence: string) {
+  const r = SERIES_RECURRENCES.find((x) => x.id === recurrence);
+  if (!r || r.id === 'none') return null;
+  if (r.days > 0) return addJalaliDays(last, r.days);
+  const [y, m, d] = last.split('/').map(Number);
+  if (!y || !m || !d) return null;
+  const ny = m === 12 ? y + 1 : y;
+  const nm = m === 12 ? 1 : m + 1;
+  const max = nm <= 6 ? 31 : nm <= 11 ? 30 : 29;
+  return `${ny}/${String(nm).padStart(2, '0')}/${String(Math.min(d, max)).padStart(2, '0')}`;
+}
+
+export const SERIES_MEMBERS_MAX = 60;
 
 /** An attendee's answer to the minutes while they wait for approval. */
 export type Approval = 'none' | 'pending' | 'approved' | 'commented';
@@ -69,6 +98,63 @@ export const ACTION_EVENT_LABELS: Record<string, string> = {
   imported: 'از اکسل وارد شد',
   note: 'یادداشت پیشرفت',
 };
+
+// ── The big screen of the meeting room ──────────────────────────────────────────────────────────────
+// The TV in the meeting room opens the portal at #screen like the special event's big screen: it shows a
+// 4-digit code, the secretary types it in the meeting, and from then on the screen only reads that meeting.
+
+export const MEETING_SCREEN_SCENES = [
+  { id: 'agenda', label: 'دستور جلسه', hint: 'موضوع‌های جلسه؛ موضوعِ در حال بحث پررنگ است.' },
+  { id: 'topic', label: 'موضوع در حال بحث', hint: 'یک موضوع، بزرگ، با مصوبه‌هایش.' },
+  { id: 'actions', label: 'اقدام‌های این جلسه', hint: 'مصوبه‌های نیازمند پیگیری، مسئول و موعد.' },
+  { id: 'followup', label: 'پیگیری جلسه‌های قبل', hint: 'اقدام‌های بازِ جلسه‌های پیشین؛ دیرکردها قرمز.' },
+  { id: 'auto', label: 'خودکار', hint: 'دستور جلسه، اقدام‌ها و پیگیری‌ها به نوبت.' },
+] as const;
+export type MeetingScreenScene = (typeof MEETING_SCREEN_SCENES)[number]['id'];
+
+export interface MeetingScreenState {
+  scene: MeetingScreenScene;
+  /** The topic being discussed now (highlighted on «دستور جلسه», shown on «موضوع در حال بحث»). */
+  itemId: string | null;
+  /** Grows on every change, so the screen knows the remote moved. */
+  version: number;
+}
+export const DEFAULT_MEETING_SCREEN: MeetingScreenState = { scene: 'agenda', itemId: null, version: 0 };
+
+/** Which earlier open actions the screen lists: none, those of earlier meetings of the same series, or every open action of the people present. */
+export const SCREEN_FOLLOW_UPS = [
+  { id: 'none', label: 'هیچ' },
+  { id: 'series', label: 'جلسه‌های قبلیِ همان سری (یا هم‌عنوان)' },
+  { id: 'attendees', label: 'اقدام‌های بازِ حاضران این جلسه' },
+] as const;
+export type ScreenFollowUp = (typeof SCREEN_FOLLOW_UPS)[number]['id'];
+/** Earlier open actions on one screen at most. */
+export const SCREEN_FOLLOW_UP_MAX = 80;
+
+/**
+ * The title that ties a meeting to its series: «جلسه هفتگی فروش ۱۲» and «جلسهٔ هفتگی فروش - ۱۳» are one
+ * series. Digits, dates, punctuation and «شماره» are dropped; ی/ک, ه/ۀ and half-spaces are one spelling.
+ */
+export function meetingSeriesKey(title: string) {
+  return toLatinDigits(title)
+    .toLowerCase()
+    .replace(/ي/g, 'ی')
+    .replace(/ك/g, 'ک')
+    .replace(/[ۀة]/g, 'ه')
+    .replace(/\s?[\u064B-\u065F\u0670\u0654]/g, '')
+    .replace(/[\u200c\u200e\u200f]/g, ' ')
+    .replace(/\d+/g, ' ')
+    .replace(/[^\p{L}\s]/gu, ' ')
+    .replace(/(^|\s)(شماره|نوبت|ش)(?=\s|$)/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+/** The page a long list is on after `elapsedSec` seconds, when each page stays `rotateSec`. */
+export function screenPage(count: number, perPage: number, elapsedSec: number, rotateSec: number) {
+  const pages = Math.max(1, Math.ceil(count / Math.max(1, perPage)));
+  return { page: Math.floor(Math.max(0, elapsedSec) / Math.max(1, rotateSec)) % pages, pages };
+}
 
 export const MEETING_TITLE_MAX = 200;
 export const MEETING_TEXT_MAX = 5000;
@@ -117,6 +203,20 @@ export interface MeetingSettings {
   ocrDpi: number;
   /** Seconds one page may take before it is given up. */
   ocrPageTimeout: number;
+  /** Days before an invited meeting when its attendees are reminded (0 = no reminder). */
+  meetingReminderDays: number;
+  /** Earlier meetings of a series whose open actions are brought into the next one ("follow-up of the last meetings"); 0 = all. */
+  carryOverMeetings: number;
+  /** The big screen of the meeting room: which earlier open actions it lists under «پیگیری جلسه‌های قبل». */
+  screenFollowUp: ScreenFollowUp;
+  /** Seconds each page (and each scene in «خودکار») stays on the big screen before the next. */
+  screenRotateSeconds: number;
+  /** Rows of actions on one page of the big screen. */
+  screenRowsPerPage: number;
+  /** The big screen shows who is responsible for each action. */
+  screenShowOwners: boolean;
+  /** Hours a paired big screen keeps showing the meeting before it asks for a new code. */
+  screenHours: number;
 }
 
 export const DEFAULT_MEETING_SETTINGS: MeetingSettings = {
@@ -139,6 +239,13 @@ export const DEFAULT_MEETING_SETTINGS: MeetingSettings = {
   ocrMaxPages: 20,
   ocrDpi: 300,
   ocrPageTimeout: 120,
+  meetingReminderDays: 1,
+  carryOverMeetings: 0,
+  screenFollowUp: 'series',
+  screenRotateSeconds: 20,
+  screenRowsPerPage: 7,
+  screenShowOwners: true,
+  screenHours: 12,
 };
 
 const clampInt = (value: unknown, min: number, max: number, fallback: number) => {
@@ -168,6 +275,13 @@ export function meetingSettings(stored: Partial<MeetingSettings> | null | undefi
     ocrMaxPages: clampInt(s.ocrMaxPages, 1, 200, DEFAULT_MEETING_SETTINGS.ocrMaxPages),
     ocrDpi: clampInt(s.ocrDpi, 100, 600, DEFAULT_MEETING_SETTINGS.ocrDpi),
     ocrPageTimeout: clampInt(s.ocrPageTimeout, 10, 900, DEFAULT_MEETING_SETTINGS.ocrPageTimeout),
+    meetingReminderDays: clampInt(s.meetingReminderDays, 0, 14, 1),
+    carryOverMeetings: clampInt(s.carryOverMeetings, 0, 50, 0),
+    screenFollowUp: SCREEN_FOLLOW_UPS.some((f) => f.id === s.screenFollowUp) ? s.screenFollowUp : DEFAULT_MEETING_SETTINGS.screenFollowUp,
+    screenRotateSeconds: clampInt(s.screenRotateSeconds, 5, 600, 20),
+    screenRowsPerPage: clampInt(s.screenRowsPerPage, 3, 20, 7),
+    screenShowOwners: s.screenShowOwners === undefined ? true : Boolean(s.screenShowOwners),
+    screenHours: clampInt(s.screenHours, 1, 72, 12),
   };
 }
 

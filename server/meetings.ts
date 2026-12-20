@@ -1,4 +1,4 @@
-import { and, eq, inArray, or } from 'drizzle-orm';
+import { and, eq, inArray, isNotNull, isNull, ne, or } from 'drizzle-orm';
 import { addJalaliDays } from '../shared/todos.js';
 import { jalaliToDate, toJalali, toPersianDigits } from '../shared/jalali.js';
 import { LATE_WINDOW_DAYS, type MeetingSettings, meetingSettings, shorten } from '../shared/meetings.js';
@@ -37,11 +37,13 @@ export interface Involvement {
   listed: boolean;
   /** Answers one of its actions. */
   responder: boolean;
+  /** Their place on the list, when they are on it. */
+  role: 'attendee' | 'informed' | null;
 }
 
 export async function involvementOf(viewerId: string, meeting: MeetingRow): Promise<Involvement> {
   const [listed, responder] = await Promise.all([
-    db.select({ id: meetingPeople.id }).from(meetingPeople).where(and(eq(meetingPeople.meetingId, meeting.id), eq(meetingPeople.employeeId, viewerId))).limit(1),
+    db.select({ id: meetingPeople.id, role: meetingPeople.role }).from(meetingPeople).where(and(eq(meetingPeople.meetingId, meeting.id), eq(meetingPeople.employeeId, viewerId))).limit(1),
     db
       .select({ id: meetingActionOwners.id })
       .from(meetingActionOwners)
@@ -54,6 +56,7 @@ export async function involvementOf(viewerId: string, meeting: MeetingRow): Prom
     creator: meeting.createdById === viewerId,
     listed: listed.length > 0,
     responder: responder.length > 0,
+    role: listed[0]?.role ?? null,
   };
 }
 
@@ -63,6 +66,8 @@ export interface MeetingAccess {
   full: boolean;
   edit: boolean;
   finalize: boolean;
+  /** An invited colleague before the minutes are written: sees the invitation (when, where, agenda), not the draft. */
+  invitation: boolean;
 }
 
 /**
@@ -75,11 +80,13 @@ export function accessOf(viewer: SessionUser, meeting: MeetingRow, inv: Involvem
   const manager = canManageMeetings(viewer) && !meeting.confidential;
   const own = inv.secretary || inv.chair || inv.creator;
   const draft = meeting.status === 'draft';
-  const view = own || manager || (!draft && (inv.listed || inv.responder));
+  const invitation = draft && Boolean(meeting.invitedAt) && inv.listed && !own && !manager;
+  const view = own || manager || (!draft && (inv.listed || inv.responder)) || invitation;
   const full = own || manager || inv.listed || (!draft && inv.responder && s.ownersSeeMinutes && !meeting.confidential);
   const open = meeting.status !== 'cancelled';
   return {
     view,
+    invitation,
     full: view && full,
     edit: open && (inv.secretary || (draft && inv.creator) || manager),
     finalize: open && meeting.status !== 'final' && (inv.secretary || inv.chair || manager),
@@ -307,4 +314,98 @@ export async function namesOf(ids: (string | null | undefined)[]) {
     .from(employees)
     .where(inArray(employees.id, list));
   return new Map(rows.map((r) => [r.id, { id: r.id, name: fullName(r), avatarUrl: r.avatarUrl, position: r.position, department: r.department }]));
+}
+
+/** «۱۴۰۵/۰۹/۲۰ ساعت ۱۰:۰۰ تا ۱۱:۳۰، اتاق جلسات» */
+export function meetingWhen(m: Pick<MeetingRow, 'date' | 'startTime' | 'endTime' | 'place' | 'location'>) {
+  const time = m.startTime ? ` ساعت ${m.startTime}${m.endTime ? ` تا ${m.endTime}` : ''}` : '';
+  const where = [m.place, m.location].filter(Boolean).join('، ');
+  return toPersianDigits(`${m.date ?? ''}${time}${where ? `، ${where}` : ''}`);
+}
+
+/**
+ * The day before an invited meeting (by the setting), its attendees who did not decline, its secretary and
+ * its chair are reminded once; a new date reminds them again.
+ */
+export async function processMeetingInviteReminders(now = new Date()) {
+  const s = await loadMeetingSettings();
+  if (s.meetingReminderDays <= 0 || now.getHours() < s.remindHour) return 0;
+  const day = addJalaliDays(toJalali(now), s.meetingReminderDays);
+  const due = await db.select().from(meetings).where(and(eq(meetings.date, day), isNotNull(meetings.invitedAt), ne(meetings.status, 'cancelled')));
+  let sent = 0;
+  for (const m of due) {
+    if (m.remindedFor === day) continue;
+    const [claimed] = await db
+      .update(meetings)
+      .set({ remindedFor: day })
+      .where(and(eq(meetings.id, m.id), or(isNull(meetings.remindedFor), ne(meetings.remindedFor, day))))
+      .returning({ id: meetings.id });
+    if (!claimed) continue;
+    const people = await db
+      .select({ id: meetingPeople.employeeId })
+      .from(meetingPeople)
+      .where(and(eq(meetingPeople.meetingId, m.id), eq(meetingPeople.role, 'attendee'), ne(meetingPeople.rsvp, 'no')));
+    await notifyMeeting([...people.map((p) => p.id), m.secretaryId, m.chairId], {
+      title: s.meetingReminderDays === 1 ? `یادآوری: جلسهٔ «${shorten(m.title, 50)}» فرداست` : `یادآوری جلسهٔ «${shorten(m.title, 50)}»`,
+      message: meetingWhen(m),
+      linkId: m.id,
+    }, s);
+    sent++;
+  }
+  return sent;
+}
+
+/**
+ * The viewer's meetings as entries of the portal calendar: those they write or chair, and those they are
+ * invited to (or whose minutes they are on). Old meetings brought in from the Excel files stay off it.
+ */
+export async function calendarMeetingsFor(viewerId: string) {
+  const listed = db.select({ id: meetingPeople.meetingId }).from(meetingPeople).where(eq(meetingPeople.employeeId, viewerId));
+  const rows = await db
+    .select()
+    .from(meetings)
+    .where(
+      and(
+        ne(meetings.status, 'cancelled'),
+        isNotNull(meetings.date),
+        isNull(meetings.importId),
+        or(
+          eq(meetings.secretaryId, viewerId),
+          eq(meetings.chairId, viewerId),
+          eq(meetings.createdById, viewerId),
+          and(inArray(meetings.id, listed), or(ne(meetings.status, 'draft'), isNotNull(meetings.invitedAt))),
+        ),
+      ),
+    );
+  const mine = rows.length
+    ? await db
+        .select({ meetingId: meetingPeople.meetingId, role: meetingPeople.role, rsvp: meetingPeople.rsvp })
+        .from(meetingPeople)
+        .where(and(eq(meetingPeople.employeeId, viewerId), inArray(meetingPeople.meetingId, rows.map((r) => r.id))))
+    : [];
+  return rows.map((m) => {
+    const me = mine.find((x) => x.meetingId === m.id);
+    return {
+      id: `meeting:${m.id}`,
+      meetingId: m.id,
+      title: m.title,
+      date: m.date as string,
+      type: 'meeting' as const,
+      description: m.confidential ? '' : shorten(m.agenda, 400),
+      time: m.startTime ?? undefined,
+      endTime: m.endTime ?? undefined,
+      location: [m.place, m.location].filter(Boolean).join('، ') || undefined,
+      createdAt: m.createdAt.toISOString(),
+      targetDepartments: [],
+      targetLocations: [],
+      targetRoles: [],
+      targetUserIds: [],
+      targetUserCount: 0,
+      notify: false,
+      rsvp: false,
+      forMe: true,
+      myRsvp: me?.rsvp === 'yes' ? true : me?.rsvp === 'no' ? false : null,
+      meetingRole: me?.role ?? null,
+    };
+  });
 }

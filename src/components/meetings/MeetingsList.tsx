@@ -90,9 +90,12 @@ export const MeetingsList: React.FC<{ filters: MeetingFilters; onFilters: (f: Me
                     <KindPill kind={m.kind} confidential={m.confidential} />
                     <MeetingStatusPill status={m.status} />
                     {m.myApproval === 'pending' && <span className={`${pill} bg-amber-400 text-amber-950`}>منتظر تأیید شما</span>}
+                    {m.toRead && <span className={`${pill} bg-violet-200 text-violet-950`}>رونوشت برای مطالعهٔ شما</span>}
+                    {m.status === 'draft' && m.invited && m.myRole === 'attendee' && m.myRsvp === 'none' && <span className={`${pill} bg-sky-200 text-sky-950`}>دعوت: پاسخ دهید</span>}
+                    {m.status === 'draft' && m.invited && !m.myRole && <span className={`${pill} bg-sky-50 text-sky-900`}>دعوت فرستاده شد</span>}
                   </div>
                   <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted">
-                    {m.date && <span>{toPersianDigits(m.date)}</span>}
+                    {m.date && <span>{toPersianDigits(m.date)}{m.startTime ? ` · ${toPersianDigits(m.startTime)}` : ''}</span>}
                     {m.location && <span>{m.location}</span>}
                     {m.party && <span>با {m.party}</span>}
                     {m.hostDepartment && <span>میزبان: {m.hostDepartment}</span>}

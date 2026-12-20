@@ -13,7 +13,7 @@ import { processEventReminders } from './routes/calendar.js';
 import { processTrainingReminders } from './routes/trainings.js';
 import { processTodoReminders } from './routes/todos.js';
 import { processTaskOverdue, processTaskReminders } from './routes/tasks.js';
-import { processMeetingReminders, processMeetingReviews } from './meetings.js';
+import { processMeetingInviteReminders, processMeetingReminders, processMeetingReviews } from './meetings.js';
 import { processRecruitmentReminders } from './routes/recruitment.js';
 import { processHrReminders } from './routes/hr.js';
 import { processCaseReminders } from './routes/hrCases.js';
@@ -169,6 +169,7 @@ export function startScheduler() {
     processTaskOverdue().catch((err) => console.error('Task overdue reminder error:', err));
     processMeetingReminders().catch((err) => console.error('Meeting reminder error:', err));
     processMeetingReviews().catch((err) => console.error('Meeting review error:', err));
+    processMeetingInviteReminders().catch((err) => console.error('Meeting invitation reminder error:', err));
     processRecruitmentReminders().catch((err) => console.error('Recruitment reminder error:', err));
     processHrReminders().catch((err) => console.error('HR services reminder error:', err));
     processCaseReminders().catch((err) => console.error('HR managers\' forms reminder error:', err));

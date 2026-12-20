@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { BellOff, BellRing, CalendarPlus, Check, Download, GraduationCap, ListChecks, MapPin, Pencil, Trash2, Users, X } from 'lucide-react';
+import { BellOff, BellRing, CalendarPlus, Check, Download, GraduationCap, ListChecks, MapPin, Pencil, ScrollText, Trash2, Users, X } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { usePortal } from '../../context/PortalContext';
 import { api, errorMessage } from '../../lib/api';
@@ -26,6 +26,44 @@ const choiceClass = (active: boolean, yes: boolean) =>
   }`;
 
 const linkClass = 'flex items-center gap-1.5 text-xs font-bold hover:underline';
+
+/** One of the person's meetings («صورت‌جلسات») on the calendar: it is answered and edited in the meetings part. */
+const MeetingEntry: React.FC<{ event: CalendarEvent; when: string; onClose: () => void }> = ({ event, when, onClose }) => {
+  const { setActiveTab } = usePortal();
+  const answer = event.myRsvp === true ? 'شرکت می‌کنید' : event.myRsvp === false ? 'شرکت نمی‌کنید' : event.meetingRole === 'attendee' ? 'هنوز به دعوت پاسخ نداده‌اید' : '';
+  return (
+    <Modal title={event.title} subtitle={when} icon={<TypeIcon type={event.type} />} onClose={onClose} size="md">
+      <div className="space-y-4">
+        <div className="flex flex-wrap items-center gap-2 text-xs">
+          <span className={`font-bold px-2 py-0.5 rounded-full ${typeChipClass(event.type)}`}>{TYPE_LABELS[event.type]}</span>
+          {event.meetingRole === 'informed' && <span className="text-muted">رونوشت صورت‌جلسه برای شما</span>}
+          {answer && <span className="text-muted">{answer}</span>}
+        </div>
+        {event.location && (
+          <p className="flex items-center gap-1.5 text-xs text-ink">
+            <MapPin className="w-4 h-4 text-faint" /> {event.location}
+          </p>
+        )}
+        {event.description && <p className="text-sm text-ink-soft leading-relaxed whitespace-pre-line">{event.description}</p>}
+        <div className="flex flex-wrap items-center gap-x-5 gap-y-3 pt-3 border-t border-surface-strong">
+          <a href={`/api/meetings/${encodeURIComponent(event.meetingId!)}/ics`} download className={`${linkClass} text-sky-800`}>
+            <CalendarPlus className="w-4 h-4" /> افزودن به Outlook
+          </a>
+          <button
+            type="button"
+            onClick={() => {
+              onClose();
+              setActiveTab('meetings', event.meetingId!);
+            }}
+            className={`${linkClass} text-brand-strong`}
+          >
+            <ScrollText className="w-4 h-4" /> باز کردن جلسه و صورت‌جلسه
+          </button>
+        </div>
+      </div>
+    </Modal>
+  );
+};
 
 /**
  * One calendar event: when, where and for whom; "attending or not" for its audience; an .ics file
@@ -76,6 +114,8 @@ export const EventDetailsModal: React.FC<{ event: CalendarEvent; onClose: () => 
       ...rows.map((r) => [r.name, r.department, r.location, answerLabel(r.attending), r.respondedAt ? formatDateTime(r.respondedAt) : '']),
     ]);
   };
+
+  if (event.meetingId) return <MeetingEntry event={event} when={when} onClose={onClose} />;
 
   const remove = async () => {
     const tellsAudience = event.notify && !event.trainingId && !past;
