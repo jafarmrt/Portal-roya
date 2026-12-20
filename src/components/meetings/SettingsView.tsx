@@ -3,7 +3,7 @@ import toast from 'react-hot-toast';
 import { RotateCcw, Save } from 'lucide-react';
 import { api, errorMessage } from '../../lib/api';
 import { toLatinDigits, toPersianDigits, currentJalaliYear } from '../../lib/jalali';
-import { formatMeetingNumber, validFormat, WEEKDAYS, type MeetingSettings } from '../../../shared/meetings';
+import { formatMeetingNumber, SCREEN_FOLLOW_UPS, validFormat, WEEKDAYS, type MeetingSettings, type ScreenFollowUp } from '../../../shared/meetings';
 import { SkeletonRows } from '../common/Placeholder';
 import { inputClass, labelClass, primaryButtonClass, secondaryButtonClass } from '../common/Modal';
 import { card } from './parts';
@@ -129,6 +129,27 @@ export const SettingsView: React.FC = () => {
               مسئول صورت‌جلسات (همهٔ جلسه‌ها)
             </label>
           </div>
+          </div>
+        </div>
+        <div className={`${card} p-4 space-y-4`}>
+        <h3 className="text-sm font-black text-ink">صفحهٔ بزرگ اتاق جلسه</h3>
+        <div className="grid sm:grid-cols-2 gap-4">
+          <div>
+            <label className={labelClass} htmlFor="screen-follow">زیر «پیگیری جلسه‌های قبل» چه بیاید</label>
+            <select id="screen-follow" className={`${inputClass} w-64`} value={s.screenFollowUp} onChange={(e) => set({ screenFollowUp: e.target.value as ScreenFollowUp })}>
+              {SCREEN_FOLLOW_UPS.map((f) => (
+                <option key={f.id} value={f.id}>{f.label}</option>
+              ))}
+            </select>
+            <p className="text-xs text-muted mt-1">جلسه‌های محرمانهٔ دیگر هیچ‌وقت روی صفحه نمی‌آیند.</p>
+          </div>
+          <NumberField id="screen-rotate" label="هر صفحه چند ثانیه بماند" hint="برای فهرست‌های بلند و حالت «خودکار»." value={s.screenRotateSeconds} min={5} max={600} onChange={(n) => set({ screenRotateSeconds: n })} />
+          <NumberField id="screen-rows" label="چند ردیف اقدام در هر صفحه" value={s.screenRowsPerPage} min={3} max={20} onChange={(n) => set({ screenRowsPerPage: n })} />
+          <NumberField id="screen-hours" label="تلویزیون تا چند ساعت وصل بماند" hint="پس از آن کد تازه نشان می‌دهد." value={s.screenHours} min={1} max={72} onChange={(n) => set({ screenHours: n })} />
+          <label className="flex items-center gap-2 text-xs font-bold text-ink-soft cursor-pointer">
+            <input type="checkbox" className="accent-red-700" checked={s.screenShowOwners} onChange={(e) => set({ screenShowOwners: e.target.checked })} />
+            نام مسئول هر اقدام روی صفحه نشان داده شود
+          </label>
         </div>
       </div>
       <div className={`${card} p-4 space-y-4`}>

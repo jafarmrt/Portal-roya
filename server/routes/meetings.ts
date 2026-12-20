@@ -1,5 +1,5 @@
-import { and, desc, eq, ilike, inArray, ne, or, sql } from 'drizzle-orm';
-import { Router } from 'express';
+import { and, desc, eq, gt, ilike, inArray, isNull, ne, or, sql } from 'drizzle-orm';
+import { Router, type Request } from 'express';
 import { z } from 'zod';
 import { currentJalaliYear, isValidJalaliDate, TIME_RE, toJalali, toPersianDigits } from '../../shared/jalali.js';
 import {
@@ -8,6 +8,7 @@ import {
   ATTENDANCE,
   DECISION_MAX,
   DECISIONS_PER_ITEM_MAX,
+  DEFAULT_MEETING_SCREEN,
   DEFAULT_MEETING_SETTINGS,
   formatMeetingNumber,
   MEETING_FILES_MAX,
@@ -15,6 +16,7 @@ import {
   MEETING_KINDS,
   MEETING_PEOPLE_MAX,
   MEETING_ROLES,
+  MEETING_SCREEN_SCENES,
   MEETING_STATUSES,
   MEETING_TEXT_MAX,
   MEETING_TITLE_MAX,
@@ -22,8 +24,10 @@ import {
   OWNER_KINDS,
   OWNERS_PER_DECISION_MAX,
   REASON_MAX,
+  SCREEN_FOLLOW_UPS,
   shorten,
   validFormat,
+  type MeetingScreenScene,
   type MeetingSettings,
 } from '../../shared/meetings.js';
 import { normalizeForSearch } from '../../shared/search.js';
@@ -32,6 +36,7 @@ import type { SessionUser } from '../auth.js';
 import { db } from '../db/index.js';
 import {
   employees,
+  eventScreens,
   meetingActionEvents,
   meetingActionOwners,
   meetingDecisions,
@@ -410,7 +415,9 @@ async function fullMeeting(viewer: SessionUser, meeting: MeetingRow) {
       }))
       .filter((item) => !mineOnly || item.decisions.length > 0),
     mineOnly,
+    screen: canScreen(access, meeting) ? { state: meeting.screen ?? DEFAULT_MEETING_SCREEN, connected: await connectedScreens(meeting.id) } : null,
     can: {
+      screen: canScreen(access, meeting),
       edit: access.edit,
       finalize: access.finalize,
       send: access.edit && (meeting.status === 'draft' || meeting.status === 'review'),
@@ -423,6 +430,29 @@ async function fullMeeting(viewer: SessionUser, meeting: MeetingRow) {
 }
 
 type Names = Awaited<ReturnType<typeof namesOf>>;
+
+// ─── The meeting room's big screen ───────────────────────────────────────────
+
+/** The secretary, the chair and the person in charge run the room's screen, while the meeting is not cancelled. */
+const canScreen = (access: { edit: boolean; finalize: boolean; full: boolean }, meeting: MeetingRow) =>
+  meeting.status !== 'cancelled' && access.full && (access.edit || access.finalize);
+
+async function connectedScreens(meetingId: string) {
+  const rows = await db
+    .select({ id: eventScreens.id })
+    .from(eventScreens)
+    .where(and(eq(eventScreens.meetingId, meetingId), gt(eventScreens.expiresAt, new Date())));
+  return rows.length;
+}
+
+async function screenAccess(req: Request) {
+  const viewer = currentUser(req);
+  const meeting = await meetingOf(String(req.params.id));
+  const { access } = await accessFor(viewer, meeting);
+  if (!access.view) throw new HttpError(404, 'جلسه پیدا نشد.');
+  if (!canScreen(access, meeting)) throw new HttpError(403, 'صفحهٔ بزرگ جلسه را دبیر یا رئیس جلسه می‌گرداند.');
+  return { viewer, meeting };
+}
 
 function meetingSummary(m: MeetingRow, names: Names) {
   return {
@@ -697,6 +727,11 @@ const settingsSchema = z.object({
   digestManagers: z.boolean().default(true),
   digestAdmins: z.boolean().default(true),
   dueSoonDays: z.number().int().min(1).max(60).default(7),
+  screenFollowUp: z.enum(SCREEN_FOLLOW_UPS.map((f) => f.id) as ['none', 'series', 'attendees']),
+  screenRotateSeconds: z.number().int().min(5).max(600),
+  screenRowsPerPage: z.number().int().min(3).max(20),
+  screenShowOwners: z.boolean(),
+  screenHours: z.number().int().min(1).max(72),
 });
 
 meetingsRouter.put(
@@ -934,6 +969,60 @@ meetingsRouter.post(
     await audit(viewer, { action: 'update', entity: 'meeting', id: meeting.id, title: `${meeting.number} ${meeting.title}`, detail: `لغو: ${why}` });
     signalMeeting([viewer.id]);
     res.json(await fullMeeting(viewer, await meetingOf(meeting.id)));
+  }),
+);
+
+/** The secretary types the 4-digit code the room's TV shows (opened at #screen); from then on it shows this meeting. */
+meetingsRouter.post(
+  '/meetings/:id/screens/pair',
+  route(async (req, res) => {
+    const { viewer, meeting } = await screenAccess(req);
+    const { code } = parse(z.object({ code: z.string().regex(/^\d{4}$/, 'کد ۴ رقمی روی صفحهٔ بزرگ را وارد کنید.') }), req.body);
+    const s = await loadMeetingSettings();
+    const now = new Date();
+    const paired = await db
+      .update(eventScreens)
+      .set({ meetingId: meeting.id, eventId: null, pairedById: viewer.id, pairedAt: now, expiresAt: new Date(now.getTime() + s.screenHours * 3600_000) })
+      .where(and(eq(eventScreens.code, code), isNull(eventScreens.pairedAt), gt(eventScreens.expiresAt, now)))
+      .returning({ id: eventScreens.id });
+    if (paired.length === 0) throw new HttpError(400, 'این کد پیدا نشد یا وقتش گذشته است؛ کدی را که الان روی صفحهٔ بزرگ است وارد کنید.');
+    if (!meeting.screen) await db.update(meetings).set({ screen: { ...DEFAULT_MEETING_SCREEN } }).where(eq(meetings.id, meeting.id));
+    await audit(viewer, { action: 'update', entity: 'meeting', id: meeting.id, title: `صفحهٔ بزرگ وصل شد: ${meeting.number} ${meeting.title}` });
+    res.json({ ok: true, connected: await connectedScreens(meeting.id) });
+  }),
+);
+
+/** What the room's screen shows: a scene and the topic being discussed. */
+meetingsRouter.put(
+  '/meetings/:id/screen',
+  route(async (req, res) => {
+    const { meeting } = await screenAccess(req);
+    const input = parse(
+      z.object({
+        scene: z.enum(MEETING_SCREEN_SCENES.map((x) => x.id) as [MeetingScreenScene, ...MeetingScreenScene[]]),
+        itemId: id.nullish(),
+      }),
+      req.body,
+    );
+    if (input.itemId) {
+      const [item] = await db.select({ id: meetingItems.id }).from(meetingItems).where(and(eq(meetingItems.id, input.itemId), eq(meetingItems.meetingId, meeting.id)));
+      if (!item) throw new HttpError(400, 'این موضوع در این جلسه نیست.');
+    }
+    const before = meeting.screen ?? DEFAULT_MEETING_SCREEN;
+    const state = { scene: input.scene, itemId: input.itemId ?? null, version: before.version + 1 };
+    await db.update(meetings).set({ screen: state }).where(eq(meetings.id, meeting.id));
+    res.json({ state, connected: await connectedScreens(meeting.id) });
+  }),
+);
+
+/** Disconnects every screen showing this meeting; each shows a new code. */
+meetingsRouter.post(
+  '/meetings/:id/screens/disconnect',
+  route(async (req, res) => {
+    const { viewer, meeting } = await screenAccess(req);
+    const gone = await db.delete(eventScreens).where(eq(eventScreens.meetingId, meeting.id)).returning({ id: eventScreens.id });
+    if (gone.length) await audit(viewer, { action: 'update', entity: 'meeting', id: meeting.id, title: `صفحهٔ بزرگ جدا شد: ${meeting.number} ${meeting.title}` });
+    res.json({ ok: true, connected: 0 });
   }),
 );
 

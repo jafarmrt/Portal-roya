@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { MEETINGS_EVENT, usePortal } from '../../context/PortalContext';
 import { api } from '../../lib/api';
-import type { ActionStatus, Approval, Attendance, MeetingKind, MeetingRole, MeetingSettings, MeetingStatus, OwnerKind } from '../../../shared/meetings';
+import type { ActionStatus, Approval, Attendance, MeetingKind, MeetingRole, MeetingScreenState, MeetingSettings, MeetingStatus, OwnerKind } from '../../../shared/meetings';
 
 // The lists of «صورت‌جلسات», loaded again whenever the server says something changed for this person.
 
@@ -105,7 +105,9 @@ export interface MeetingDetail extends Omit<MeetingListItem, 'actions' | 'snippe
     decisions: { id: string; text: string; followUp: boolean; tags: string[]; owners: ActionOwnerView[] }[];
   }[];
   mineOnly: boolean;
-  can: { edit: boolean; finalize: boolean; send: boolean; approve: boolean; cancel: boolean; remove: boolean };
+  /** The meeting room's big screen, for those who run it (null for everyone else). */
+  screen: { state: MeetingScreenState; connected: number } | null;
+  can: { screen: boolean; edit: boolean; finalize: boolean; send: boolean; approve: boolean; cancel: boolean; remove: boolean };
   myApproval: Approval;
 }
 
