@@ -6,6 +6,7 @@ import { api, errorMessage } from '../../lib/api';
 import { toPersianDigits } from '../../lib/jalali';
 import { MEETING_KINDS, MEETING_TEXT_MAX, MEETING_TITLE_MAX, SERIES_RECURRENCES, recurrenceLabel, type MeetingKind, type MeetingRole, type SeriesRecurrence } from '../../../shared/meetings';
 import { EmptyState, SkeletonRows } from '../common/Placeholder';
+import { TimeInput } from '../common/TimeInput';
 import { Modal, inputClass, labelClass, primaryButtonClass, secondaryButtonClass } from '../common/Modal';
 import { SearchableSelect } from '../common/SearchableSelect';
 import { KindPill, PersonChip, card, pill } from './parts';
@@ -146,11 +147,11 @@ const SeriesEditor: React.FC<{ series: Series | null; onClose: () => void }> = (
         <div className="grid grid-cols-2 gap-2">
           <div>
             <label className={labelClass} htmlFor="s-start">از ساعت</label>
-            <input id="s-start" type="time" dir="ltr" className={inputClass} value={form.startTime} onChange={(e) => patch({ startTime: e.target.value })} />
+            <TimeInput id="s-start" value={form.startTime} onChange={(v) => patch({ startTime: v })} />
           </div>
           <div>
             <label className={labelClass} htmlFor="s-end">تا ساعت</label>
-            <input id="s-end" type="time" dir="ltr" className={inputClass} value={form.endTime} onChange={(e) => patch({ endTime: e.target.value })} />
+            <TimeInput id="s-end" value={form.endTime} onChange={(v) => patch({ endTime: v })} placeholder="۱۱:۳۰" />
           </div>
         </div>
         <div>

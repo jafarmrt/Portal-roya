@@ -1,8 +1,8 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { FileSearch, Search } from 'lucide-react';
+import { FileSearch, Search, X } from 'lucide-react';
 import { usePortal } from '../../context/PortalContext';
 import { api } from '../../lib/api';
-import { toPersianDigits } from '../../lib/jalali';
+import { toPersianDigits, todayJalali } from '../../lib/jalali';
 import { MEETING_KINDS, MEETING_STATUSES } from '../../../shared/meetings';
 import { EmptyState, SkeletonRows } from '../common/Placeholder';
 import { JalaliDateInput } from '../common/JalaliDateInput';
@@ -18,13 +18,15 @@ export interface MeetingFilters {
   year: string;
   from: string;
   to: string;
+  /** Meetings of one secretary or chair, picked by their name on a meeting. */
+  person: string;
 }
 
-export const NO_FILTERS: MeetingFilters = { q: '', kind: '', status: '', location: '', year: '', from: '', to: '' };
+export const NO_FILTERS: MeetingFilters = { q: '', kind: '', status: '', location: '', year: '', from: '', to: '', person: '' };
 
 /** «جلسات»: search through everything written in the minutes, with filters. */
 export const MeetingsList: React.FC<{ filters: MeetingFilters; onFilters: (f: MeetingFilters) => void; onOpen: (id: string) => void }> = ({ filters, onFilters, onOpen }) => {
-  const { appSettings } = usePortal();
+  const { appSettings, employees } = usePortal();
   const [q, setQ] = useState(filters.q);
   useEffect(() => {
     const t = setTimeout(() => q !== filters.q && onFilters({ ...filters, q }), 300);
@@ -32,7 +34,19 @@ export const MeetingsList: React.FC<{ filters: MeetingFilters; onFilters: (f: Me
   }, [q, filters, onFilters]);
   const query = new URLSearchParams(Object.entries(filters).filter(([, v]) => v) as [string, string][]).toString();
   const { data, error } = useMeetingsLive(true, () => api.get<MeetingListItem[]>(`/api/meetings?${query}`), query);
-  const years = useMemo(() => [...new Set((data ?? []).map((m) => m.year))].sort((a, b) => b - a), [data]);
+  // Every year seen so far stays in the list: picking one year does not take the others away.
+  const [seenYears, setSeenYears] = useState<number[]>(() => {
+    const now = Number(todayJalali().slice(0, 4));
+    return [now, now - 1, now - 2];
+  });
+  useEffect(() => {
+    if (data?.length) setSeenYears((y) => [...new Set([...y, ...data.map((m) => m.year)])]);
+  }, [data]);
+  const years = useMemo(() => [...new Set([...seenYears, ...(filters.year ? [Number(filters.year)] : [])])].sort((a, b) => b - a), [seenYears, filters.year]);
+  const personName = useMemo(() => {
+    const e = employees.find((x) => x.id === filters.person);
+    return e ? `${e.firstName} ${e.lastName}` : '';
+  }, [employees, filters.person]);
   const set = (key: keyof MeetingFilters) => (e: { target: { value: string } }) => onFilters({ ...filters, [key]: e.target.value });
   const select = 'p-2 border border-line-strong rounded-xl bg-white text-xs';
   return (
@@ -59,12 +73,17 @@ export const MeetingsList: React.FC<{ filters: MeetingFilters; onFilters: (f: Me
           )}
           <select className={select} value={filters.year} onChange={set('year')} aria-label="سال">
             <option value="">همهٔ سال‌ها</option>
-            {[...new Set([...years, ...(filters.year ? [Number(filters.year)] : [])])].map((y) => <option key={y} value={y}>{toPersianDigits(y)}</option>)}
+            {years.map((y) => <option key={y} value={y}>{toPersianDigits(y)}</option>)}
           </select>
           <div className="flex items-center gap-1 text-xs text-muted">
             از <div className="w-32"><JalaliDateInput value={filters.from} onChange={(v) => onFilters({ ...filters, from: v })} placeholder="تاریخ" /></div>
             تا <div className="w-32"><JalaliDateInput value={filters.to} onChange={(v) => onFilters({ ...filters, to: v })} placeholder="تاریخ" /></div>
           </div>
+          {filters.person && (
+            <button type="button" className={`${pill} bg-sky-100 text-sky-900 inline-flex items-center gap-1`} onClick={() => onFilters({ ...filters, person: '' })} aria-label="برداشتن فیلتر دبیر یا رئیس">
+              دبیر یا رئیس: {personName || 'همکار'} <X className="w-3 h-3" />
+            </button>
+          )}
           {Object.values(filters).some(Boolean) && (
             <button type="button" className="text-xs font-bold text-red-700 hover:underline" onClick={() => { setQ(''); onFilters(NO_FILTERS); }}>
               پاک کردن فیلترها
@@ -82,8 +101,8 @@ export const MeetingsList: React.FC<{ filters: MeetingFilters; onFilters: (f: Me
           <p className="text-xs text-muted">{toPersianDigits(data.length)} جلسه{data.length >= 500 ? ' (۵۰۰ تای اول؛ جستجو را دقیق‌تر کنید)' : ''}</p>
           <ul className="space-y-2">
             {data.map((m) => (
-              <li key={m.id}>
-                <button type="button" onClick={() => onOpen(m.id)} className={`${card} w-full text-right p-4 hover:border-brand-deep transition-colors space-y-1.5`}>
+              <li key={m.id} className={`${card} hover:border-brand-deep transition-colors`}>
+                <button type="button" onClick={() => onOpen(m.id)} className="w-full text-right p-4 pb-2 space-y-1.5">
                   <div className="flex flex-wrap items-center gap-2">
                     <span className="text-sm font-black text-ink tabular-nums">{meetingNo(m.number)}</span>
                     <span className="text-sm font-bold text-ink flex-1 min-w-0 truncate">{m.title}</span>
@@ -99,7 +118,6 @@ export const MeetingsList: React.FC<{ filters: MeetingFilters; onFilters: (f: Me
                     {m.location && <span>{m.location}</span>}
                     {m.party && <span>با {m.party}</span>}
                     {m.hostDepartment && <span>میزبان: {m.hostDepartment}</span>}
-                    {m.secretary && <PersonChip person={m.secretary} prefix="دبیر" />}
                     {m.actions.total > 0 && (
                       <span>
                         {toPersianDigits(m.actions.total)} اقدام · {toPersianDigits(m.actions.done)} انجام‌شده
@@ -111,6 +129,19 @@ export const MeetingsList: React.FC<{ filters: MeetingFilters; onFilters: (f: Me
                   </div>
                   {m.snippet && <p className="text-xs text-ink-soft bg-surface rounded-lg px-2 py-1 truncate">{m.snippet}</p>}
                 </button>
+                {m.secretary && (
+                  <div className="px-4 pb-3">
+                    <button
+                      type="button"
+                      className="rounded-full hover:bg-surface px-1"
+                      title="جلسه‌های همین دبیر"
+                      aria-label={`نمایش جلسه‌های ${m.secretary.name}`}
+                      onClick={() => onFilters({ ...filters, person: m.secretary!.id })}
+                    >
+                      <PersonChip person={m.secretary} prefix="دبیر" />
+                    </button>
+                  </div>
+                )}
               </li>
             ))}
           </ul>

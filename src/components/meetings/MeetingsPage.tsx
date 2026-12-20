@@ -1,11 +1,12 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Plus, ScrollText } from 'lucide-react';
 import { usePortal } from '../../context/PortalContext';
 import { featureInPreview } from '../../lib/features';
 import { toPersianDigits } from '../../lib/jalali';
 import { PageHeader } from '../common/PageHeader';
 import { primaryButtonClass } from '../common/Modal';
-import { FollowUpView, MyActionsView } from './ActionViews';
+import { DeskView } from './DeskView';
+import { FollowUpView, MyActionsView, type FollowFilter } from './ActionViews';
 import { ImportView } from './ImportView';
 import { MeetingDetailModal } from './MeetingDetail';
 import { MeetingEditor } from './MeetingEditor';
@@ -18,7 +19,7 @@ import toast from 'react-hot-toast';
 import { Tabs, pill } from './parts';
 import { useMeetingsSummary, type MeetingDetail, type SeriesView } from './meetingsStore';
 
-type View = 'mine' | 'meetings' | 'series' | 'followup' | 'reports' | 'import' | 'settings';
+type View = 'desk' | 'mine' | 'meetings' | 'series' | 'followup' | 'reports' | 'import' | 'settings';
 
 /**
  * «صورت‌جلسات»: the actions this person answers, every meeting they may read (searchable), the follow-up
@@ -29,6 +30,14 @@ export const MeetingsPage: React.FC = () => {
   const { focusId, appSettings, setActiveTab } = usePortal();
   const summary = useMeetingsSummary();
   const [view, setView] = useState<View>('mine');
+  const [followFilter, setFollowFilter] = useState<FollowFilter | null>(null);
+  // A secretary with nothing of their own to answer starts on «کارتابل دبیر», where their next tasks are.
+  const landed = useRef(false);
+  useEffect(() => {
+    if (landed.current || !summary) return;
+    landed.current = true;
+    if (!focusId && summary.runsMeetings && summary.open === 0 && (summary.desk ?? 0) > 0) setView('desk');
+  }, [summary, focusId]);
   const [openId, setOpenId] = useState<string | null>(null);
   const [editing, setEditing] = useState<MeetingDetail | 'new' | null>(null);
   // A new meeting started from a series («کمیته») takes its members and defaults.
@@ -50,8 +59,33 @@ export const MeetingsPage: React.FC = () => {
   const [filters, setFilters] = useState<MeetingFilters>(NO_FILTERS);
   const [focusAction, setFocusAction] = useState<string | null>(null);
 
+  // A meeting opened from the page puts its address in the browser's history, so «بازگشت» closes it again.
+  const pushed = useRef(false);
+  const openMeeting = useCallback(
+    (id: string) => {
+      pushed.current = true;
+      setActiveTab('meetings', id);
+    },
+    [setActiveTab],
+  );
+  const closeMeeting = () => {
+    if (pushed.current) {
+      pushed.current = false;
+      window.history.back();
+      return;
+    }
+    setOpenId(null);
+    // The address forgets the meeting, so the same notification opens it again.
+    if (focusId) setActiveTab('meetings');
+  };
+
   useEffect(() => {
-    if (!focusId) return;
+    if (!focusId) {
+      // Back to the page's own address: the meeting that was open closes.
+      pushed.current = false;
+      setOpenId(null);
+      return;
+    }
     if (focusId === 'mine') setView('mine');
     else if (focusId === 'followup') setView('followup');
     else if (focusId === 'reports') setView('reports');
@@ -62,6 +96,7 @@ export const MeetingsPage: React.FC = () => {
   }, [focusId]);
 
   const tabs: { id: View; label: string; badge?: number }[] = [
+    ...(summary?.runsMeetings ? [{ id: 'desk' as const, label: 'کارتابل دبیر', badge: summary.desk }] : []),
     { id: 'mine', label: 'اقدامات من', badge: summary ? summary.dueToday + summary.late : 0 },
     { id: 'meetings', label: 'جلسات', badge: summary ? summary.toApprove + summary.toRead + summary.invitations : 0 },
     { id: 'series', label: 'سری جلسات' },
@@ -97,14 +132,26 @@ export const MeetingsPage: React.FC = () => {
         </button>
       </PageHeader>
 
-      <Tabs tabs={tabs} value={view} onChange={setView} label="صورت‌جلسات" />
+      <Tabs tabs={tabs} value={view} onChange={(v) => {
+          setFollowFilter(null);
+          setView(v);
+        }} label="صورت‌جلسات" />
 
       {/* An action the person does not answer (a secretary's notification) is found in «پیگیری مصوبات». */}
-      {view === 'mine' && <MyActionsView summary={summary} focusAction={focusAction} onOpenMeeting={setOpenId} onNotMine={() => setView('followup')} />}
-      {view === 'meetings' && <MeetingsList filters={filters} onFilters={onFilters} onOpen={setOpenId} />}
+      {view === 'mine' && <MyActionsView summary={summary} focusAction={focusAction} onOpenMeeting={openMeeting} onNotMine={() => setView('followup')} />}
+      {view === 'meetings' && <MeetingsList filters={filters} onFilters={onFilters} onOpen={openMeeting} />}
       {view === 'series' && <SeriesListView onNewMeeting={newOfSeries} />}
-      {view === 'followup' && <FollowUpView summary={summary} focusAction={focusAction} onOpenMeeting={setOpenId} />}
-      {view === 'reports' && <ReportsView onOpenMeeting={setOpenId} />}
+      {view === 'desk' && (
+        <DeskView
+          onOpenMeeting={openMeeting}
+          onFollowUp={(f) => {
+            setFollowFilter(f);
+            setView('followup');
+          }}
+        />
+      )}
+      {view === 'followup' && <FollowUpView key={followFilter ?? 'default'} summary={summary} focusAction={focusAction} initialFilter={followFilter} onOpenMeeting={openMeeting} />}
+      {view === 'reports' && <ReportsView onOpenMeeting={openMeeting} />}
       {view === 'import' && summary?.canManage && <ImportView />}
       {view === 'settings' && summary?.canManage && <SettingsView />}
 
@@ -112,11 +159,7 @@ export const MeetingsPage: React.FC = () => {
         <MeetingDetailModal
           id={openId}
           summary={summary}
-          onClose={() => {
-            setOpenId(null);
-            // The address forgets the meeting, so the same notification opens it again.
-            if (focusId) setActiveTab('meetings');
-          }}
+          onClose={closeMeeting}
           onEdit={(m) => setEditing(m)}
           onNextInSeries={nextInSeries}
         />
@@ -132,7 +175,8 @@ export const MeetingsPage: React.FC = () => {
           onSaved={(id) => {
             setEditing(null);
             setFromSeries(null);
-            setOpenId(id);
+            if (id === openId) return;
+            openMeeting(id);
           }}
         />
       )}

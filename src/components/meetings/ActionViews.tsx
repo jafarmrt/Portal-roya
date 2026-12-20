@@ -5,7 +5,7 @@ import { usePortal } from '../../context/PortalContext';
 import { api, errorMessage } from '../../lib/api';
 import { toPersianDigits, todayJalali } from '../../lib/jalali';
 import { addJalaliDays } from '../../../shared/todos';
-import { MEETING_FILES_ENDPOINT, REASON_MAX } from '../../../shared/meetings';
+import { MEETING_FILES_ENDPOINT, REASON_MAX, ordinalFa } from '../../../shared/meetings';
 import { EmptyState, SkeletonRows } from '../common/Placeholder';
 import { FileUpload, DOCUMENT_ACCEPT, IMAGE_ACCEPT } from '../common/FileUpload';
 import { JalaliDateInput } from '../common/JalaliDateInput';
@@ -172,8 +172,8 @@ export const AnswerModal: React.FC<{ row: ActionRow; rules: MeetingsSummary['rul
             </div>
             <p className={`text-xs rounded-xl px-3 py-2 ${needsSecretary ? 'bg-amber-50 text-amber-900' : 'bg-surface text-muted'}`}>
               {needsSecretary
-                ? `این ${toPersianDigits(row.extensions + 1)}مین تمدید است؛ تاریخ تازه پس از تأیید دبیر جلسه ثبت می‌شود.`
-                : `${toPersianDigits(free)} تمدید اول بدون تأیید دبیر ثبت می‌شود؛ دبیر باخبر می‌شود.`}
+                ? `این تمدید ${ordinalFa(row.extensions + 1)} است؛ تاریخ تازه پس از تأیید دبیر جلسه ثبت می‌شود.`
+                : `این تمدید ${ordinalFa(row.extensions + 1)} است و بدون تأیید دبیر ثبت می‌شود${free > 1 ? ` (${toPersianDigits(free)} تمدید نخست آزاد است)` : ''}؛ دبیر باخبر می‌شود.`}
             </p>
           </div>
         )}
@@ -479,11 +479,16 @@ const ReassignModal: React.FC<{ from: { id: string; name: string }[]; fromId: st
   );
 };
 
-type FollowFilter = 'open' | 'late' | 'extension' | 'done' | 'all';
+export type FollowFilter = 'open' | 'late' | 'extension' | 'done' | 'all';
 
 /** «پیگیری مصوبات»: every action of the secretary's meetings (all meetings for the person in charge). */
-export const FollowUpView: React.FC<{ summary: MeetingsSummary | null; focusAction: string | null; onOpenMeeting: (id: string) => void }> = ({ summary, focusAction, onOpenMeeting }) => {
-  const [status, setStatus] = useState<FollowFilter>(summary?.extensionsToDecide ? 'extension' : 'open');
+export const FollowUpView: React.FC<{ summary: MeetingsSummary | null; focusAction: string | null; initialFilter?: FollowFilter | null; onOpenMeeting: (id: string) => void }> = ({
+  summary,
+  focusAction,
+  initialFilter,
+  onOpenMeeting,
+}) => {
+  const [status, setStatus] = useState<FollowFilter>(initialFilter ?? (summary?.extensionsToDecide ? 'extension' : 'open'));
   const [q, setQ] = useState('');
   const [query, setQuery] = useState('');
   useEffect(() => {

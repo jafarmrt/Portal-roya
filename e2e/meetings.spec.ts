@@ -51,6 +51,8 @@ test.describe('meeting minutes', () => {
     await hers.getByRole('button', { name: 'بستن' }).click();
 
     await admin.page.reload();
+    // «نهایی کردن» asks first.
+    admin.page.once('dialog', (dialog) => void dialog.accept());
     await detail.getByRole('button', { name: 'نهایی کردن' }).click();
     await expect(detail.getByText('نهایی', { exact: true })).toBeVisible();
 
@@ -130,6 +132,8 @@ test.describe('meeting minutes', () => {
     const editor = admin.page.getByRole('dialog', { name: /اصلاح صورت‌جلسهٔ/ });
     await editor.locator('input[type=file]').setInputFiles({ name: 'اسکن امضاشده.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.4 signed minutes') });
     await expect(editor.getByRole('link', { name: 'اسکن امضاشده.pdf' })).toBeVisible();
+    // Taking a saved decision off asks first; the save then asks about its answered action.
+    admin.page.once('dialog', (dialog) => void dialog.accept());
     await editor.getByRole('button', { name: 'حذف مصوبه' }).click();
     await editor.getByLabel(/دلیل اصلاح صورت‌جلسهٔ نهایی/).fill('خرید به جلسهٔ بعد رفت');
     const asked = new Promise<string>((resolve) => {

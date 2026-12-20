@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import toast from 'react-hot-toast';
 import { ArrowDown, ArrowUp, Plus, Trash2, UserPlus, X } from 'lucide-react';
 import { usePortal } from '../../context/PortalContext';
@@ -21,6 +21,7 @@ import {
 } from '../../../shared/meetings';
 import { DOCUMENT_ACCEPT, FileUpload, IMAGE_ACCEPT } from '../common/FileUpload';
 import { JalaliDateInput } from '../common/JalaliDateInput';
+import { TimeInput } from '../common/TimeInput';
 import { Modal, inputClass, labelClass, primaryButtonClass, secondaryButtonClass } from '../common/Modal';
 import { SearchableSelect } from '../common/SearchableSelect';
 import { FileLinks, meetingNo } from './parts';
@@ -28,6 +29,8 @@ import { refreshMeetings, useMeetingsLive, type MeetingDetail, type MeetingFileV
 
 interface OwnerForm {
   id?: string;
+  /** Kept with the row, so taking a row out of the middle does not shift the values of those after it. */
+  key: string;
   kind: OwnerKind;
   employeeId: string;
   department: string;
@@ -79,9 +82,10 @@ interface Form {
 
 let counter = 0;
 const key = () => `k${++counter}`;
-const newOwner = (due: string): OwnerForm => ({ kind: 'person', employeeId: '', department: '', label: '', responderId: '', dueDate: due });
-const newDecision = (): DecisionForm => ({ key: key(), text: '', followUp: true, tags: '', owners: [] });
-const newItem = (): ItemForm => ({ key: key(), title: '', discussion: '', decisions: [newDecision()] });
+const newOwner = (due: string): OwnerForm => ({ key: key(), kind: 'person', employeeId: '', department: '', label: '', responderId: '', dueDate: due });
+// A decision to follow up starts with an empty row for who does it.
+const newDecision = (due: string): DecisionForm => ({ key: key(), text: '', followUp: true, tags: '', owners: [newOwner(due)] });
+const newItem = (due: string): ItemForm => ({ key: key(), title: '', discussion: '', decisions: [newDecision(due)] });
 
 function fromDetail(m: MeetingDetail): Form {
   return {
@@ -110,7 +114,7 @@ function fromDetail(m: MeetingDetail): Form {
         text: d.text,
         followUp: d.followUp,
         tags: d.tags.join('، '),
-        owners: d.owners.map((o) => ({ id: o.id, kind: o.kind, employeeId: o.employeeId ?? '', department: o.department, label: o.label, responderId: o.responderId ?? '', dueDate: o.dueDate ?? '' })),
+        owners: d.owners.map((o) => ({ id: o.id, key: key(), kind: o.kind, employeeId: o.employeeId ?? '', department: o.department, label: o.label, responderId: o.responderId ?? '', dueDate: o.dueDate ?? '' })),
       })),
     })),
     files: m.files,
@@ -169,7 +173,7 @@ export const MeetingEditor: React.FC<{ meeting: MeetingDetail | null; series?: S
           chairId: '',
           confidential: false,
           people: currentUser ? [{ employeeId: currentUser.id, guestName: '', role: 'attendee', attendance: 'present' }] : [],
-          items: [newItem()],
+          items: [newItem(addJalaliDays(todayJalali(), 7))],
           files: [],
           seriesId: '',
           reason: '',
@@ -178,6 +182,12 @@ export const MeetingEditor: React.FC<{ meeting: MeetingDetail | null; series?: S
   });
   const [guest, setGuest] = useState('');
   const [busy, setBusy] = useState(false);
+  // What the form held when it opened: closing with changes asks first, so typed minutes are not lost.
+  const opened = useRef(JSON.stringify(form));
+  const close = () => {
+    if (JSON.stringify(form) !== opened.current && !window.confirm('تغییرهای این صورت‌جلسه ذخیره نشده است. بسته شود و تغییرها از بین برود؟')) return;
+    onClose();
+  };
   const final = meeting?.status === 'final';
   const inReview = meeting?.status === 'review';
   // A small correction while the attendees approve keeps the approvals already given; any other change asks again.
@@ -273,7 +283,7 @@ export const MeetingEditor: React.FC<{ meeting: MeetingDetail | null; series?: S
   };
 
   const personSelect = (id: string, value: string, onChange: (v: string) => void, placeholder = 'انتخاب همکار', exclude: string[] = []) => (
-    <SearchableSelect id={id} value={value} onChange={(e) => onChange(e.target.value)} placeholder={placeholder}>
+    <SearchableSelect id={id} className={inputClass} value={value} onChange={(e) => onChange(e.target.value)} placeholder={placeholder}>
       <option value="">{placeholder}</option>
       {people.filter((p) => !exclude.includes(p.id)).map((p) => (
         <option key={p.id} value={p.id}>{`${p.firstName} ${p.lastName}`} — {p.department}</option>
@@ -286,12 +296,12 @@ export const MeetingEditor: React.FC<{ meeting: MeetingDetail | null; series?: S
   return (
     <Modal
       title={meeting ? (final ? `اصلاح صورت‌جلسهٔ ${meetingNo(meeting.number)}` : `ویرایش صورت‌جلسهٔ ${meetingNo(meeting.number)}`) : 'جلسهٔ تازه'}
-      subtitle={meeting ? meeting.title : 'شماره پس از ذخیره داده می‌شود.'}
-      onClose={onClose}
+      subtitle={meeting ? meeting.title : 'شمارهٔ جلسه وقتی داده می‌شود که آن را برای تأیید بفرستید یا دعوتش را بفرستید.'}
+      onClose={close}
       size="xl"
       footer={
         <>
-          <button type="button" onClick={onClose} className={secondaryButtonClass}>انصراف</button>
+          <button type="button" onClick={close} className={secondaryButtonClass}>انصراف</button>
           <button type="button" onClick={save} disabled={busy || !form.title.trim() || (final && form.reason.trim().length < 3)} className={primaryButtonClass}>
             {meeting ? 'ذخیره' : 'ثبت پیش‌نویس'}
           </button>
@@ -354,11 +364,11 @@ export const MeetingEditor: React.FC<{ meeting: MeetingDetail | null; series?: S
           <div className="grid grid-cols-2 gap-2">
             <div>
               <label className={labelClass} htmlFor="m-start">از ساعت</label>
-              <input id="m-start" type="time" className={inputClass} value={form.startTime} onChange={(e) => patch({ startTime: e.target.value })} dir="ltr" />
+              <TimeInput id="m-start" value={form.startTime} onChange={(v) => patch({ startTime: v })} />
             </div>
             <div>
               <label className={labelClass} htmlFor="m-end">تا ساعت</label>
-              <input id="m-end" type="time" className={inputClass} value={form.endTime} onChange={(e) => patch({ endTime: e.target.value })} dir="ltr" />
+              <TimeInput id="m-end" value={form.endTime} onChange={(v) => patch({ endTime: v })} placeholder="۱۱:۳۰" />
             </div>
           </div>
           <div>
@@ -448,14 +458,36 @@ export const MeetingEditor: React.FC<{ meeting: MeetingDetail | null; series?: S
                 <input className={`${inputClass} flex-1`} value={item.title} onChange={(e) => patchItem(i, { title: e.target.value })} placeholder="موضوع (اختیاری)" aria-label="موضوع بند" maxLength={MEETING_TITLE_MAX} />
                 <button type="button" className={iconButton} aria-label="بالا" disabled={i === 0} onClick={() => patch({ items: move(form.items, i, i - 1) })}><ArrowUp className="w-4 h-4" /></button>
                 <button type="button" className={iconButton} aria-label="پایین" disabled={i === form.items.length - 1} onClick={() => patch({ items: move(form.items, i, i + 1) })}><ArrowDown className="w-4 h-4" /></button>
-                <button type="button" className={iconButton} aria-label="حذف بند" onClick={() => patch({ items: form.items.filter((_, j) => j !== i) })}><Trash2 className="w-4 h-4" /></button>
+                <button
+                  type="button"
+                  className={iconButton}
+                  aria-label="حذف بند"
+                  onClick={() => {
+                    const written = item.title.trim() || item.discussion.trim() || item.decisions.some((d) => d.text.trim());
+                    if (written && !window.confirm(`بند ${toPersianDigits(i + 1)} با گفت‌وگو و مصوبه‌هایش برداشته شود؟`)) return;
+                    patch({ items: form.items.filter((_, j) => j !== i) });
+                  }}
+                >
+                  <Trash2 className="w-4 h-4" />
+                </button>
               </div>
               <textarea className={inputClass} rows={2} value={item.discussion} onChange={(e) => patchItem(i, { discussion: e.target.value })} placeholder="خلاصهٔ گفت‌وگو (اختیاری)" aria-label="خلاصهٔ گفت‌وگو" maxLength={MEETING_TEXT_MAX} />
               {item.decisions.map((d, di) => (
                 <div key={d.key} className="bg-surface rounded-xl p-3 space-y-2">
                   <div className="flex items-start gap-2">
                     <textarea className={`${inputClass} flex-1`} rows={2} value={d.text} onChange={(e) => patchDecision(i, di, { text: e.target.value })} placeholder="مصوبه" aria-label="متن مصوبه" maxLength={DECISION_MAX} />
-                    <button type="button" className={iconButton} aria-label="حذف مصوبه" onClick={() => patchItem(i, { decisions: item.decisions.filter((_, j) => j !== di) })}><Trash2 className="w-4 h-4" /></button>
+                    <button
+                      type="button"
+                      className={iconButton}
+                      aria-label="حذف مصوبه"
+                      onClick={() => {
+                        // A decision already saved with its actions is asked about; a blank one just goes.
+                        if (d.id && d.text.trim() && !window.confirm(`مصوبهٔ «${d.text.trim().slice(0, 60)}» برداشته شود؟`)) return;
+                        patchItem(i, { decisions: item.decisions.filter((_, j) => j !== di) });
+                      }}
+                    >
+                      <Trash2 className="w-4 h-4" />
+                    </button>
                   </div>
                   <div className="flex flex-wrap items-center gap-3">
                     <label className="flex items-center gap-1.5 text-xs font-bold text-ink-soft cursor-pointer">
@@ -472,7 +504,7 @@ export const MeetingEditor: React.FC<{ meeting: MeetingDetail | null; series?: S
                   {d.followUp && (
                     <div className="space-y-2">
                       {d.owners.map((o, oi) => (
-                        <div key={oi} className="grid sm:grid-cols-[7rem_1fr_1fr_8.5rem_auto] gap-2 items-center bg-white rounded-xl p-2 border border-line">
+                        <div key={o.key} className="grid sm:grid-cols-[7rem_1fr_1fr_8.5rem_auto] gap-2 items-center bg-white rounded-xl p-2 border border-line">
                           <select className={small} value={o.kind} aria-label="مسئول از" onChange={(e) => patchOwner(i, di, oi, { kind: e.target.value as OwnerKind })}>
                             {OWNER_KINDS.map((k) => <option key={k.id} value={k.id}>{k.label}</option>)}
                           </select>
@@ -497,29 +529,35 @@ export const MeetingEditor: React.FC<{ meeting: MeetingDetail | null; series?: S
                         </div>
                       ))}
                       <button type="button" className="text-xs font-bold text-sky-800 hover:underline flex items-center gap-1" onClick={() => patchDecision(i, di, { owners: [...d.owners, newOwner(d.owners.at(-1)?.dueDate || defaultDue)] })}>
-                        <Plus className="w-3.5 h-3.5" /> مسئول دیگر
+                        <Plus className="w-3.5 h-3.5" /> {d.owners.length ? 'مسئول دیگر' : 'افزودن مسئول'}
                       </button>
                     </div>
                   )}
                 </div>
               ))}
-              <button type="button" className={secondaryButtonClass} onClick={() => patchItem(i, { decisions: [...item.decisions, newDecision()] })}>
+              <button type="button" className={secondaryButtonClass} onClick={() => patchItem(i, { decisions: [...item.decisions, newDecision(defaultDue)] })}>
                 <Plus className="w-4 h-4" /> مصوبهٔ دیگر
               </button>
             </div>
           ))}
-          <button type="button" className={secondaryButtonClass} onClick={() => patch({ items: [...form.items, newItem()] })}>
+          <button type="button" className={secondaryButtonClass} onClick={() => patch({ items: [...form.items, newItem(defaultDue)] })}>
             <Plus className="w-4 h-4" /> بند تازه
           </button>
         </section>
 
         <section className="space-y-2">
           <h3 className="text-sm font-black text-ink">پیوست‌ها</h3>
-          <FileLinks files={form.files} />
           {form.files.length > 0 && (
-            <button type="button" className="text-xs text-red-700 hover:underline" onClick={() => patch({ files: form.files.slice(0, -1) })}>
-              حذف آخرین پیوست
-            </button>
+            <ul className="space-y-1">
+              {form.files.map((f) => (
+                <li key={f.url} className="flex items-center gap-2">
+                  <FileLinks files={[f]} />
+                  <button type="button" className={iconButton} aria-label={`حذف پیوست ${f.name}`} onClick={() => patch({ files: form.files.filter((x) => x.url !== f.url) })}>
+                    <X className="w-4 h-4" />
+                  </button>
+                </li>
+              ))}
+            </ul>
           )}
           <FileUpload endpoint={MEETING_FILES_ENDPOINT} accept={`${IMAGE_ACCEPT},${DOCUMENT_ACCEPT}`} label="پیوست فایل یا اسکن صورت‌جلسهٔ امضاشده" onUploaded={(f) => patch({ files: [...form.files, f] })} />
         </section>

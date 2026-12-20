@@ -22,6 +22,7 @@ import {
   MEETING_TITLE_MAX,
   meetingSettings,
   nextSeriesDate,
+  ordinalFa,
   OWNER_KINDS,
   OWNERS_PER_DECISION_MAX,
   REASON_MAX,
@@ -672,6 +673,10 @@ async function fullMeeting(viewer: SessionUser, meeting: MeetingRow) {
       action: r.snapshot,
     })),
     screen: canScreen(access, meeting) ? { state: meeting.screen ?? DEFAULT_MEETING_SCREEN, connected: await connectedScreens(meeting.id) } : null,
+    // For the secretary's buttons: how many will be asked to approve (none: sending makes it final at once), and
+    // why «نهایی کردن» cannot be pressed yet.
+    approverCount: access.edit && (meeting.status === 'draft' || meeting.status === 'review') ? (await approversOf(meeting)).length : null,
+    finalizeHint: access.finalize && meeting.status === 'review' ? finalizeHint(meeting, people, today) : '',
     can: {
       screen: canScreen(access, meeting),
       edit: access.edit,
@@ -689,6 +694,17 @@ async function fullMeeting(viewer: SessionUser, meeting: MeetingRow) {
     },
     myApproval: myRow?.approval ?? 'none',
   };
+}
+
+/** Why final minutes in review cannot be made final yet ('' when they can), as the finalize route checks it. */
+function finalizeHint(meeting: MeetingRow, people: { approval: string }[], today: string) {
+  const commented = people.filter((p) => p.approval === 'commented').length;
+  if (commented) return `${toPersianDigits(commented)} نفر نظر داده‌اند؛ صورت‌جلسه را اصلاح کنید و دوباره بفرستید.`;
+  const pending = people.filter((p) => p.approval === 'pending').length;
+  if (pending && meeting.approvalDeadline && meeting.approvalDeadline >= today) {
+    return `${toPersianDigits(pending)} نفر هنوز تأیید نکرده‌اند؛ تا ${toPersianDigits(meeting.approvalDeadline)} منتظر بمانید یا تا همه تأیید کنند.`;
+  }
+  return '';
 }
 
 type Names = Awaited<ReturnType<typeof namesOf>>;
@@ -814,6 +830,8 @@ const listSchema = z.object({
   from: z.string().max(10).default(''),
   to: z.string().max(10).default(''),
   year: z.coerce.number().int().min(0).max(1500).default(0),
+  /** Meetings this colleague was secretary or chair of (the names the list shows). */
+  person: z.string().max(100).default(''),
 });
 
 meetingsRouter.get(
@@ -833,6 +851,7 @@ meetingsRouter.get(
     if (f.status) conditions.push(eq(meetings.status, f.status));
     if (f.location) conditions.push(eq(meetings.location, f.location));
     if (f.year) conditions.push(eq(meetings.year, f.year));
+    if (f.person) conditions.push(or(eq(meetings.secretaryId, f.person), eq(meetings.chairId, f.person)));
     if (f.from && isValidJalaliDate(f.from)) conditions.push(sql`${meetings.date} >= ${f.from}`);
     if (f.to && isValidJalaliDate(f.to)) conditions.push(sql`${meetings.date} <= ${f.to}`);
     const words = normalizeForSearch(f.q).replace(/\s+/g, ' ').trim().split(' ').filter(Boolean);
@@ -967,8 +986,12 @@ meetingsRouter.get(
           ),
         ),
     ]);
+    const desk = await deskOf(viewer, today);
     res.json({
       canManage: canManageMeetings(viewer),
+      // «کارتابل دبیر»: whether the viewer runs meetings, and how many things there wait for them.
+      runsMeetings: desk.runs,
+      desk: desk.toFix.length + desk.ready.length + desk.drafts.length + desk.extensions + desk.noResponder,
       open: mine.length,
       dueToday: mine.filter((m) => m.dueDate === today).length,
       late: mine.filter((m) => m.dueDate && m.dueDate < today).length,
@@ -978,6 +1001,60 @@ meetingsRouter.get(
       invitations: invitations.length,
       rules: { freeExtensions: s.freeExtensions, requireEvidence: s.requireEvidence, approvalDays: s.approvalDays },
     });
+  }),
+);
+
+/**
+ * What waits for a secretary (or chair): minutes with attendees' comments to fix, minutes ready to be made final,
+ * new dates to decide, open actions nobody can answer any more, late actions and old drafts.
+ */
+async function deskOf(viewer: SessionUser, today: string) {
+  const ownMeetings = await db
+    .select({ id: meetings.id, number: meetings.number, title: meetings.title, date: meetings.date, status: meetings.status, secretaryId: meetings.secretaryId, chairId: meetings.chairId, createdById: meetings.createdById, approvalDeadline: meetings.approvalDeadline, confidential: meetings.confidential })
+    .from(meetings)
+    .where(and(or(eq(meetings.secretaryId, viewer.id), eq(meetings.chairId, viewer.id), and(eq(meetings.createdById, viewer.id), eq(meetings.status, 'draft'))), ne(meetings.status, 'cancelled')));
+  const review = ownMeetings.filter((m) => m.status === 'review');
+  const answers = review.length
+    ? await db.select({ meetingId: meetingPeople.meetingId, approval: meetingPeople.approval }).from(meetingPeople).where(inArray(meetingPeople.meetingId, review.map((m) => m.id)))
+    : [];
+  const view = (m: (typeof ownMeetings)[number], note: string) => ({ id: m.id, number: m.number, title: m.title, date: m.date, note });
+  const toFix = review
+    .filter((m) => m.secretaryId === viewer.id)
+    .map((m) => ({ m, n: answers.filter((a) => a.meetingId === m.id && a.approval === 'commented').length }))
+    .filter((x) => x.n > 0)
+    .map((x) => view(x.m, `${toPersianDigits(x.n)} نفر نظر داده‌اند`));
+  const ready = review
+    .filter((m) => !answers.some((a) => a.meetingId === m.id && a.approval === 'commented'))
+    .filter((m) => {
+      const pending = answers.filter((a) => a.meetingId === m.id && a.approval === 'pending').length;
+      return pending === 0 || Boolean(m.approvalDeadline && m.approvalDeadline < today);
+    })
+    .map((m) => view(m, 'آمادهٔ نهایی شدن'));
+  const drafts = ownMeetings
+    .filter((m) => m.status === 'draft' && (m.secretaryId === viewer.id || m.createdById === viewer.id) && m.date && m.date < today)
+    .map((m) => view(m, `جلسه ${toPersianDigits(daysBetween(m.date!, today))} روز پیش برگزار شده و صورت‌جلسه هنوز فرستاده نشده`));
+  const finalIds = ownMeetings.filter((m) => m.status === 'final' && m.secretaryId === viewer.id).map((m) => m.id);
+  const allFinalIds = ownMeetings.filter((m) => m.status === 'final').map((m) => m.id);
+  const open = allFinalIds.length
+    ? await db
+        .select({ meetingId: meetingActionOwners.meetingId, status: meetingActionOwners.status, dueDate: meetingActionOwners.dueDate, responderId: meetingActionOwners.responderId })
+        .from(meetingActionOwners)
+        .where(and(inArray(meetingActionOwners.meetingId, allFinalIds), inArray(meetingActionOwners.status, ['open', 'extension'])))
+    : [];
+  const byId = new Map(ownMeetings.map((m) => [m.id, m]));
+  const extensions = open.filter((o) => o.status === 'extension' && extensionDeciderId(byId.get(o.meetingId)!, o) === viewer.id).length;
+  const ownOpen = open.filter((o) => finalIds.includes(o.meetingId));
+  const active = ownOpen.length ? await meetingPeopleIds() : new Set<string>();
+  const noResponder = ownOpen.filter((o) => !o.responderId || !active.has(o.responderId)).length;
+  const late = ownOpen.filter((o) => o.status === 'open' && o.dueDate && o.dueDate < today).length;
+  return { runs: ownMeetings.length > 0, toFix, ready, drafts, extensions, noResponder, late };
+}
+
+meetingsRouter.get(
+  '/meetings/desk',
+  route(async (req, res) => {
+    const viewer = currentUser(req);
+    res.json(await deskOf(viewer, toJalali(new Date())));
   }),
 );
 
@@ -1685,6 +1762,23 @@ meetingsRouter.put(
   }),
 );
 
+/** A version of the minutes from before a correction, as it stood then, for those who read the whole minutes. */
+meetingsRouter.get(
+  '/meetings/:id/revisions/:index',
+  route(async (req, res) => {
+    const viewer = currentUser(req);
+    const meeting = await meetingOf(String(req.params.id));
+    const { access } = await accessFor(viewer, meeting);
+    if (!access.view || !access.full || access.invitation) throw new HttpError(404, 'نسخه پیدا نشد.');
+    const index = Number(req.params.index);
+    const revision = Number.isInteger(index) ? meeting.revisions[index] : undefined;
+    if (!revision) throw new HttpError(404, 'نسخه پیدا نشد.');
+    const snap = (revision.snapshot ?? {}) as { title?: string; date?: string; agenda?: string; people?: unknown[]; items?: unknown[] };
+    const names = await namesOf([revision.byId]);
+    res.json({ at: revision.at, by: names.get(revision.byId)?.name ?? '', reason: revision.reason, title: snap.title ?? '', date: snap.date ?? null, agenda: snap.agenda ?? '', people: snap.people ?? [], items: snap.items ?? [] });
+  }),
+);
+
 /** Disconnects every screen showing this meeting; each shows a new code. */
 meetingsRouter.post(
   '/meetings/:id/screens/disconnect',
@@ -1854,7 +1948,7 @@ meetingsRouter.post(
         const decider = extensionDeciderId(meeting, owner);
         if (decider !== viewer.id) await notifyMeeting([decider], {
           title: `درخواست تمدید: ${meeting.confidential ? actionName(meeting, decision) : shorten(decision, 50)}`,
-          message: `${fullName(viewer)} تاریخ تازهٔ ${toPersianDigits(input.newDue)} را خواسته است (تمدید ${toPersianDigits(owner.extensions + 1)}م). دلیل: ${noteOf(meeting, input.reason)}`,
+          message: `${fullName(viewer)} تاریخ تازهٔ ${toPersianDigits(input.newDue)} را خواسته است (تمدید ${ordinalFa(owner.extensions + 1)}). دلیل: ${noteOf(meeting, input.reason)}`,
           linkId: `action:${owner.id}`,
         }, s);
       } else {

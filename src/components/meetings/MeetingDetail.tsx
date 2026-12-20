@@ -182,6 +182,7 @@ export const MeetingDetailModal: React.FC<{ id: string; summary: MeetingsSummary
   const [commenting, setCommenting] = useState(false);
   const [cancelling, setCancelling] = useState(false);
   const [restoring, setRestoring] = useState(false);
+  const [revision, setRevision] = useState<number | null>(null);
   const [reason, setReason] = useState('');
   const [answering, setAnswering] = useState<ActionRow | null>(null);
   const [remote, setRemote] = useState(false);
@@ -245,7 +246,12 @@ export const MeetingDetailModal: React.FC<{ id: string; summary: MeetingsSummary
         </button>
       )}
       {m.can.remove && (
-        <button type="button" disabled={busy} onClick={() => run(() => api.delete(`/api/meetings/${m.id}`), 'پیش‌نویس پاک شد.', true)} className={secondaryButtonClass}>
+        <button
+          type="button"
+          disabled={busy}
+          onClick={() => window.confirm('این پیش‌نویس با همهٔ بندها و مصوبه‌هایش پاک شود؟ برگشت ندارد.') && run(() => api.delete(`/api/meetings/${m.id}`), 'پیش‌نویس پاک شد.', true)}
+          className={secondaryButtonClass}
+        >
           <Trash2 className="w-4 h-4" /> پاک کردن
         </button>
       )}
@@ -265,12 +271,27 @@ export const MeetingDetailModal: React.FC<{ id: string; summary: MeetingsSummary
         </button>
       )}
       {m.can.send && (
-        <button type="button" disabled={busy} onClick={() => run(() => api.post(`/api/meetings/${m.id}/send`), m.status === 'review' ? 'دوباره برای تأیید فرستاده شد.' : 'برای تأیید حاضران فرستاده شد.')} className={m.status === 'draft' ? primaryButtonClass : secondaryButtonClass}>
+        <button
+          type="button"
+          disabled={busy}
+          onClick={() => {
+            // Nobody with an account to approve: sending makes the minutes final at once, so it is asked first.
+            if (m.approverCount === 0 && !window.confirm('هیچ‌کدام از حاضران حساب پرتال ندارد که صورت‌جلسه را تأیید کند؛ با فرستادن، صورت‌جلسه همین حالا نهایی می‌شود و اقدام‌ها به مسئولان می‌رسد. ادامه می‌دهید؟')) return;
+            void run(() => api.post(`/api/meetings/${m.id}/send`), m.approverCount === 0 ? 'صورت‌جلسه نهایی شد و اقدام‌ها به مسئولان رسید.' : m.status === 'review' ? 'دوباره برای تأیید فرستاده شد.' : 'برای تأیید حاضران فرستاده شد.');
+          }}
+          className={m.status === 'draft' ? primaryButtonClass : secondaryButtonClass}
+        >
           <Send className="w-4 h-4" /> {m.status === 'review' ? 'فرستادن دوباره' : 'فرستادن برای تأیید حاضران'}
         </button>
       )}
       {m.can.finalize && m.status === 'review' && (
-        <button type="button" disabled={busy || comments.length > 0} onClick={() => run(() => api.post(`/api/meetings/${m.id}/finalize`), 'صورت‌جلسه نهایی شد و اقدام‌ها به مسئولان رسید.')} className={primaryButtonClass}>
+        <button
+          type="button"
+          disabled={busy || Boolean(m.finalizeHint) || comments.length > 0}
+          title={m.finalizeHint || undefined}
+          onClick={() => window.confirm('صورت‌جلسه نهایی شود؟ اقدام‌ها به مسئولانشان می‌رسد و از این پس فقط با نوشتن دلیل اصلاح می‌شود.') && run(() => api.post(`/api/meetings/${m.id}/finalize`), 'صورت‌جلسه نهایی شد و اقدام‌ها به مسئولان رسید.')}
+          className={primaryButtonClass}
+        >
           <ShieldCheck className="w-4 h-4" /> نهایی کردن
         </button>
       )}
@@ -284,7 +305,7 @@ export const MeetingDetailModal: React.FC<{ id: string; summary: MeetingsSummary
           <KindPill kind={m.kind} confidential={m.confidential} />
           <MeetingStatusPill status={m.status} />
           {m.imported && <span className={`${pill} bg-stone-100 text-stone-700`}>از سوابق</span>}
-          {m.date && <span className="text-xs text-muted">{toPersianDigits(m.date)}{m.startTime ? ` · ${toPersianDigits(m.startTime)}${m.endTime ? `–${toPersianDigits(m.endTime)}` : ''}` : ''}</span>}
+          {m.date && <span className="text-xs text-muted">{toPersianDigits(m.date)}{m.startTime ? ` · ${m.endTime ? `از ساعت ${toPersianDigits(m.startTime)} تا ${toPersianDigits(m.endTime)}` : `ساعت ${toPersianDigits(m.startTime)}`}` : ''}</span>}
           {(m.location || m.place) && <span className="text-xs text-muted">{[m.location, m.place].filter(Boolean).join(' · ')}</span>}
           {m.party && <span className="text-xs text-muted">با {m.party}</span>}
           {m.hostDepartment && <span className="text-xs text-muted">میزبان: {m.hostDepartment}</span>}
@@ -345,6 +366,7 @@ export const MeetingDetailModal: React.FC<{ id: string; summary: MeetingsSummary
               {toPersianDigits(approved)} از {toPersianDigits(approvers.length)} نفر تأیید کرده‌اند
               {m.approvalDeadline ? `؛ تا ${toPersianDigits(m.approvalDeadline)} پاسخی نیاید، تأییدشده به حساب می‌آید.` : '.'}
             </p>
+            {m.finalizeHint && <p className="text-xs text-amber-900">نهایی کردن هنوز ممکن نیست: {m.finalizeHint}</p>}
             {comments.map((c) => (
               <p key={c.id} className="text-xs text-red-800 flex gap-1.5">
                 <MessageSquareWarning className="w-4 h-4 shrink-0" /> <strong>{personName(c)}:</strong> {c.comment}
@@ -488,9 +510,12 @@ export const MeetingDetailModal: React.FC<{ id: string; summary: MeetingsSummary
         {m.revisions.length > 0 && (
           <section className="space-y-1">
             <h3 className="text-xs font-bold text-muted">اصلاحیه‌ها</h3>
-            {m.revisions.map((r) => (
-              <p key={r.at} className="text-xs text-ink-soft">
-                {formatDateTime(r.at)} · {r.by}: {r.reason}
+            {m.revisions.map((r, i) => (
+              <p key={r.at} className="text-xs text-ink-soft flex flex-wrap items-center gap-x-2">
+                <span>{formatDateTime(r.at)} · {r.by}: {r.reason}</span>
+                <button type="button" className="font-bold text-sky-800 hover:underline" onClick={() => setRevision(i)}>
+                  دیدن نسخهٔ پیش از آن
+                </button>
               </p>
             ))}
           </section>
@@ -526,10 +551,72 @@ export const MeetingDetailModal: React.FC<{ id: string; summary: MeetingsSummary
       </div>
       {remote && <ScreenRemote m={m} onClose={() => setRemote(false)} />}
       {answering && <AnswerModal row={answering} rules={summary?.rules ?? null} onClose={() => setAnswering(null)} />}
+      {revision !== null && <RevisionView m={m} index={revision} onClose={() => setRevision(null)} />}
       {!m.mineOnly && !m.invitation && (
         <PrintPortal>
           <MeetingSheet m={m} />
         </PrintPortal>
+      )}
+    </Modal>
+  );
+};
+
+interface RevisionSnapshot {
+  at: string;
+  by: string;
+  reason: string;
+  title: string;
+  date: string | null;
+  agenda: string;
+  people: { id: string; person: { name: string } | null; guestName: string; role: string }[];
+  items: { id: string; title: string; discussion: string; decisions: { id: string; text: string; owners: { id: string; label: string; dueDate: string | null }[] }[] }[];
+}
+
+/**
+ * The minutes as they stood before a correction. What the correction changed is marked: a decision that is not in
+ * the minutes now, and one whose text is new since.
+ */
+const RevisionView: React.FC<{ m: Detail; index: number; onClose: () => void }> = ({ m, index, onClose }) => {
+  const { data, error } = useMeetingsLive(true, () => api.get<RevisionSnapshot>(`/api/meetings/${m.id}/revisions/${index}`), `${m.id}|${index}`);
+  const now = new Set(m.items.flatMap((i) => i.decisions.map((d) => d.text.trim())));
+  const then = new Set((data?.items ?? []).flatMap((i) => i.decisions.map((d) => d.text.trim())));
+  const added = m.items.flatMap((i) => i.decisions).filter((d) => !then.has(d.text.trim()));
+  return (
+    <Modal title="نسخهٔ پیش از اصلاح" subtitle={data ? `${formatDateTime(data.at)} · ${data.by}: ${data.reason}` : undefined} onClose={onClose} size="lg">
+      {error && <p className="text-sm text-red-700">این نسخه بار نشد.</p>}
+      {!data && !error && <SkeletonRows rows={4} tall />}
+      {data && (
+        <div className="space-y-4 text-sm">
+          <p className="text-xs text-muted">
+            {data.title}
+            {data.date ? ` · ${toPersianDigits(data.date)}` : ''}
+            {data.title !== m.title && <span className={`${pill} bg-amber-100 text-amber-900 mr-1`}>عنوان عوض شد</span>}
+          </p>
+          {data.agenda && <p className="text-xs text-ink-soft whitespace-pre-line">دستور جلسه: {data.agenda}</p>}
+          {data.items.map((item, i) => (
+            <section key={item.id ?? i} className="space-y-1.5">
+              <h4 className="text-xs font-black text-ink">بند {toPersianDigits(i + 1)}{item.title ? `: ${item.title}` : ''}</h4>
+              {item.discussion && <p className="text-xs text-ink-soft whitespace-pre-line">{item.discussion}</p>}
+              <ol className="space-y-1">
+                {item.decisions.map((d) => (
+                  <li key={d.id} className={`text-xs rounded-xl px-3 py-2 ${now.has(d.text.trim()) ? 'bg-surface' : 'bg-red-50 text-red-950'}`}>
+                    {!now.has(d.text.trim()) && <span className={`${pill} bg-red-100 text-red-800 ml-1`}>در نسخهٔ فعلی نیست</span>}
+                    {d.text}
+                    {d.owners.length > 0 && <span className="text-muted"> — {d.owners.map((o) => `${o.label}${o.dueDate ? ` (${toPersianDigits(o.dueDate)})` : ''}`).join('، ')}</span>}
+                  </li>
+                ))}
+              </ol>
+            </section>
+          ))}
+          {added.length > 0 && (
+            <section className="space-y-1">
+              <h4 className="text-xs font-black text-emerald-900">پس از این نسخه اضافه یا بازنویسی شد</h4>
+              {added.map((d) => (
+                <p key={d.id} className="text-xs rounded-xl px-3 py-2 bg-emerald-50 text-emerald-950">{d.text}</p>
+              ))}
+            </section>
+          )}
+        </div>
       )}
     </Modal>
   );
