@@ -547,6 +547,20 @@
       "when": 1797753020096,
       "tag": "0077_meetings_calendar",
       "breakpoints": true
+    },
+    {
+      "idx": 78,
+      "version": "7",
+      "when": 1797754533648,
+      "tag": "0078_meeting_file_texts",
+      "breakpoints": true
+    },
+    {
+      "idx": 79,
+      "version": "7",
+      "when": 1797762104597,
+      "tag": "0079_meeting_private_files",
+      "breakpoints": true
     }
   ]
 }

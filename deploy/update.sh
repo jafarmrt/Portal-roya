@@ -41,6 +41,11 @@ cd "$PORTAL_HOME" 2>/dev/null || die "$PORTAL_HOME does not exist. Create it fir
 [ -f .env ] || die "$PORTAL_HOME/.env not found. Create it first (see deploy/INSTALL-PM2.md)."
 for cmd in curl tar node pm2; do command -v "$cmd" >/dev/null || die "'$cmd' is not installed."; done
 mkdir -p releases uploads private backups logs
+# Optional: reading scanned minutes for search (server/ocr.ts). The portal works without it.
+if ! $AUTO && ! $SHOW_VERSION && ! command -v tesseract >/dev/null; then
+  log "Note: Tesseract is not installed, so scanned minutes are not searchable. Install it with:"
+  log "  sudo apt install -y tesseract-ocr tesseract-ocr-fas poppler-utils"
+fi
 
 # Only one update at a time (--version only reads, so it never waits).
 if ! $SHOW_VERSION; then

@@ -14,7 +14,9 @@ ENV NODE_ENV=production \
     UPLOAD_DIR=/data/uploads \
     PRIVATE_DIR=/data/private
 WORKDIR /app
-RUN apt-get update && apt-get install -y --no-install-recommends tzdata && rm -rf /var/lib/apt/lists/* \
+# tesseract-ocr + its Persian pack and poppler-utils (pdftoppm) read scanned minutes offline (server/ocr.ts).
+RUN apt-get update && apt-get install -y --no-install-recommends tzdata tesseract-ocr tesseract-ocr-fas tesseract-ocr-eng poppler-utils \
+    && rm -rf /var/lib/apt/lists/* \
     && mkdir -p /data/uploads /data/private && chmod 700 /data/private && chown -R node:node /data
 COPY --from=build --chown=node:node /app/dist ./dist
 COPY --from=build --chown=node:node /app/server-dist ./server-dist

@@ -12,6 +12,7 @@ import { departmentPages, employees, meetingActionOwners, meetingDecisions, meet
 import { signalUser } from './events.js';
 import { featureConfig } from './features.js';
 import { createNotifications, type NotificationInput } from './notify.js';
+import { syncMeetingFileTexts } from './meetingsOcr.js';
 import { fullName } from './serializers.js';
 
 // The rules of «صورت‌جلسات» shared by its routes, its import and the scheduler: who sees and changes a
@@ -173,6 +174,8 @@ export async function refreshSearchText(meetingId: string) {
     db.select({ label: meetingActionOwners.label, result: meetingActionOwners.result }).from(meetingActionOwners).where(eq(meetingActionOwners.meetingId, meetingId)),
   ]);
   const items = await db.select({ title: meetingItems.title, discussion: meetingItems.discussion }).from(meetingItems).where(eq(meetingItems.meetingId, meetingId));
+  // The words read from its attached files (scans through OCR); new files are queued to be read.
+  const fileTexts = await syncMeetingFileTexts(meetingId, meeting.files);
   const text = [
     meeting.number,
     meeting.title,
@@ -185,6 +188,8 @@ export async function refreshSearchText(meetingId: string) {
     ...decisions.flatMap((d) => [d.text, ...d.tags]),
     ...owners.flatMap((o) => [o.label, o.result]),
     ...people.map((p) => p.guest || `${p.first ?? ''} ${p.last ?? ''}`),
+    ...meeting.files.map((f) => f.name),
+    ...fileTexts,
   ]
     .filter(Boolean)
     .join(' \n ');

@@ -406,6 +406,8 @@ meetingsImportRouter.post(
         await tx.update(meetings).set({ files, updatedAt: new Date() }).where(eq(meetings.id, meetingId));
       }
     });
+    // Queues the scans to be read, so their words can be searched.
+    for (const meetingId of additions.keys()) await refreshSearchText(meetingId);
     if (matched.length) await audit(viewer, { action: 'update', entity: 'meeting', title: `پیوست اسکن صورت‌جلسات: ${toPersianDigits(matched.length)} فایل` });
     signalMeeting([viewer.id]);
     res.json({ matched, unmatched });

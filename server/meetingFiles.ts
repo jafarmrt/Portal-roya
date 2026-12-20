@@ -4,7 +4,7 @@ import { and, eq, inArray, isNull, lt, sql } from 'drizzle-orm';
 import { MEETING_FILES_ENDPOINT, shorten } from '../shared/meetings.js';
 import { config } from './config.js';
 import { db } from './db/index.js';
-import { meetingActionOwners, meetingFiles, meetings, type MeetingFile } from './db/schema.js';
+import { meetingActionOwners, meetingFiles, meetingFileTexts, meetings, type MeetingFile } from './db/schema.js';
 import { HttpError } from './http.js';
 
 // The files of «صورت‌جلسات» (signed scans, attachments, the proof an action was done) are kept in the private
@@ -139,6 +139,10 @@ export async function moveLegacyMeetingFiles() {
   }
   for (const o of ownerRows) {
     await db.update(meetingActionOwners).set({ evidence: rewrite(o.evidence) }).where(eq(meetingActionOwners.id, o.id));
+  }
+  // The text read from a scan stays with it under its new address, so it is not read again.
+  for (const name of moved) {
+    await db.update(meetingFileTexts).set({ fileUrl: meetingFileUrl(name) }).where(eq(meetingFileTexts.fileUrl, `/uploads/${name}`));
   }
 
   // The open copy goes once nothing else in the portal points to it (it was copied, not renamed, so a file

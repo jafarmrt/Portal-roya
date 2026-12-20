@@ -1,13 +1,13 @@
 import React, { useEffect, useState } from 'react';
 import toast from 'react-hot-toast';
-import { RotateCcw, Save } from 'lucide-react';
+import { RefreshCw, RotateCcw, Save, ScanText } from 'lucide-react';
 import { api, errorMessage } from '../../lib/api';
 import { toLatinDigits, toPersianDigits, currentJalaliYear } from '../../lib/jalali';
-import { formatMeetingNumber, SCREEN_FOLLOW_UPS, validFormat, WEEKDAYS, type MeetingSettings, type ScreenFollowUp } from '../../../shared/meetings';
+import { FILE_TEXT_STATUS_LABELS, type FileTextStatus, formatMeetingNumber, type MeetingSettings, SCREEN_FOLLOW_UPS, type ScreenFollowUp, validFormat, validOcrLanguages, WEEKDAYS } from '../../../shared/meetings';
 import { SkeletonRows } from '../common/Placeholder';
 import { inputClass, labelClass, primaryButtonClass, secondaryButtonClass } from '../common/Modal';
 import { card } from './parts';
-import { refreshMeetings, useMeetingsLive, type MeetingSettingsResponse } from './meetingsStore';
+import { refreshMeetings, useMeetingsLive, type MeetingSettingsResponse, type OcrStatus } from './meetingsStore';
 
 const NumberField: React.FC<{ id: string; label: string; hint?: string; value: number; min: number; max: number; onChange: (n: number) => void }> = ({ id, label, hint, value, min, max, onChange }) => (
   <div>
@@ -32,7 +32,9 @@ export const SettingsView: React.FC = () => {
   const [s, setS] = useState<MeetingSettings | null>(null);
   const [before, setBefore] = useState('');
   const [busy, setBusy] = useState(false);
+  const [ocr, setOcr] = useState<OcrStatus | null>(null);
   useEffect(() => {
+    if (data) setOcr(data.ocr);
     if (data && !s) {
       setS(data.settings);
       setBefore(data.settings.remindBeforeDays.join('، '));
@@ -47,9 +49,22 @@ export const SettingsView: React.FC = () => {
       const days = toLatinDigits(before).split(/[،,\s]+/).map(Number).filter((n) => Number.isInteger(n) && n > 0 && n <= 60);
       const res = await api.put<MeetingSettingsResponse>('/api/meetings/settings', { ...s, remindBeforeDays: [...new Set(days)].slice(0, 5) });
       setS(res.settings);
+      setOcr(res.ocr);
       setBefore(res.settings.remindBeforeDays.join('، '));
       toast.success('تنظیمات ذخیره شد.');
       refreshMeetings();
+    } catch (err) {
+      toast.error(errorMessage(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+  const reread = async () => {
+    setBusy(true);
+    try {
+      const res = await api.post<{ count: number; ocr: OcrStatus }>('/api/meetings/files/reread', {});
+      setOcr(res.ocr);
+      toast.success(res.count ? `${toPersianDigits(res.count)} فایل دوباره در صف خواندن قرار گرفت.` : 'فایلی برای خواندن دوباره نبود.');
     } catch (err) {
       toast.error(errorMessage(err));
     } finally {
@@ -168,6 +183,47 @@ export const SettingsView: React.FC = () => {
           <NumberField id="undo-days" label="تا چند روز بتوان ورود سوابق را برگرداند" value={s.importUndoDays} min={1} max={90} onChange={(n) => set({ importUndoDays: n })} />
         </div>
       </div>
+      <div className={`${card} p-4 space-y-4`}>
+        <h3 className="text-sm font-black text-ink flex items-center gap-1.5">
+          <ScanText className="w-4 h-4" /> خواندن متن اسکن‌ها برای جستجو
+        </h3>
+        <p className="text-xs text-muted">
+          اسکن صورت‌جلسه‌ها و عکس‌های پیوست، روی همین سرور و بدون اینترنت با Tesseract خوانده می‌شوند تا جستجو کلمه‌های آن‌ها را هم پیدا کند. PDFهایی که خودشان متن دارند بدون این برنامه هم خوانده می‌شوند.
+        </p>
+        {ocr && (
+          <div className={`rounded-2xl p-3 text-xs space-y-1 ${ocr.problem ? 'bg-amber-50 text-amber-900' : 'bg-emerald-50 text-emerald-900'}`}>
+            <p className="font-bold">
+              {ocr.problem || `آماده است: Tesseract ${ocr.engine.tesseract ?? ''} با زبان‌های ${ocr.engine.languages.filter((l) => l !== 'osd').join('، ')}`}
+            </p>
+            {ocr.problem && ocr.engine.tesseract === null && (
+              <p dir="ltr" className="text-left font-mono">sudo apt install tesseract-ocr tesseract-ocr-fas poppler-utils</p>
+            )}
+            <p className="text-ink-soft">
+              {(Object.keys(FILE_TEXT_STATUS_LABELS) as FileTextStatus[])
+                .filter((k) => ocr.counts[k] > 0)
+                .map((k) => `${FILE_TEXT_STATUS_LABELS[k]}: ${toPersianDigits(ocr.counts[k])}`)
+                .join(' · ') || 'هنوز فایلی پیوست نشده است.'}
+            </p>
+          </div>
+        )}
+        <div className="grid sm:grid-cols-2 gap-4">
+          <label className="flex items-center gap-2 text-xs font-bold text-ink-soft cursor-pointer">
+            <input type="checkbox" className="accent-red-700" checked={s.ocr} onChange={(e) => set({ ocr: e.target.checked })} />
+            متن اسکن‌ها و عکس‌ها خوانده شود
+          </label>
+          <div>
+            <label className={labelClass} htmlFor="ocr-langs">زبان‌ها</label>
+            <input id="ocr-langs" className={`${inputClass} w-48`} dir="ltr" value={s.ocrLanguages} onChange={(e) => set({ ocrLanguages: e.target.value.trim() })} />
+            <p className={`text-xs mt-1 ${validOcrLanguages(s.ocrLanguages) ? 'text-muted' : 'text-red-700'}`}>fas فارسی، eng انگلیسی؛ با + کنار هم (مثل fas+eng). فقط fas فارسی را بهتر می‌خواند. بستهٔ هر زبان باید روی سرور نصب باشد.</p>
+          </div>
+          <NumberField id="ocr-pages" label="حداکثر صفحه‌های خوانده‌شدهٔ هر PDF" value={s.ocrMaxPages} min={1} max={200} onChange={(n) => set({ ocrMaxPages: n })} />
+          <NumberField id="ocr-dpi" label="وضوح تبدیل صفحه به تصویر (DPI)" hint="بیشتر: حروف ریز بهتر خوانده می‌شوند ولی کندتر. ۳۰۰ مناسب است." value={s.ocrDpi} min={100} max={600} onChange={(n) => set({ ocrDpi: n })} />
+          <NumberField id="ocr-timeout" label="حداکثر زمان خواندن هر صفحه (ثانیه)" value={s.ocrPageTimeout} min={10} max={900} onChange={(n) => set({ ocrPageTimeout: n })} />
+        </div>
+        <button type="button" className={secondaryButtonClass} disabled={busy} onClick={reread}>
+          <RefreshCw className="w-4 h-4" /> خواندن دوبارهٔ فایل‌های ناموفق یا خوانده‌نشده
+        </button>
+      </div>
       <div className="flex justify-end gap-2">
         <button
           type="button"
@@ -179,7 +235,7 @@ export const SettingsView: React.FC = () => {
         >
           <RotateCcw className="w-4 h-4" /> پیش‌فرض‌ها
         </button>
-        <button type="button" className={primaryButtonClass} disabled={busy || !validFormat(s.internalNumberFormat) || !validFormat(s.externalNumberFormat)} onClick={save}>
+        <button type="button" className={primaryButtonClass} disabled={busy || !validFormat(s.internalNumberFormat) || !validFormat(s.externalNumberFormat) || !validOcrLanguages(s.ocrLanguages)} onClick={save}>
           <Save className="w-4 h-4" /> ذخیره
         </button>
       </div>
