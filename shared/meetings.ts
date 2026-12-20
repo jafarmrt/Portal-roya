@@ -1,4 +1,5 @@
 import { jalaliToDate, toLatinDigits, toPersianDigits } from './jalali.js';
+import { addJalaliDays } from './todos.js';
 
 // «صورت‌جلسات»: meetings, their minutes and the actions decided in them. A meeting is internal (between
 // colleagues) or external (with another company, a customer or a contractor); each kind has its own numbers.
@@ -32,6 +33,34 @@ export const ATTENDANCE = [
 ] as const;
 export type Attendance = (typeof ATTENDANCE)[number]['id'];
 export const attendanceLabel = (id: string) => ATTENDANCE.find((a) => a.id === id)?.label ?? id;
+
+/** An invited attendee's answer to the invitation: coming or not. */
+export type Rsvp = 'none' | 'yes' | 'no';
+
+/** How often the meetings of a series («کمیته») are held; the next date is suggested from it. */
+export const SERIES_RECURRENCES = [
+  { id: 'none', label: 'بدون دورهٔ ثابت', days: 0 },
+  { id: 'weekly', label: 'هفتگی', days: 7 },
+  { id: 'biweekly', label: 'دو هفته یک بار', days: 14 },
+  { id: 'monthly', label: 'ماهانه', days: 0 },
+] as const;
+export type SeriesRecurrence = (typeof SERIES_RECURRENCES)[number]['id'];
+export const recurrenceLabel = (id: string) => SERIES_RECURRENCES.find((r) => r.id === id)?.label ?? id;
+
+/** The suggested date of a series' next meeting: a week, two weeks or the same day of the next Jalali month. */
+export function nextSeriesDate(last: string, recurrence: string) {
+  const r = SERIES_RECURRENCES.find((x) => x.id === recurrence);
+  if (!r || r.id === 'none') return null;
+  if (r.days > 0) return addJalaliDays(last, r.days);
+  const [y, m, d] = last.split('/').map(Number);
+  if (!y || !m || !d) return null;
+  const ny = m === 12 ? y + 1 : y;
+  const nm = m === 12 ? 1 : m + 1;
+  const max = nm <= 6 ? 31 : nm <= 11 ? 30 : 29;
+  return `${ny}/${String(nm).padStart(2, '0')}/${String(Math.min(d, max)).padStart(2, '0')}`;
+}
+
+export const SERIES_MEMBERS_MAX = 60;
 
 /** An attendee's answer to the minutes while they wait for approval. */
 export type Approval = 'none' | 'pending' | 'approved' | 'commented';
@@ -95,7 +124,7 @@ export const DEFAULT_MEETING_SCREEN: MeetingScreenState = { scene: 'agenda', ite
 /** Which earlier open actions the screen lists: none, those of earlier meetings of the same series, or every open action of the people present. */
 export const SCREEN_FOLLOW_UPS = [
   { id: 'none', label: 'هیچ' },
-  { id: 'series', label: 'جلسه‌های قبلیِ هم‌عنوان' },
+  { id: 'series', label: 'جلسه‌های قبلیِ همان سری (یا هم‌عنوان)' },
   { id: 'attendees', label: 'اقدام‌های بازِ حاضران این جلسه' },
 ] as const;
 export type ScreenFollowUp = (typeof SCREEN_FOLLOW_UPS)[number]['id'];
@@ -176,6 +205,10 @@ export interface MeetingSettings {
   digestAdmins: boolean;
   /** «Due soon» in the digest and the reports: due within this many days. */
   dueSoonDays: number;
+  /** Days before an invited meeting when its attendees are reminded (0 = no reminder). */
+  meetingReminderDays: number;
+  /** Earlier meetings of a series whose open actions are brought into the next one ("follow-up of the last meetings"); 0 = all. */
+  carryOverMeetings: number;
   /** The big screen of the meeting room: which earlier open actions it lists under «پیگیری جلسه‌های قبل». */
   screenFollowUp: ScreenFollowUp;
   /** Seconds each page (and each scene in «خودکار») stays on the big screen before the next. */
@@ -209,6 +242,8 @@ export const DEFAULT_MEETING_SETTINGS: MeetingSettings = {
   digestManagers: true,
   digestAdmins: true,
   dueSoonDays: 7,
+  meetingReminderDays: 1,
+  carryOverMeetings: 0,
   screenFollowUp: 'series',
   screenRotateSeconds: 20,
   screenRowsPerPage: 7,
@@ -245,6 +280,8 @@ export function meetingSettings(stored: Partial<MeetingSettings> | null | undefi
     digestManagers: Boolean(s.digestManagers),
     digestAdmins: Boolean(s.digestAdmins),
     dueSoonDays: clampInt(s.dueSoonDays, 1, 60, 7),
+    meetingReminderDays: clampInt(s.meetingReminderDays, 0, 14, 1),
+    carryOverMeetings: clampInt(s.carryOverMeetings, 0, 50, 0),
     screenFollowUp: SCREEN_FOLLOW_UPS.some((f) => f.id === s.screenFollowUp) ? s.screenFollowUp : DEFAULT_MEETING_SETTINGS.screenFollowUp,
     screenRotateSeconds: clampInt(s.screenRotateSeconds, 5, 600, 20),
     screenRowsPerPage: clampInt(s.screenRowsPerPage, 3, 20, 7),

@@ -40,10 +40,14 @@ async function earlierOpenActions(meeting: MeetingRow, presentIds: string[], s: 
   const shown = and(ne(meetings.id, meeting.id), eq(meetings.status, 'final'), eq(meetings.confidential, false));
   let where;
   if (s.screenFollowUp === 'series') {
+    // A meeting of a series («سری جلسات») follows its own series; otherwise meetings of the same title.
     const key = meetingSeriesKey(meeting.title);
-    if (!key) return [];
-    const candidates = await db.select({ id: meetings.id, title: meetings.title, date: meetings.date }).from(meetings).where(and(shown, eq(meetings.kind, meeting.kind)));
-    const ids = candidates.filter((c) => meetingSeriesKey(c.title) === key && (!meeting.date || !c.date || c.date <= meeting.date)).map((c) => c.id);
+    if (!key && !meeting.seriesId) return [];
+    const candidates = await db
+      .select({ id: meetings.id, title: meetings.title, date: meetings.date })
+      .from(meetings)
+      .where(and(shown, meeting.seriesId ? eq(meetings.seriesId, meeting.seriesId) : eq(meetings.kind, meeting.kind)));
+    const ids = candidates.filter((c) => (meeting.seriesId || meetingSeriesKey(c.title) === key) && (!meeting.date || !c.date || c.date <= meeting.date)).map((c) => c.id);
     if (ids.length === 0) return [];
     where = and(inArray(meetingActionOwners.meetingId, ids), inArray(meetingActionOwners.status, ['open', 'extension']));
   } else {
