@@ -109,7 +109,7 @@ export interface MeetingSettings {
   email: boolean;
   /** Scans and photos attached to a meeting are read on the server (Tesseract) so search finds their words. */
   ocr: boolean;
-  /** Tesseract languages, e.g. «fas+eng» (the language packs must be installed on the server). */
+  /** Tesseract languages, e.g. «fas» or «fas+eng» (the language packs must be installed on the server). */
   ocrLanguages: string;
   /** Pages of one PDF that are read; the rest are not searched. */
   ocrMaxPages: number;
@@ -134,7 +134,8 @@ export const DEFAULT_MEETING_SETTINGS: MeetingSettings = {
   importUndoDays: 7,
   email: false,
   ocr: true,
-  ocrLanguages: 'fas+eng',
+  // Persian alone reads Persian minutes best: with «eng» added, some Persian words come out as Latin letters.
+  ocrLanguages: 'fas',
   ocrMaxPages: 20,
   ocrDpi: 300,
   ocrPageTimeout: 120,

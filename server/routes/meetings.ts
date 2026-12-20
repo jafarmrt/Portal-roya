@@ -722,7 +722,7 @@ const settingsSchema = z.object({
   importUndoDays: z.number().int().min(1).max(90),
   email: z.boolean(),
   ocr: z.boolean().default(DEFAULT_MEETING_SETTINGS.ocr),
-  ocrLanguages: z.string().trim().max(60).refine(validOcrLanguages, 'زبان‌ها را مانند fas+eng بنویسید.').default(DEFAULT_MEETING_SETTINGS.ocrLanguages),
+  ocrLanguages: z.string().trim().max(60).refine(validOcrLanguages, 'زبان‌ها را مانند fas یا fas+eng بنویسید.').default(DEFAULT_MEETING_SETTINGS.ocrLanguages),
   ocrMaxPages: z.number().int().min(1).max(200).default(DEFAULT_MEETING_SETTINGS.ocrMaxPages),
   ocrDpi: z.number().int().min(100).max(600).default(DEFAULT_MEETING_SETTINGS.ocrDpi),
   ocrPageTimeout: z.number().int().min(10).max(900).default(DEFAULT_MEETING_SETTINGS.ocrPageTimeout),

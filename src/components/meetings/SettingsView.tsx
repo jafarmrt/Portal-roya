@@ -154,7 +154,7 @@ export const SettingsView: React.FC = () => {
           <div>
             <label className={labelClass} htmlFor="ocr-langs">زبان‌ها</label>
             <input id="ocr-langs" className={`${inputClass} w-48`} dir="ltr" value={s.ocrLanguages} onChange={(e) => set({ ocrLanguages: e.target.value.trim() })} />
-            <p className={`text-xs mt-1 ${validOcrLanguages(s.ocrLanguages) ? 'text-muted' : 'text-red-700'}`}>fas فارسی، eng انگلیسی؛ با + کنار هم. بستهٔ هر زبان باید روی سرور نصب باشد.</p>
+            <p className={`text-xs mt-1 ${validOcrLanguages(s.ocrLanguages) ? 'text-muted' : 'text-red-700'}`}>fas فارسی، eng انگلیسی؛ با + کنار هم (مثل fas+eng). فقط fas فارسی را بهتر می‌خواند. بستهٔ هر زبان باید روی سرور نصب باشد.</p>
           </div>
           <NumberField id="ocr-pages" label="حداکثر صفحه‌های خوانده‌شدهٔ هر PDF" value={s.ocrMaxPages} min={1} max={200} onChange={(n) => set({ ocrMaxPages: n })} />
           <NumberField id="ocr-dpi" label="وضوح تبدیل صفحه به تصویر (DPI)" hint="بیشتر: حروف ریز بهتر خوانده می‌شوند ولی کندتر. ۳۰۰ مناسب است." value={s.ocrDpi} min={100} max={600} onChange={(n) => set({ ocrDpi: n })} />

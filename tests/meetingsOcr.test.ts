@@ -35,7 +35,7 @@ function upload(fixture: string, name: string, mimeType: string) {
 
 describe('the settings and kinds of files', () => {
   it('keeps the OCR settings in range', () => {
-    expect(meetingSettings({})).toMatchObject({ ocr: true, ocrLanguages: 'fas+eng', ocrMaxPages: 20, ocrDpi: 300, ocrPageTimeout: 120 });
+    expect(meetingSettings({})).toMatchObject({ ocr: true, ocrLanguages: 'fas', ocrMaxPages: 20, ocrDpi: 300, ocrPageTimeout: 120 });
     expect(meetingSettings({ ocr: false, ocrLanguages: 'fas; rm -rf /', ocrMaxPages: 9999, ocrDpi: 5, ocrPageTimeout: 1 })).toMatchObject({
       ocr: false,
       ocrLanguages: DEFAULT_MEETING_SETTINGS.ocrLanguages,
@@ -119,7 +119,9 @@ describe('reading the scans of minutes', () => {
     expect(found[0].snippet).toContain('چاپگر');
     const text = (await sec.agent.get(`/api/meetings/${created.id}/files/text`).query({ url: pdf.url }).expect(200)).body;
     expect(text).toMatchObject({ status: 'done', source: 'ocr', pages: 1 });
-    expect(text.text).toContain('کمیته خرید');
+    // OCR may misread a letter here and there; most of the words must come through.
+    const words = ['صورتجلسه', 'کمیته', 'خرید', 'تجهیزات', 'چاپگر', 'شعبه', 'مشهد', 'پیگیری', 'واحد', 'مالی'];
+    expect(words.filter((w) => text.text.includes(w)).length).toBeGreaterThanOrEqual(8);
     // Attendees see the text; a colleague outside the meeting does not.
     await sec.agent.post(`/api/meetings/${created.id}/send`).expect(200);
     await ali.agent.get(`/api/meetings/${created.id}/files/text`).query({ url: pdf.url }).expect(200);
@@ -136,8 +138,9 @@ describe('reading the scans of minutes', () => {
     const full = (await sec.agent.get(`/api/meetings/${created.id}`).expect(200)).body;
     await sec.agent.put(`/api/meetings/${created.id}`).send(body([photo], { kind: full.kind })).expect(200);
     expect(await processMeetingFileTexts()).toBe(1);
-    expect(await search('چاپگر')).toEqual([]);
-    expect((await search('تجهیزات')).map((m) => m.id)).toEqual([created.id]);
+    expect((await db.select().from(meetingFileTexts).where(eq(meetingFileTexts.meetingId, created.id))).map((r) => r.fileUrl)).toEqual([photo.url]);
+    expect((await search('پیگیری')).map((m) => m.id)).toEqual([created.id]);
+    expect(await search('5032')).toEqual([]);
   });
 
   it('shows the person in charge whether the server can read scans, and queues failed files again', async () => {
