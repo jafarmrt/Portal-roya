@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import toast from 'react-hot-toast';
-import { Ban, CheckCircle2, ClipboardCheck, Lock, MessageSquareWarning, Pencil, Printer, Send, ShieldCheck, Trash2 } from 'lucide-react';
+import { Ban, CheckCircle2, ClipboardCheck, Lock, MessageSquareWarning, Pencil, Printer, Send, ShieldCheck, Trash2, Tv } from 'lucide-react';
 import { api, errorMessage } from '../../lib/api';
 import { formatDateTime, toPersianDigits } from '../../lib/jalali';
 import { attendanceLabel, meetingKindLabel, REASON_MAX } from '../../../shared/meetings';
@@ -8,6 +8,7 @@ import { Modal, inputClass, labelClass, primaryButtonClass, secondaryButtonClass
 import { Letterhead, PrintPortal } from '../common/PrintSheet';
 import { SkeletonRows } from '../common/Placeholder';
 import { AnswerModal } from './ActionViews';
+import { ScreenRemote } from './ScreenRemote';
 import { ActionStatusPill, DueText, FileLinks, History_, KindPill, MeetingStatusPill, OwnerLabel, PersonChip, meetingNo, pill } from './parts';
 import { refreshMeetings, useMeetingsLive, type ActionOwnerView, type ActionRow, type MeetingDetail as Detail, type MeetingsSummary } from './meetingsStore';
 
@@ -142,6 +143,7 @@ export const MeetingDetailModal: React.FC<{ id: string; summary: MeetingsSummary
   const [cancelling, setCancelling] = useState(false);
   const [reason, setReason] = useState('');
   const [answering, setAnswering] = useState<ActionRow | null>(null);
+  const [remote, setRemote] = useState(false);
 
   const run = async (call: () => Promise<unknown>, done: string, close = false) => {
     setBusy(true);
@@ -181,6 +183,11 @@ export const MeetingDetailModal: React.FC<{ id: string; summary: MeetingsSummary
       <button type="button" onClick={() => window.print()} className={secondaryButtonClass} disabled={m.mineOnly}>
         <Printer className="w-4 h-4" /> چاپ
       </button>
+      {m.can.screen && (
+        <button type="button" onClick={() => setRemote(true)} className={secondaryButtonClass}>
+          <Tv className="w-4 h-4" /> صفحهٔ بزرگ{m.screen?.connected ? ` (${toPersianDigits(m.screen.connected)})` : ''}
+        </button>
+      )}
       {m.can.remove && (
         <button type="button" disabled={busy} onClick={() => run(() => api.delete(`/api/meetings/${m.id}`), 'پیش‌نویس پاک شد.', true)} className={secondaryButtonClass}>
           <Trash2 className="w-4 h-4" /> پاک کردن
@@ -346,6 +353,7 @@ export const MeetingDetailModal: React.FC<{ id: string; summary: MeetingsSummary
           </section>
         )}
       </div>
+      {remote && <ScreenRemote m={m} onClose={() => setRemote(false)} />}
       {answering && <AnswerModal row={answering} rules={summary?.rules ?? null} onClose={() => setAnswering(null)} />}
       {!m.mineOnly && (
         <PrintPortal>
