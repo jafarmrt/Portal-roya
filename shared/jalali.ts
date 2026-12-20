@@ -11,7 +11,14 @@ export const JALALI_MONTH_NAMES = [
 
 export function isValidJalaliDate(value: string): boolean {
   if (!JALALI_DATE_RE.test(value)) return false;
-  return moment(value, 'jYYYY/jMM/jDD', true).isValid();
+  // moment rolls a day past the month's end over («۱۴۰۵/۰۷/۳۱» → ۱۴۰۵/۰۸/۰۱), so the date must come back as written.
+  const m = moment(value, 'jYYYY/jMM/jDD', true);
+  return m.isValid() && m.format('jYYYY/jMM/jDD') === value;
+}
+
+/** The days in a Jalali month (1–12): 31 for the first six, 30 for the next five, 29 or 30 for Esfand. */
+export function jalaliDaysInMonth(year: number, month: number): number {
+  return moment.jDaysInMonth(year, month - 1);
 }
 
 /** Converts a Jalali date (and optional HH:mm time, server local time) to a Date. */

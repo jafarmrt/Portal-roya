@@ -44,6 +44,7 @@ import {
   eventScreens,
   meetingActionEvents,
   meetingActionOwners,
+  meetingCounters,
   meetingDecisions,
   meetingFileTexts,
   meetingItems,
@@ -173,14 +174,43 @@ async function accessFor(viewer: SessionUser, meeting: MeetingRow, s?: MeetingSe
   return { inv, access: accessOf(viewer, meeting, inv, s ?? (await loadMeetingSettings())) };
 }
 
-/** The next number of a kind in a Jalali year. */
-async function nextNumber(kind: 'internal' | 'external', year: number, s: MeetingSettings) {
+/** Where a meeting's number comes from: its kind, its Jalali year and, when the setting says so, its branch. */
+function numberRun(m: Pick<MeetingRow, 'kind' | 'date' | 'year' | 'location'>, s: MeetingSettings) {
+  const year = Number((m.date ?? '').slice(0, 4)) || m.year || currentJalaliYear();
+  const branch = s.numberPerBranch ? m.location.trim() : '';
+  return { kind: m.kind, year, branch, key: `${m.kind}|${year}|${branch}` };
+}
+
+/**
+ * The next number of a run, taken under the counter's row lock, so two meetings sent at the same moment never
+ * share one. A run that imported or older meetings already use goes on after their highest number.
+ */
+async function nextNumber(run: ReturnType<typeof numberRun>, s: MeetingSettings) {
+  const highest = sql`(select coalesce(max(${meetings.seq}), 0) from ${meetings} where ${meetings.kind} = ${run.kind} and ${meetings.year} = ${run.year}${
+    run.branch ? sql` and trim(${meetings.location}) = ${run.branch}` : sql``
+  })`;
   const [row] = await db
-    .select({ max: sql<number>`coalesce(max(${meetings.seq}), 0)` })
-    .from(meetings)
-    .where(and(eq(meetings.kind, kind), eq(meetings.year, year)));
-  const seq = Number(row?.max ?? 0) + 1;
-  return { seq, number: formatMeetingNumber(kind === 'internal' ? s.internalNumberFormat : s.externalNumberFormat, year, seq) };
+    .insert(meetingCounters)
+    .values({ key: run.key, last: sql`${highest} + 1` })
+    .onConflictDoUpdate({ target: meetingCounters.key, set: { last: sql`greatest(${meetingCounters.last}, ${highest}) + 1`, updatedAt: new Date() } })
+    .returning({ last: meetingCounters.last });
+  const seq = row.last;
+  return { year: run.year, seq, number: formatMeetingNumber(run.kind === 'internal' ? s.internalNumberFormat : s.externalNumberFormat, run.year, seq) };
+}
+
+/**
+ * A meeting gets its number when it is first sent for approval, made final or its invitation goes out: a draft
+ * that is thrown away leaves no gap, and the numbers follow the order the meetings were really held in.
+ */
+async function ensureNumber(meeting: MeetingRow, s: MeetingSettings): Promise<MeetingRow> {
+  if (meeting.seq !== null && meeting.number) return meeting;
+  const { year, seq, number } = await nextNumber(numberRun(meeting, s), s);
+  const [numbered] = await db
+    .update(meetings)
+    .set({ year, seq, number })
+    .where(and(eq(meetings.id, meeting.id), isNull(meetings.seq)))
+    .returning();
+  return numbered ?? (await meetingOf(meeting.id));
 }
 
 /** Checks the people named in the minutes and works out who answers each action. */
@@ -189,6 +219,8 @@ interface KeptPeople {
   secretaryId: string | null;
   chairId: string | null;
   responders: Map<string, string | null>;
+  /** The unit actions that follow whoever heads the unit. */
+  auto: Set<string>;
 }
 
 async function resolveInput(input: MeetingInput, viewer: SessionUser, kept?: KeptPeople) {
@@ -215,6 +247,7 @@ async function resolveInput(input: MeetingInput, viewer: SessionUser, kept?: Kep
       owners: d.followUp
         ? d.owners.map((o) => {
             let responderId: string | null = o.responderId ?? null;
+            let responderAuto = false;
             let label = o.label ?? '';
             if (o.kind === 'person') {
               if (!o.employeeId) throw new HttpError(400, `برای مصوبهٔ «${shorten(d.text, 40)}» مسئول را انتخاب کنید.`);
@@ -222,7 +255,12 @@ async function resolveInput(input: MeetingInput, viewer: SessionUser, kept?: Kep
               label = known.get(o.employeeId)?.name ?? label;
             } else if (o.kind === 'unit') {
               if (!o.department) throw new HttpError(400, `برای مصوبهٔ «${shorten(d.text, 40)}» واحد مسئول را انتخاب کنید.`);
-              responderId ??= heads.get(o.department) ?? null;
+              // Nobody named, or the head the unit had (kept as it was): it follows the unit's head of today.
+              const followsHead = !responderId || Boolean(o.id && kept?.auto.has(o.id) && kept.responders.get(o.id) === responderId);
+              if (followsHead && heads.get(o.department)) {
+                responderId = heads.get(o.department) ?? null;
+                responderAuto = true;
+              }
               if (!responderId) throw new HttpError(400, `واحد «${o.department}» مسئول ندارد؛ کسی را که از طرف واحد پاسخ می‌دهد انتخاب کنید.`);
               label = o.department;
             } else {
@@ -233,7 +271,7 @@ async function resolveInput(input: MeetingInput, viewer: SessionUser, kept?: Kep
             if (!(o.id && kept?.responders.has(o.id) && kept.responders.get(o.id) === responderId)) needsAccount(responderId, 'مسئول پاسخ');
             if (!o.dueDate) throw new HttpError(400, `برای مصوبهٔ «${shorten(d.text, 40)}» موعد را مشخص کنید.`);
             if (o.dueDate < input.date) throw new HttpError(400, 'موعد اقدام نمی‌تواند پیش از تاریخ جلسه باشد.');
-            return { ...o, responderId, label };
+            return { ...o, responderId, responderAuto, label };
           })
         : [],
     })),
@@ -258,8 +296,16 @@ interface SaveOptions {
  */
 async function saveMinutes(meeting: MeetingRow, input: MeetingInput, viewer: SessionUser, o: SaveOptions) {
   const { final } = o;
-  const before = await db.select({ id: meetingActionOwners.id, responderId: meetingActionOwners.responderId }).from(meetingActionOwners).where(eq(meetingActionOwners.meetingId, meeting.id));
-  const { items } = await resolveInput(input, viewer, { secretaryId: meeting.secretaryId, chairId: meeting.chairId, responders: new Map(before.map((b) => [b.id, b.responderId])) });
+  const before = await db
+    .select({ id: meetingActionOwners.id, responderId: meetingActionOwners.responderId, responderAuto: meetingActionOwners.responderAuto })
+    .from(meetingActionOwners)
+    .where(eq(meetingActionOwners.meetingId, meeting.id));
+  const { items } = await resolveInput(input, viewer, {
+    secretaryId: meeting.secretaryId,
+    chairId: meeting.chairId,
+    responders: new Map(before.map((b) => [b.id, b.responderId])),
+    auto: new Set(before.filter((b) => b.responderAuto).map((b) => b.id)),
+  });
   if (input.seriesId && input.seriesId !== meeting.seriesId) {
     const [series] = await db.select().from(meetingSeries).where(eq(meetingSeries.id, input.seriesId));
     if (!series || !seriesVisible(viewer, series)) throw new HttpError(400, 'سری جلسه پیدا نشد.');
@@ -352,6 +398,7 @@ async function saveMinutes(meeting: MeetingRow, input: MeetingInput, viewer: Ses
             employeeId: o.kind === 'person' ? (o.employeeId ?? null) : null,
             department: o.kind === 'unit' ? (o.department ?? '') : '',
             responderId: o.responderId,
+            responderAuto: o.responderAuto,
           };
           if (before && before.decisionId === decisionId) {
             keptOwners.add(before.id);
@@ -632,6 +679,7 @@ async function fullMeeting(viewer: SessionUser, meeting: MeetingRow) {
       send: access.edit && (meeting.status === 'draft' || meeting.status === 'review'),
       approve: meeting.status === 'review' && Boolean(myRow && (myRow.approval === 'pending' || myRow.approval === 'commented' || myRow.approval === 'approved')),
       cancel: access.edit && meeting.status !== 'cancelled',
+      restore: meeting.status === 'cancelled' && (inv.secretary || (canManageMeetings(viewer) && !meeting.confidential)),
       remove: meeting.status === 'draft' && (inv.secretary || inv.creator),
       // Invitations go out before the meeting is held, while the minutes are still a draft.
       invite: access.edit && meeting.status === 'draft' && Boolean(meeting.date && meeting.date >= today),
@@ -1038,6 +1086,7 @@ const settingsSchema = z.object({
   ownersSeeMinutes: z.boolean(),
   internalNumberFormat: z.string().max(30).refine(validFormat, 'قالب شماره باید {n} یا {n3} و مانند آن را داشته باشد.'),
   externalNumberFormat: z.string().max(30).refine(validFormat, 'قالب شماره باید {n} یا {n3} و مانند آن را داشته باشد.'),
+  numberPerBranch: z.boolean().default(DEFAULT_MEETING_SETTINGS.numberPerBranch),
   importUndoDays: z.number().int().min(1).max(90),
   email: z.boolean(),
   ocr: z.boolean().default(DEFAULT_MEETING_SETTINGS.ocr),
@@ -1245,17 +1294,34 @@ meetingsRouter.post(
   }),
 );
 
+/**
+ * Until the minutes are final, a meeting whose kind, year (its date moved to another year) or branch changed takes
+ * the next number of its new run; a draft without a number only follows its date's year.
+ */
+async function renumberIfMoved(before: MeetingRow, after: MeetingRow) {
+  if (after.status === 'final' || after.status === 'cancelled') return;
+  const s = await loadMeetingSettings();
+  const was = numberRun(before, s);
+  const now = numberRun(after, s);
+  if (after.seq === null) {
+    if (after.year !== now.year) await db.update(meetings).set({ year: now.year }).where(eq(meetings.id, after.id));
+    return;
+  }
+  if (was.key === now.key && after.year === now.year) return;
+  const { year, seq, number } = await nextNumber(now, s);
+  await db.update(meetings).set({ year, seq, number }).where(eq(meetings.id, after.id));
+}
+
 /** Anyone with the part may write a meeting; they are its secretary unless they name another. */
 meetingsRouter.post(
   '/meetings',
   route(async (req, res) => {
     const viewer = currentUser(req);
     const input = parse(meetingSchema, req.body);
-    const s = await loadMeetingSettings();
     const year = Number(input.date.slice(0, 4)) || currentJalaliYear();
-    const { seq, number } = await nextNumber(input.kind, year, s);
+    // No number yet: it is given when the minutes are sent (ensureNumber).
     const meetingId = newId('meeting');
-    await db.insert(meetings).values({ id: meetingId, kind: input.kind, year, seq, number, title: input.title, date: input.date, createdById: viewer.id, secretaryId: input.secretaryId ?? viewer.id });
+    await db.insert(meetings).values({ id: meetingId, kind: input.kind, year, seq: null, number: '', title: input.title, date: input.date, createdById: viewer.id, secretaryId: input.secretaryId ?? viewer.id });
     const meeting = await meetingOf(meetingId);
     try {
       await saveMinutes(meeting, input, viewer, { final: false });
@@ -1263,7 +1329,7 @@ meetingsRouter.post(
       await db.delete(meetings).where(eq(meetings.id, meetingId));
       throw err;
     }
-    await audit(viewer, { action: 'create', entity: 'meeting', id: meetingId, title: `${number} ${input.title}` });
+    await audit(viewer, { action: 'create', entity: 'meeting', id: meetingId, title: `پیش‌نویس ${input.title}` });
     signalMeeting([viewer.id, input.secretaryId]);
     res.status(201).json(await fullMeeting(viewer, await meetingOf(meetingId)));
   }),
@@ -1289,12 +1355,8 @@ meetingsRouter.put(
       final || keep
         ? { reason: final ? (input.reason ?? '') : `اصلاح جزئی هنگام تأیید حاضران؛ تأییدها ماند${input.reason ? `: ${input.reason}` : ''}`, snapshot: await fullMeeting(viewer, meeting) }
         : undefined;
-    if (input.kind !== meeting.kind) {
-      const s = await loadMeetingSettings();
-      const { seq, number } = await nextNumber(input.kind, meeting.year, s);
-      await db.update(meetings).set({ seq, number }).where(eq(meetings.id, meeting.id));
-    }
     const changes = await saveMinutes(meeting, input, viewer, { final, revision });
+    await renumberIfMoved(meeting, await meetingOf(meeting.id));
     // Changed while the attendees approve it: what they approved is not what stands now, so everyone approves
     // again (with a fresh deadline), unless the secretary marked it a small correction.
     if (review && !keep && (await minutesFingerprint(meeting.id)) !== before) {
@@ -1358,10 +1420,11 @@ meetingsRouter.post(
   '/meetings/:id/send',
   route(async (req, res) => {
     const viewer = currentUser(req);
-    const meeting = await meetingOf(String(req.params.id));
+    let meeting = await meetingOf(String(req.params.id));
     const { access } = await accessFor(viewer, meeting);
     if (!access.edit || (meeting.status !== 'draft' && meeting.status !== 'review')) throw new HttpError(403, 'این صورت‌جلسه را نمی‌توان برای تأیید فرستاد.');
     const s = await loadMeetingSettings();
+    meeting = await ensureNumber(meeting, s);
     const approvers = await approversOf(meeting);
     if (approvers.length === 0) {
       await finalize(meeting, viewer, s);
@@ -1415,7 +1478,8 @@ meetingsRouter.post(
 );
 
 /** Makes the minutes final: the actions reach the people responsible and their reminders start. */
-async function finalize(meeting: MeetingRow, viewer: SessionUser, s: MeetingSettings) {
+async function finalize(draft: MeetingRow, viewer: SessionUser, s: MeetingSettings) {
+  const meeting = await ensureNumber(draft, s);
   const now = new Date();
   // Claimed, so a second click (or two people at once) does not make it final twice and notify everyone again.
   const [claimed] = await db
@@ -1503,7 +1567,14 @@ meetingsRouter.post(
     const { access } = await accessFor(viewer, meeting);
     if (!access.edit) throw new HttpError(403, 'فقط دبیر جلسه آن را لغو می‌کند.');
     const why = parse(z.object({ reason }), req.body).reason;
-    await db.update(meetings).set({ status: 'cancelled', updatedAt: new Date() }).where(eq(meetings.id, meeting.id));
+    // The status it had is kept, so the cancelling can be taken back; the room's screens stop showing it.
+    const [claimed] = await db
+      .update(meetings)
+      .set({ status: 'cancelled', cancelledFrom: meeting.status, updatedAt: new Date() })
+      .where(and(eq(meetings.id, meeting.id), ne(meetings.status, 'cancelled')))
+      .returning({ id: meetings.id });
+    if (!claimed) throw new HttpError(409, 'این جلسه پیش‌تر لغو شده است.');
+    await db.delete(eventScreens).where(eq(eventScreens.meetingId, meeting.id));
     const open = await db.select().from(meetingActionOwners).where(and(eq(meetingActionOwners.meetingId, meeting.id), inArray(meetingActionOwners.status, ['open', 'extension'])));
     if (open.length) {
       await db.update(meetingActionOwners).set({ status: 'cancelled', updatedAt: new Date() }).where(inArray(meetingActionOwners.id, open.map((o) => o.id)));
@@ -1519,6 +1590,54 @@ meetingsRouter.post(
     }
     await audit(viewer, { action: 'update', entity: 'meeting', id: meeting.id, title: `${meeting.number} ${meeting.title}`, detail: `لغو: ${why}` });
     signalMeeting([viewer.id]);
+    res.json(await fullMeeting(viewer, await meetingOf(meeting.id)));
+  }),
+);
+
+/**
+ * Takes a cancelling back: the meeting returns to the status it had, and the actions the cancelling closed are open
+ * again (one already past its date gets the same fresh date as late final minutes).
+ */
+meetingsRouter.post(
+  '/meetings/:id/restore',
+  route(async (req, res) => {
+    const viewer = currentUser(req);
+    const meeting = await meetingOf(String(req.params.id));
+    const { inv } = await accessFor(viewer, meeting);
+    if (!(inv.secretary || (canManageMeetings(viewer) && !meeting.confidential))) throw new HttpError(403, 'جلسهٔ لغوشده را دبیر جلسه برمی‌گرداند.');
+    const why = parse(z.object({ reason }), req.body).reason;
+    const back = meeting.cancelledFrom ?? 'draft';
+    const [claimed] = await db
+      .update(meetings)
+      .set({ status: back, cancelledFrom: null, updatedAt: new Date() })
+      .where(and(eq(meetings.id, meeting.id), eq(meetings.status, 'cancelled')))
+      .returning({ id: meetings.id });
+    if (!claimed) throw new HttpError(400, 'این جلسه لغو نشده است.');
+    const s = await loadMeetingSettings();
+    const today = toJalali(new Date());
+    const closed = await db.select().from(meetingActionOwners).where(and(eq(meetingActionOwners.meetingId, meeting.id), eq(meetingActionOwners.status, 'cancelled')));
+    const events = closed.length ? await db.select().from(meetingActionEvents).where(inArray(meetingActionEvents.ownerId, closed.map((o) => o.id))).orderBy(meetingActionEvents.createdAt) : [];
+    // Only those the cancelling closed: an action the secretary cancelled on its own stays cancelled.
+    const byMeeting = closed.filter((o) => {
+      const last = events.filter((e) => e.ownerId === o.id).at(-1);
+      return last?.kind === 'cancelled' && last.reason.startsWith('لغو جلسه:');
+    });
+    const late = addJalaliDays(today, s.lateFinalizeDays);
+    for (const o of byMeeting) {
+      const due = back === 'final' && o.dueDate && o.dueDate < today ? late : o.dueDate;
+      await db.update(meetingActionOwners).set({ status: 'open', dueDate: due, reminded: [], updatedAt: new Date() }).where(eq(meetingActionOwners.id, o.id));
+      await db.insert(meetingActionEvents).values({ id: newId('me'), ownerId: o.id, actorId: viewer.id, kind: 'reopened', reason: `بازگشت جلسه از لغو: ${why}`, oldDue: o.dueDate, newDue: due });
+    }
+    if (back !== 'draft' || meeting.invitedAt) {
+      const people = await db.select({ id: meetingPeople.employeeId }).from(meetingPeople).where(eq(meetingPeople.meetingId, meeting.id));
+      await notifyMeeting([...people.map((p) => p.id), ...byMeeting.map((o) => o.responderId)].filter((p) => p !== viewer.id), {
+        title: `جلسهٔ ${meeting.number} از لغو برگشت`,
+        message: meeting.confidential ? meetingName(meeting) : `${shorten(meeting.title, 80)}: ${why}`,
+        linkId: meeting.id,
+      }, s);
+    }
+    await audit(viewer, { action: 'update', entity: 'meeting', id: meeting.id, title: `${meeting.number} ${meeting.title}`, detail: `بازگشت از لغو: ${why}` });
+    signalMeeting([viewer.id, ...byMeeting.map((o) => o.responderId)]);
     res.json(await fullMeeting(viewer, await meetingOf(meeting.id)));
   }),
 );
@@ -1622,7 +1741,7 @@ meetingsRouter.post(
   '/meetings/:id/invite',
   route(async (req, res) => {
     const viewer = currentUser(req);
-    const meeting = await meetingOf(String(req.params.id));
+    let meeting = await meetingOf(String(req.params.id));
     const { access } = await accessFor(viewer, meeting);
     if (!access.edit || meeting.status !== 'draft') throw new HttpError(403, 'فقط دبیر پیش از برگزاری جلسه دعوت می‌فرستد.');
     if (!meeting.date || meeting.date < toJalali(new Date())) throw new HttpError(400, 'دعوت فقط برای جلسه‌ای است که هنوز برگزار نشده؛ تاریخ را درست کنید.');
@@ -1630,8 +1749,10 @@ meetingsRouter.post(
     const invitees = people.filter((p) => p.employeeId && p.employeeId !== viewer.id);
     if (invitees.length === 0) throw new HttpError(400, 'شرکت‌کننده‌ای با حساب پرتال در فهرست نیست؛ اول حاضران را اضافه کنید.');
     const again = Boolean(meeting.invitedAt);
-    await db.update(meetings).set({ invitedAt: new Date(), updatedAt: new Date() }).where(eq(meetings.id, meeting.id));
     const s = await loadMeetingSettings();
+    // An invited meeting is a real one: it takes its number now, as the invitation and calendars show it.
+    meeting = await ensureNumber(meeting, s);
+    await db.update(meetings).set({ invitedAt: new Date(), updatedAt: new Date() }).where(eq(meetings.id, meeting.id));
     await notifyMeeting(invitees.map((p) => p.employeeId), {
       title: again ? `${meetingName(meeting, 50)} تغییر کرد` : `دعوت به جلسه: ${meeting.confidential ? meetingName(meeting) : shorten(meeting.title, 60)}`,
       message: `${meetingWhen(meeting)}. ${again ? 'زمان و دستور جلسه را دوباره ببینید و اگر لازم است پاسختان را عوض کنید.' : 'شرکت می‌کنید یا نه؟ جلسه به تقویم پرتال شما اضافه شد.'}`,
@@ -1848,7 +1969,7 @@ meetingsRouter.post(
         .update(meetingActionOwners)
         .set({
           ...(input.dueDate ? { dueDate: input.dueDate, reminded: [] } : {}),
-          ...(input.responderId ? { responderId: input.responderId, ...(owner.kind === 'person' ? { employeeId: input.responderId, label: (await namesOf([input.responderId])).get(input.responderId)?.name ?? owner.label } : {}) } : {}),
+          ...(input.responderId ? { responderId: input.responderId, responderAuto: false, ...(owner.kind === 'person' ? { employeeId: input.responderId, label: (await namesOf([input.responderId])).get(input.responderId)?.name ?? owner.label } : {}) } : {}),
           updatedAt: now,
         })
         .where(eq(meetingActionOwners.id, owner.id));
@@ -1908,7 +2029,7 @@ meetingsRouter.post(
       for (const { owner } of rows) {
         await tx
           .update(meetingActionOwners)
-          .set({ responderId: input.toId, ...(owner.kind === 'person' ? { employeeId: input.toId, label: to } : {}), updatedAt: now })
+          .set({ responderId: input.toId, responderAuto: false, ...(owner.kind === 'person' ? { employeeId: input.toId, label: to } : {}), updatedAt: now })
           .where(eq(meetingActionOwners.id, owner.id));
       }
       await tx.insert(meetingActionEvents).values(

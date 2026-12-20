@@ -1,8 +1,8 @@
-import { and, desc, eq, inArray, isNull } from 'drizzle-orm';
+import { and, desc, eq, inArray, isNull, ne } from 'drizzle-orm';
 import { Router, type NextFunction, type Request, type Response } from 'express';
 import multer from 'multer';
 import { z } from 'zod';
-import { toJalali, toLatinDigits, toPersianDigits } from '../../shared/jalali.js';
+import { isValidJalaliDate, toJalali, toLatinDigits, toPersianDigits } from '../../shared/jalali.js';
 import { MEETING_FILES_MAX, normalizePersonName } from '../../shared/meetings.js';
 import { addJalaliDays } from '../../shared/todos.js';
 import { audit } from '../audit.js';
@@ -162,6 +162,9 @@ const mapping = z.object({
   responderId: z.string().max(100).nullish(),
 });
 
+/** Rows written in one statement when an import is committed. */
+const IMPORT_BATCH = 500;
+
 const commitSchema = z.object({
   mappings: z.record(z.string().max(300), mapping).default({}),
   /** Meetings left out (their key). A duplicate is left out unless it is in `include`. */
@@ -206,102 +209,128 @@ meetingsImportRouter.post(
     const today = toJalali(new Date());
     // An action followed from now on whose date already passed gets the same new date as late final minutes.
     const lateDue = addJalaliDays(today, (await loadMeetingSettings()).lateFinalizeDays);
-    const seqs = new Map<string, number>();
     let actions = 0;
     let openActions = 0;
     const meetingIds: string[] = [];
-    await db.transaction(async (tx) => {
-      for (const m of chosen) {
-        const fix = input.fixes[m.key] ?? {};
-        const date = fix.date && /^1[34]\d{2}\/\d{2}\/\d{2}$/.test(toLatinDigits(fix.date)) ? toLatinDigits(fix.date) : m.date;
-        const kind = fix.kind ?? m.kind;
-        const year = Number((date ?? '').slice(0, 4)) || m.year;
-        const number = fix.number ?? m.number;
-        const meetingId = newId('meeting');
-        meetingIds.push(meetingId);
-        await tx.insert(meetings).values({
-          id: meetingId,
-          kind,
-          year,
-          seq: m.seq,
-          number,
-          title: (fix.title ?? m.title).slice(0, 200) || 'بدون عنوان',
-          date,
-          location: m.location,
-          hostDepartment: m.host,
-          secretaryId: input.secretaryId ?? null,
-          createdById: viewer.id,
-          status: 'final',
-          confidential: input.confidential,
-          finalizedAt: new Date(),
-          importId: row.id,
-        });
-        if (m.seq) seqs.set(`${kind}|${year}`, Math.max(seqs.get(`${kind}|${year}`) ?? 0, m.seq));
-        const itemId = newId('mi');
-        await tx.insert(meetingItems).values({ id: itemId, meetingId, order: 0, title: '', discussion: '' });
-        for (const [order, d] of m.decisions.entries()) {
-          const decisionId = newId('md');
-          await tx.insert(meetingDecisions).values({ id: decisionId, meetingId, itemId, order, text: d.text.slice(0, 2000), followUp: d.followUp, sourceRow: `${m.file} · ${m.sheet} · ${d.row}` });
-          if (!d.followUp) continue;
-          const followers = d.followers.map(resolve).filter((f): f is NonNullable<typeof f> => f?.kind === 'person' && Boolean(f.employeeId));
-          const followerId = followers[0]?.employeeId ?? null;
-          const owners = d.owners.length ? d.owners : d.followers;
-          for (const raw of owners) {
-            const r = resolve(raw);
-            if (r?.kind === 'ignore') continue;
-            let kindOf: 'person' | 'unit' | 'external' = 'external';
-            let label: string;
-            let employeeId: string | null = null;
-            let department = '';
-            let responderId: string | null = r?.responderId ?? null;
-            if (r?.kind === 'person' && r.employeeId) {
-              kindOf = 'person';
-              employeeId = r.employeeId;
-              responderId = r.employeeId;
-              const p = dir.people.find((x) => x.id === r.employeeId);
-              label = known.get(r.employeeId)?.name ?? (p ? `${p.firstName} ${p.lastName}` : raw);
-            } else if (r?.kind === 'unit' && r.department) {
-              kindOf = 'unit';
-              department = r.department;
-              label = r.department;
-              responderId ??= heads.get(r.department) ?? null;
-            } else {
-              label = r?.label || raw;
-              responderId ??= followerId;
+    // Rows are gathered first and written in batches: a file of several years is thousands of rows.
+    const rows = {
+      meetings: [] as (typeof meetings.$inferInsert)[],
+      items: [] as (typeof meetingItems.$inferInsert)[],
+      decisions: [] as (typeof meetingDecisions.$inferInsert)[],
+      owners: [] as (typeof meetingActionOwners.$inferInsert)[],
+      events: [] as (typeof meetingActionEvents.$inferInsert)[],
+    };
+    for (const m of chosen) {
+      const fix = input.fixes[m.key] ?? {};
+      const date = fix.date && isValidJalaliDate(toLatinDigits(fix.date)) ? toLatinDigits(fix.date) : m.date;
+      const kind = fix.kind ?? m.kind;
+      const year = Number((date ?? '').slice(0, 4)) || m.year;
+      const number = fix.number ?? m.number;
+      const meetingId = newId('meeting');
+      meetingIds.push(meetingId);
+      rows.meetings.push({
+        id: meetingId,
+        kind,
+        year,
+        seq: m.seq,
+        number,
+        title: (fix.title ?? m.title).slice(0, 200) || 'بدون عنوان',
+        date,
+        location: m.location,
+        hostDepartment: m.host,
+        secretaryId: input.secretaryId ?? null,
+        createdById: viewer.id,
+        status: 'final',
+        confidential: input.confidential,
+        finalizedAt: new Date(),
+        importId: row.id,
+      });
+      const itemId = newId('mi');
+      rows.items.push({ id: itemId, meetingId, order: 0, title: '', discussion: '' });
+      for (const [order, d] of m.decisions.entries()) {
+        const decisionId = newId('md');
+        rows.decisions.push({ id: decisionId, meetingId, itemId, order, text: d.text.slice(0, 2000), followUp: d.followUp, sourceRow: `${m.file} · ${m.sheet} · ${d.row}` });
+        if (!d.followUp) continue;
+        const followers = d.followers.map(resolve).filter((f): f is NonNullable<typeof f> => f?.kind === 'person' && Boolean(f.employeeId));
+        const followerId = followers[0]?.employeeId ?? null;
+        const owners = d.owners.length ? d.owners : d.followers;
+        for (const raw of owners) {
+          const r = resolve(raw);
+          if (r?.kind === 'ignore') continue;
+          let kindOf: 'person' | 'unit' | 'external' = 'external';
+          let label: string;
+          let employeeId: string | null = null;
+          let department = '';
+          let responderId: string | null = r?.responderId ?? null;
+          let responderAuto = false;
+          if (r?.kind === 'person' && r.employeeId) {
+            kindOf = 'person';
+            employeeId = r.employeeId;
+            responderId = r.employeeId;
+            const p = dir.people.find((x) => x.id === r.employeeId);
+            label = known.get(r.employeeId)?.name ?? (p ? `${p.firstName} ${p.lastName}` : raw);
+          } else if (r?.kind === 'unit' && r.department) {
+            kindOf = 'unit';
+            department = r.department;
+            label = r.department;
+            if (!responderId && heads.get(r.department)) {
+              responderId = heads.get(r.department) ?? null;
+              responderAuto = true;
             }
-            responderId ??= input.secretaryId ?? null;
-            const status = d.done ? 'done' : input.mode === 'open' && responderId && visible.has(responderId) ? 'open' : 'archived';
-            const ownerId = newId('mo');
-            await tx.insert(meetingActionOwners).values({
-              id: ownerId,
-              decisionId,
-              meetingId,
-              kind: kindOf,
-              label: label.slice(0, 200),
-              employeeId,
-              department,
-              responderId,
-              originalDue: d.due,
-              dueDate: status === 'open' && (!d.due || d.due < today) ? lateDue : d.due,
-              status,
-              result: d.result.slice(0, 1000),
-              doneAt: d.doneAt,
-              doneOnTime: d.doneOnTime,
-              // An imported action that is already late is not reminded for every day it missed: only from now on.
-              reminded: [],
-            });
-            await tx.insert(meetingActionEvents).values({
-              id: newId('me'),
-              ownerId,
-              actorId: viewer.id,
-              kind: 'imported',
-              reason: `از ${m.file}، برگهٔ ${m.sheet}، ردیف ${d.row}${d.extension ? `؛ تمدید: ${d.extension}` : ''}${status === 'open' && (!d.due || d.due < today) ? `؛ موعد ${d.due ? toPersianDigits(d.due) + ' گذشته بود' : 'نداشت'} و از امروز پیگیری می‌شود` : ''}`,
-            });
-            actions++;
-            if (status === 'open') openActions++;
+          } else {
+            label = r?.label || raw;
+            responderId ??= followerId;
           }
+          responderId ??= input.secretaryId ?? null;
+          const status = d.done ? 'done' : input.mode === 'open' && responderId && visible.has(responderId) ? 'open' : 'archived';
+          const ownerId = newId('mo');
+          rows.owners.push({
+            id: ownerId,
+            decisionId,
+            meetingId,
+            kind: kindOf,
+            label: label.slice(0, 200),
+            employeeId,
+            department,
+            responderId,
+            responderAuto,
+            originalDue: d.due,
+            dueDate: status === 'open' && (!d.due || d.due < today) ? lateDue : d.due,
+            status,
+            result: d.result.slice(0, 1000),
+            doneAt: d.doneAt,
+            doneOnTime: d.doneOnTime,
+            // An imported action that is already late is not reminded for every day it missed: only from now on.
+            reminded: [],
+          });
+          rows.events.push({
+            id: newId('me'),
+            ownerId,
+            actorId: viewer.id,
+            kind: 'imported',
+            reason: `از ${m.file}، برگهٔ ${m.sheet}، ردیف ${d.row}${d.extension ? `؛ تمدید: ${d.extension}` : ''}${status === 'open' && (!d.due || d.due < today) ? `؛ موعد ${d.due ? toPersianDigits(d.due) + ' گذشته بود' : 'نداشت'} و از امروز پیگیری می‌شود` : ''}`,
+          });
+          actions++;
+          if (status === 'open') openActions++;
         }
       }
+    }
+    await db.transaction(async (tx) => {
+      // Claimed first: a second click (or a second tab) finds it taken and writes nothing.
+      const [claimed] = await tx
+        .update(meetingImports)
+        .set({ status: 'committed', committedAt: new Date() })
+        .where(and(eq(meetingImports.id, row.id), eq(meetingImports.status, 'preview')))
+        .returning({ id: meetingImports.id });
+      if (!claimed) throw new HttpError(409, 'این فایل‌ها پیش‌تر وارد شده‌اند.');
+      const insert = async <T>(table: Parameters<typeof tx.insert>[0], list: T[]) => {
+        for (let i = 0; i < list.length; i += IMPORT_BATCH) await tx.insert(table).values(list.slice(i, i + IMPORT_BATCH) as never);
+      };
+      await insert(meetings, rows.meetings);
+      await insert(meetingItems, rows.items);
+      await insert(meetingDecisions, rows.decisions);
+      await insert(meetingActionOwners, rows.owners);
+      await insert(meetingActionEvents, rows.events);
       // The names chosen are kept for the next import.
       for (const [name, m] of Object.entries(input.mappings)) {
         const values = { kind: m.kind, employeeId: m.kind === 'person' ? (m.employeeId ?? null) : null, department: m.department ?? '', label: m.label ?? '' };
@@ -309,7 +338,7 @@ meetingsImportRouter.post(
       }
       await tx
         .update(meetingImports)
-        .set({ status: 'committed', committedAt: new Date(), preview: null, meetingCount: chosen.length, actionCount: actions })
+        .set({ preview: null, meetingCount: chosen.length, actionCount: actions })
         .where(eq(meetingImports.id, row.id));
     });
     for (const meetingId of meetingIds) await refreshSearchText(meetingId);
@@ -334,6 +363,22 @@ meetingsImportRouter.post(
     const [row] = await db.select().from(meetingImports).where(eq(meetingImports.id, String(req.params.id)));
     if (!row || row.status !== 'committed' || !row.committedAt) throw new HttpError(404, 'این ورود پیدا نشد.');
     if (Date.now() - row.committedAt.getTime() > s.importUndoDays * 86_400_000) throw new HttpError(400, `بازگرداندن ورود فقط تا ${toPersianDigits(s.importUndoDays)} روز ممکن است.`);
+    // What was done on these meetings after they came in goes with them: the person in charge is asked first.
+    const confirm = parse(z.object({ confirm: z.boolean().default(false) }), req.body ?? {}).confirm;
+    const own = await db.select({ id: meetings.id, updatedAt: meetings.updatedAt, revisions: meetings.revisions }).from(meetings).where(eq(meetings.importId, row.id));
+    const ids = own.map((m) => m.id);
+    const later = ids.length
+      ? await db
+          .select({ id: meetingActionEvents.id })
+          .from(meetingActionEvents)
+          .innerJoin(meetingActionOwners, eq(meetingActionOwners.id, meetingActionEvents.ownerId))
+          .where(and(inArray(meetingActionOwners.meetingId, ids), ne(meetingActionEvents.kind, 'imported')))
+      : [];
+    const edited = own.filter((m) => m.revisions.length > 0 || m.updatedAt.getTime() > row.committedAt!.getTime() + 60_000).length;
+    if ((later.length || edited) && !confirm) {
+      const parts = [later.length ? `${toPersianDigits(later.length)} پاسخ یا تغییر اقدام` : '', edited ? `${toPersianDigits(edited)} جلسهٔ ویرایش‌شده` : ''].filter(Boolean).join(' و ');
+      throw new HttpError(409, `پس از این ورود ${parts} ثبت شده است که با برگرداندن پاک می‌شود.`, 'confirm_undo');
+    }
     const removed = await db.delete(meetings).where(eq(meetings.importId, row.id)).returning({ id: meetings.id });
     await db.update(meetingImports).set({ status: 'undone', undoneAt: new Date() }).where(eq(meetingImports.id, row.id));
     await audit(viewer, { action: 'delete', entity: 'meeting', id: row.id, title: `بازگرداندن ورود سوابق: ${toPersianDigits(removed.length)} جلسه` });

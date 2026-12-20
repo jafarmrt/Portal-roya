@@ -138,16 +138,17 @@ describe('«صورت‌جلسات»: minutes, approval and the follow-up of acti
     await sec.agent.post('/api/meetings').send(bad({ owners: [{ kind: 'unit', department: 'تولید', dueDate: day(5) }] })).expect(400);
   });
 
-  it('numbers internal and external meetings apart', async () => {
+  it('leaves a draft without a number until it is sent', async () => {
     const created = (await sec.agent.post('/api/meetings').send(body()).expect(201)).body;
     meetingId = created.id;
-    expect(created).toMatchObject({ status: 'draft', number: `${String(year).slice(-1)}001`, secretary: { id: sec.id } });
+    expect(created).toMatchObject({ status: 'draft', number: '', secretary: { id: sec.id } });
     expect(created.items[0].decisions).toHaveLength(3);
     const second = (await ali.agent.post('/api/meetings').send(body({ title: 'دومی', people: [] })).expect(201)).body;
-    expect(second.number).toBe(`${String(year).slice(-1)}002`);
+    expect(second.number).toBe('');
     expect(second.secretary.id).toBe(ali.id);
     const external = (await ali.agent.post('/api/meetings').send(body({ kind: 'external', party: 'شرکت آوند', title: 'با آوند', people: [] })).expect(201)).body;
-    expect(external.number).toBe(`${year}-01`);
+    expect(external.number).toBe('');
+    // Drafts thrown away leave no gap in the numbers.
     await ali.agent.delete(`/api/meetings/${second.id}`).expect(200);
     await ali.agent.delete(`/api/meetings/${external.id}`).expect(200);
   });
@@ -161,6 +162,7 @@ describe('«صورت‌جلسات»: minutes, approval and the follow-up of acti
   it('asks the present attendees to approve, and a comment sends it back to the secretary', async () => {
     const sent = (await sec.agent.post(`/api/meetings/${meetingId}/send`).expect(200)).body;
     expect(sent.status).toBe('review');
+    expect(sent.number).toBe(`${String(year).slice(-1)}001`);
     const people = sent.people as { employeeId: string | null; approval: string }[];
     expect(people.find((p) => p.employeeId === ali.id)?.approval).toBe('pending');
     // Absent attendees, guests and the secretary do not approve.

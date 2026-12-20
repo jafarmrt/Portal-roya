@@ -2357,6 +2357,8 @@ export const meetings = pgTable(
     chairId: text('chair_id').references(() => employees.id, { onDelete: 'set null' }),
     createdById: text('created_by_id').references(() => employees.id, { onDelete: 'set null' }),
     status: text('status').$type<MeetingStatus>().notNull().default('draft'),
+    /** A cancelled meeting: the status it had, so cancelling can be taken back. */
+    cancelledFrom: text('cancelled_from').$type<MeetingStatus>(),
     confidential: boolean('confidential').notNull().default(false),
     /** While the minutes wait for the attendees: the last day to answer (Jalali); silence after it counts as approval. */
     approvalDeadline: text('approval_deadline'),
@@ -2387,6 +2389,16 @@ export const meetings = pgTable(
     index('meetings_series_idx').on(t.seriesId, t.date),
   ],
 );
+
+/**
+ * The last number given to meetings of a kind in a Jalali year (and branch, when the setting numbers branches
+ * apart). Taken with a row lock, so two meetings sent at once never share a number.
+ */
+export const meetingCounters = pgTable('meeting_counters', {
+  key: text('key').primaryKey(),
+  last: integer('last').notNull().default(0),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+});
 
 /** The people of a meeting: attendees (present or not) and those who only receive the minutes. */
 export const meetingPeople = pgTable(
@@ -2457,6 +2469,8 @@ export const meetingActionOwners = pgTable(
     employeeId: text('employee_id').references(() => employees.id, { onDelete: 'set null' }),
     department: text('department').notNull().default(''),
     responderId: text('responder_id').references(() => employees.id, { onDelete: 'set null' }),
+    /** A unit's action answered by whoever heads the unit: it follows the head when the unit gets a new one. */
+    responderAuto: boolean('responder_auto').notNull().default(false),
     originalDue: text('original_due'),
     dueDate: text('due_date'),
     status: text('status').$type<ActionStatus>().notNull().default('open'),

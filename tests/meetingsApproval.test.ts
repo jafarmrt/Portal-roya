@@ -96,7 +96,8 @@ describe('«صورت‌جلسات»: approval after a correction, dates at final
 
   it('gives an action already past its date a fresh date when the minutes become final, and finalizes once', async () => {
     const [a, b] = await Promise.all([sec.agent.post(`/api/meetings/${meetingId}/finalize`), sec.agent.post(`/api/meetings/${meetingId}/finalize`)]);
-    expect([a.status, b.status].sort()).toEqual([200, 409]);
+    expect([a.status, b.status].filter((st) => st === 200)).toHaveLength(1);
+    expect([403, 409]).toContain([a.status, b.status].find((st) => st !== 200));
     const [owner] = await db.select().from(meetingActionOwners).where(eq(meetingActionOwners.responderId, ali.id));
     expect(owner.dueDate).toBe(addJalaliDays(TODAY, 5));
     expect(owner.originalDue).toBe(day(-3));
@@ -131,7 +132,9 @@ describe('«صورت‌جلسات»: approval after a correction, dates at final
       chair.agent.post(`/api/meetings/actions/${own.id}/extension`).send({ approve: true }),
       chair.agent.post(`/api/meetings/actions/${own.id}/extension`).send({ approve: true }),
     ]);
-    expect([x.status, y.status].sort()).toEqual([200, 409]);
+    // The second finds it settled: taken by the claim (409) or, when it reads after the first, nothing waiting (400).
+    expect([x.status, y.status].filter((st) => st === 200)).toHaveLength(1);
+    expect([400, 409]).toContain([x.status, y.status].find((st) => st !== 200));
     const [after] = await db.select().from(meetingActionOwners).where(eq(meetingActionOwners.id, own.id));
     expect(after).toMatchObject({ status: 'open', dueDate: day(30), extensions: 1 });
   });

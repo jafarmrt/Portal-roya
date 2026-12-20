@@ -2,7 +2,7 @@ import React, { useMemo, useRef, useState } from 'react';
 import toast from 'react-hot-toast';
 import { AlertTriangle, FileSpreadsheet, FileUp, Loader2, ScanLine, Undo2 } from 'lucide-react';
 import { usePortal } from '../../context/PortalContext';
-import { api, errorMessage, uploadFile, type UploadedFile } from '../../lib/api';
+import { ApiError, api, errorMessage, uploadFile, type UploadedFile } from '../../lib/api';
 import { formatDateTime, toPersianDigits } from '../../lib/jalali';
 import { MEETING_FILES_ENDPOINT } from '../../../shared/meetings';
 import { inputClass, labelClass, primaryButtonClass, secondaryButtonClass } from '../common/Modal';
@@ -135,7 +135,15 @@ export const ImportView: React.FC = () => {
   const undo = async (id: string) => {
     setBusy(true);
     try {
-      const res = await api.post<{ removed: number }>(`/api/meetings/imports/${id}/undo`);
+      let res: { removed: number };
+      try {
+        res = await api.post<{ removed: number }>(`/api/meetings/imports/${id}/undo`, {});
+      } catch (err) {
+        // Answers or corrections made after the import go with it: asked first.
+        if (!(err instanceof ApiError && err.code === 'confirm_undo')) throw err;
+        if (!window.confirm(`${err.message}\n\nباز هم برگردانده شود؟`)) return;
+        res = await api.post<{ removed: number }>(`/api/meetings/imports/${id}/undo`, { confirm: true });
+      }
       toast.success(`${toPersianDigits(res.removed)} جلسه برداشته شد.`);
       refreshMeetings();
       past.reload();

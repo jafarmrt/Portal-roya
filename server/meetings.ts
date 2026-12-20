@@ -10,6 +10,7 @@ import { can } from './auth.js';
 import { db } from './db/index.js';
 import { departmentPages, employees, meetingActionEvents, meetingActionOwners, meetingDecisions, meetingItems, meetingPeople, meetings, settings } from './db/schema.js';
 import { signalUser } from './events.js';
+import { newId } from './http.js';
 import { featureConfig } from './features.js';
 import { createNotifications, type NotificationInput } from './notify.js';
 import { syncMeetingFileTexts } from './meetingsOcr.js';
@@ -256,6 +257,12 @@ export async function processMeetingReminders(now = new Date()) {
     owed.set(kind, byUser);
   };
   let heads: Map<string, string> | null = null;
+  // A unit's action follows whoever heads the unit now (when nobody was named in particular).
+  const following = rows.filter((r) => r.owner.kind === 'unit' && r.owner.responderAuto && r.owner.department);
+  if (following.length) {
+    heads = await headsByUnit();
+    await followUnitHeads(following, heads, s);
+  }
   const waiting = rows.filter((r) => r.owner.status === 'extension');
   if (waiting.length) await extensionRemindersOwed(waiting, today, s, add);
   for (const row of rows) {
@@ -315,6 +322,39 @@ export async function processMeetingReminders(now = new Date()) {
     }
   }
   return sent;
+}
+
+/** Hands a unit's open actions to the unit's new head, with a line in their history; the new head is told. */
+async function followUnitHeads(rows: Due[], heads: Map<string, string>, s: MeetingSettings) {
+  const moved = new Map<string, Due[]>();
+  for (const row of rows) {
+    const head = heads.get(row.owner.department);
+    if (!head || head === row.owner.responderId) continue;
+    const [claimed] = await db
+      .update(meetingActionOwners)
+      .set({ responderId: head, updatedAt: new Date() })
+      .where(and(eq(meetingActionOwners.id, row.owner.id), eq(meetingActionOwners.updatedAt, row.owner.updatedAt)))
+      .returning({ updatedAt: meetingActionOwners.updatedAt });
+    if (!claimed) continue;
+    const names = await namesOf([row.owner.responderId, head]);
+    await db.insert(meetingActionEvents).values({
+      id: newId('me'),
+      ownerId: row.owner.id,
+      actorId: null,
+      kind: 'changed',
+      reason: `رئیس واحد ${row.owner.department} عوض شد (پاسخ‌گو: ${(row.owner.responderId && names.get(row.owner.responderId)?.name) || '—'} ← ${names.get(head)?.name ?? ''})`,
+    });
+    // The rest of this tick goes on with the new head.
+    row.owner = { ...row.owner, responderId: head, updatedAt: claimed.updatedAt };
+    moved.set(head, [...(moved.get(head) ?? []), row]);
+  }
+  for (const [head, list] of moved) {
+    await notifyMeeting([head], {
+      title: list.length === 1 ? `اقدامی از واحد شما به شما رسید: ${actionShort(list[0])}` : `${toPersianDigits(list.length)} اقدام صورت‌جلسهٔ واحد به شما رسید`,
+      message: `${list.map(actionLine).join('، ')}. پیش‌تر رئیس قبلی واحد پاسخ‌گوی آن بود.`.slice(0, 400),
+      linkId: list.length === 1 ? `action:${list[0].owner.id}` : 'mine',
+    }, s);
+  }
 }
 
 /**
