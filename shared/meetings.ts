@@ -107,6 +107,16 @@ export interface MeetingSettings {
   importUndoDays: number;
   /** Notifications go by email too (when the portal has a mail server). */
   email: boolean;
+  /** Scans and photos attached to a meeting are read on the server (Tesseract) so search finds their words. */
+  ocr: boolean;
+  /** Tesseract languages, e.g. «fas+eng» (the language packs must be installed on the server). */
+  ocrLanguages: string;
+  /** Pages of one PDF that are read; the rest are not searched. */
+  ocrMaxPages: number;
+  /** Resolution the pages of a PDF are turned into pictures at (higher reads small print better, slower). */
+  ocrDpi: number;
+  /** Seconds one page may take before it is given up. */
+  ocrPageTimeout: number;
 }
 
 export const DEFAULT_MEETING_SETTINGS: MeetingSettings = {
@@ -123,6 +133,11 @@ export const DEFAULT_MEETING_SETTINGS: MeetingSettings = {
   externalNumberFormat: '{yyyy}-{n2}',
   importUndoDays: 7,
   email: false,
+  ocr: true,
+  ocrLanguages: 'fas+eng',
+  ocrMaxPages: 20,
+  ocrDpi: 300,
+  ocrPageTimeout: 120,
 };
 
 const clampInt = (value: unknown, min: number, max: number, fallback: number) => {
@@ -147,8 +162,30 @@ export function meetingSettings(stored: Partial<MeetingSettings> | null | undefi
     externalNumberFormat: validFormat(s.externalNumberFormat) ? s.externalNumberFormat : DEFAULT_MEETING_SETTINGS.externalNumberFormat,
     importUndoDays: clampInt(s.importUndoDays, 1, 90, 7),
     email: Boolean(s.email),
+    ocr: s.ocr === undefined ? DEFAULT_MEETING_SETTINGS.ocr : Boolean(s.ocr),
+    ocrLanguages: validOcrLanguages(s.ocrLanguages) ? s.ocrLanguages : DEFAULT_MEETING_SETTINGS.ocrLanguages,
+    ocrMaxPages: clampInt(s.ocrMaxPages, 1, 200, DEFAULT_MEETING_SETTINGS.ocrMaxPages),
+    ocrDpi: clampInt(s.ocrDpi, 100, 600, DEFAULT_MEETING_SETTINGS.ocrDpi),
+    ocrPageTimeout: clampInt(s.ocrPageTimeout, 10, 900, DEFAULT_MEETING_SETTINGS.ocrPageTimeout),
   };
 }
+
+/** «fas», «fas+eng»: names of Tesseract language packs joined by +. */
+export const validOcrLanguages = (value: unknown): value is string =>
+  typeof value === 'string' && value.length <= 60 && /^[a-z][a-z_]{1,19}(\+[a-z][a-z_]{1,19}){0,3}$/.test(value);
+
+/** Where the reading of an attached file stands. */
+export type FileTextStatus = 'pending' | 'running' | 'done' | 'empty' | 'failed' | 'skipped';
+export const FILE_TEXT_STATUS_LABELS: Record<FileTextStatus, string> = {
+  pending: 'در صف خواندن متن',
+  running: 'در حال خواندن متن',
+  done: 'متن خوانده شد',
+  empty: 'متنی پیدا نشد',
+  failed: 'خواندن متن ناموفق بود',
+  skipped: 'متن خوانده نمی‌شود',
+};
+/** How the words were found: the PDF's own text layer, or read from the picture. */
+export type FileTextSource = 'text' | 'ocr' | '';
 
 const NUMBER_TOKENS = /\{(yyyy|yy|y1|n|n2|n3|n4)\}/g;
 /** A number format must hold the running number and stay short. */

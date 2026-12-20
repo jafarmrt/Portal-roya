@@ -39,7 +39,7 @@ import type {
 import type { RecognitionTutorial } from '../../shared/recognitionTutorial.js';
 import type { BatchStatus, Delegation, HrAction, HrFormId, HrSettings, HrStatus, HrStep, StoredOrgStructure } from '../../shared/hrServices.js';
 import type { CaseFormId, CaseRoles, CaseSignature, CaseStatus, CaseValues } from '../../shared/hrCases.js';
-import type { ActionStatus, Approval, Attendance, MeetingKind, MeetingRole, MeetingSettings, MeetingStatus, OwnerKind } from '../../shared/meetings.js';
+import type { ActionStatus, Approval, Attendance, FileTextSource, FileTextStatus, MeetingKind, MeetingRole, MeetingSettings, MeetingStatus, OwnerKind } from '../../shared/meetings.js';
 import type { MonthlySummary } from '../../shared/reports.js';
 import type { EntryKind, EventEffects, EventLimits, EventOverall, EventPhase, EventStatus, EventTheme, Format, IdeaKind, QuizState, RankBy, ScheduleItem, Scoring, ScreenState, StagePolicy, TieRule, WishStatus } from '../../shared/specialEvents.js';
 import type { SuggestionBoxNames } from '../../shared/suggestions.js';
@@ -2462,3 +2462,27 @@ export const meetingNameMap = pgTable('meeting_name_map', {
   department: text('department').notNull().default(''),
   label: text('label').notNull().default(''),
 });
+
+/**
+ * The words of a file attached to a meeting (server/meetingsOcr.ts): the PDF's own text, or what Tesseract
+ * read from a scan or photo. One row per file; it goes when the file is taken off the meeting.
+ */
+export const meetingFileTexts = pgTable(
+  'meeting_file_texts',
+  {
+    id: text('id').primaryKey(),
+    meetingId: text('meeting_id').notNull().references(() => meetings.id, { onDelete: 'cascade' }),
+    fileUrl: text('file_url').notNull(),
+    fileName: text('file_name').notNull().default(''),
+    status: text('status').$type<FileTextStatus>().notNull().default('pending'),
+    source: text('source').$type<FileTextSource>().notNull().default(''),
+    // As read, for people to look at; the meeting's search text holds it normalized.
+    text: text('text').notNull().default(''),
+    pages: integer('pages').notNull().default(0),
+    error: text('error').notNull().default(''),
+    attempts: integer('attempts').notNull().default(0),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex('meeting_file_texts_meeting_file_uq').on(t.meetingId, t.fileUrl), index('meeting_file_texts_status_idx').on(t.status)],
+);

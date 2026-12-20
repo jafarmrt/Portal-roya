@@ -40,7 +40,7 @@ export const MeetingsList: React.FC<{ filters: MeetingFilters; onFilters: (f: Me
       <div className={`${card} p-3 space-y-2`}>
         <div className="relative">
           <Search className="w-4 h-4 absolute right-3 top-1/2 -translate-y-1/2 text-faint" />
-          <input className={`${inputClass} pr-9`} value={q} onChange={(e) => setQ(e.target.value)} placeholder="جستجو در شماره، عنوان، مصوبات، مسئولان و حاضران" aria-label="جستجو در صورت‌جلسات" />
+          <input className={`${inputClass} pr-9`} value={q} onChange={(e) => setQ(e.target.value)} placeholder="جستجو در شماره، عنوان، مصوبات، مسئولان، حاضران و متن اسکن‌ها" aria-label="جستجو در صورت‌جلسات" />
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <select className={select} value={filters.kind} onChange={set('kind')} aria-label="نوع جلسه">

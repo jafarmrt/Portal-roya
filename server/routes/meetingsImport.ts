@@ -384,6 +384,8 @@ meetingsImportRouter.post(
     for (const [meetingId, list] of additions) {
       const m = all.find((x) => x.id === meetingId)!;
       await db.update(meetings).set({ files: [...m.files, ...list], updatedAt: new Date() }).where(eq(meetings.id, meetingId));
+      // Queues the scans to be read, so their words can be searched.
+      await refreshSearchText(meetingId);
     }
     if (matched.length) await audit(viewer, { action: 'update', entity: 'meeting', title: `پیوست اسکن صورت‌جلسات: ${toPersianDigits(matched.length)} فایل` });
     signalMeeting([viewer.id]);

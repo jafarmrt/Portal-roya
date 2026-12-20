@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { MEETINGS_EVENT, usePortal } from '../../context/PortalContext';
 import { api } from '../../lib/api';
-import type { ActionStatus, Approval, Attendance, MeetingKind, MeetingRole, MeetingSettings, MeetingStatus, OwnerKind } from '../../../shared/meetings';
+import type { ActionStatus, Approval, Attendance, FileTextSource, FileTextStatus, MeetingKind, MeetingRole, MeetingSettings, MeetingStatus, OwnerKind } from '../../../shared/meetings';
 
 // The lists of «صورت‌جلسات», loaded again whenever the server says something changed for this person.
 
@@ -86,6 +86,8 @@ export interface MeetingDetail extends Omit<MeetingListItem, 'actions' | 'snippe
   endTime: string | null;
   approvalDeadline: string | null;
   files: MeetingFileView[];
+  /** Where the reading of each attached file stands (OCR of scans); the text is fetched on its own. */
+  fileTexts: FileTextState[];
   revisions: { at: string; by: string; reason: string }[];
   createdBy: MeetingPerson | null;
   people: {
@@ -120,9 +122,26 @@ export interface MeetingsSummary {
   hidden?: boolean;
 }
 
+export interface FileTextState {
+  url: string;
+  status: FileTextStatus;
+  source: FileTextSource;
+  pages: number;
+  error: string;
+  chars: number;
+}
+
+export interface OcrStatus {
+  engine: { tesseract: string | null; languages: string[]; pdftoppm: boolean };
+  /** Why scans cannot be read right now ('' when they can). */
+  problem: string;
+  counts: Record<FileTextStatus, number>;
+}
+
 export interface MeetingSettingsResponse {
   settings: MeetingSettings;
   defaults: MeetingSettings;
+  ocr: OcrStatus;
 }
 
 /** Loads `load` now and again whenever something of «صورت‌جلسات» changes; `key` reloads it too. */
