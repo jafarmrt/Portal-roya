@@ -10,6 +10,7 @@ import { ImportView } from './ImportView';
 import { MeetingDetailModal } from './MeetingDetail';
 import { MeetingEditor } from './MeetingEditor';
 import { MeetingsList, NO_FILTERS, type MeetingFilters } from './MeetingsList';
+import { ReportsView } from './ReportsView';
 import { SeriesListView } from './SeriesView';
 import { SettingsView } from './SettingsView';
 import { api, errorMessage } from '../../lib/api';
@@ -17,12 +18,12 @@ import toast from 'react-hot-toast';
 import { Tabs, pill } from './parts';
 import { useMeetingsSummary, type MeetingDetail, type SeriesView } from './meetingsStore';
 
-type View = 'mine' | 'meetings' | 'series' | 'followup' | 'import' | 'settings';
+type View = 'mine' | 'meetings' | 'series' | 'followup' | 'reports' | 'import' | 'settings';
 
 /**
  * «صورت‌جلسات»: the actions this person answers, every meeting they may read (searchable), the follow-up
  * of the decisions for secretaries, and for the person in charge the import of old files and the settings.
- * A notification opens it on #meetings/<meeting>, #meetings/action:<id>, #meetings/mine or #meetings/followup.
+ * A notification opens it on #meetings/<meeting>, #meetings/action:<id>, #meetings/mine, #meetings/followup or #meetings/reports.
  */
 export const MeetingsPage: React.FC = () => {
   const { focusId, appSettings, setActiveTab } = usePortal();
@@ -53,6 +54,7 @@ export const MeetingsPage: React.FC = () => {
     if (!focusId) return;
     if (focusId === 'mine') setView('mine');
     else if (focusId === 'followup') setView('followup');
+    else if (focusId === 'reports') setView('reports');
     else if (focusId.startsWith('action:')) {
       setFocusAction(focusId.slice('action:'.length));
       setView('mine');
@@ -64,6 +66,7 @@ export const MeetingsPage: React.FC = () => {
     { id: 'meetings', label: 'جلسات', badge: summary ? summary.toApprove + summary.toRead + summary.invitations : 0 },
     { id: 'series', label: 'سری جلسات' },
     { id: 'followup', label: 'پیگیری مصوبات', badge: summary?.extensionsToDecide },
+    { id: 'reports', label: 'گزارش‌ها' },
     ...(summary?.canManage ? [{ id: 'import' as const, label: 'ورود سوابق' }, { id: 'settings' as const, label: 'تنظیمات' }] : []),
   ];
   const onFilters = useCallback((f: MeetingFilters) => setFilters(f), []);
@@ -101,6 +104,7 @@ export const MeetingsPage: React.FC = () => {
       {view === 'meetings' && <MeetingsList filters={filters} onFilters={onFilters} onOpen={setOpenId} />}
       {view === 'series' && <SeriesListView onNewMeeting={newOfSeries} />}
       {view === 'followup' && <FollowUpView summary={summary} focusAction={focusAction} onOpenMeeting={setOpenId} />}
+      {view === 'reports' && <ReportsView onOpenMeeting={setOpenId} />}
       {view === 'import' && summary?.canManage && <ImportView />}
       {view === 'settings' && summary?.canManage && <SettingsView />}
 
