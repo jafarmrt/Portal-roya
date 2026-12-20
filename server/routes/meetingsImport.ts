@@ -4,6 +4,7 @@ import multer from 'multer';
 import { z } from 'zod';
 import { toJalali, toLatinDigits, toPersianDigits } from '../../shared/jalali.js';
 import { MEETING_FILES_MAX, normalizePersonName } from '../../shared/meetings.js';
+import { addJalaliDays } from '../../shared/todos.js';
 import { audit } from '../audit.js';
 import { db } from '../db/index.js';
 import {
@@ -203,6 +204,8 @@ meetingsImportRouter.post(
       return input.mappings[name] ?? suggestName(name, dir).suggestion;
     };
     const today = toJalali(new Date());
+    // An action followed from now on whose date already passed gets the same new date as late final minutes.
+    const lateDue = addJalaliDays(today, (await loadMeetingSettings()).lateFinalizeDays);
     const seqs = new Map<string, number>();
     let actions = 0;
     let openActions = 0;
@@ -279,7 +282,7 @@ meetingsImportRouter.post(
               department,
               responderId,
               originalDue: d.due,
-              dueDate: status === 'open' && (!d.due || d.due < today) ? (d.due ?? today) : d.due,
+              dueDate: status === 'open' && (!d.due || d.due < today) ? lateDue : d.due,
               status,
               result: d.result.slice(0, 1000),
               doneAt: d.doneAt,
@@ -292,7 +295,7 @@ meetingsImportRouter.post(
               ownerId,
               actorId: viewer.id,
               kind: 'imported',
-              reason: `از ${m.file}، برگهٔ ${m.sheet}، ردیف ${d.row}${d.extension ? `؛ تمدید: ${d.extension}` : ''}`,
+              reason: `از ${m.file}، برگهٔ ${m.sheet}، ردیف ${d.row}${d.extension ? `؛ تمدید: ${d.extension}` : ''}${status === 'open' && (!d.due || d.due < today) ? `؛ موعد ${d.due ? toPersianDigits(d.due) + ' گذشته بود' : 'نداشت'} و از امروز پیگیری می‌شود` : ''}`,
             });
             actions++;
             if (status === 'open') openActions++;

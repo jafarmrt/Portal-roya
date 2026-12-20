@@ -179,6 +179,9 @@ export const MeetingEditor: React.FC<{ meeting: MeetingDetail | null; series?: S
   const [guest, setGuest] = useState('');
   const [busy, setBusy] = useState(false);
   const final = meeting?.status === 'final';
+  const inReview = meeting?.status === 'review';
+  // A small correction while the attendees approve keeps the approvals already given; any other change asks again.
+  const [keepApprovals, setKeepApprovals] = useState(false);
   const people = useMemo(() => employees.filter((e) => e.isActive && e.hasAccount).sort((a, b) => a.lastName.localeCompare(b.lastName, 'fa')), [employees]);
   const nameOf = (id: string) => {
     const e = employees.find((x) => x.id === id);
@@ -217,6 +220,7 @@ export const MeetingEditor: React.FC<{ meeting: MeetingDetail | null; series?: S
       seriesId: form.seriesId || null,
       party: form.kind === 'external' ? form.party : '',
       reason: final ? form.reason : undefined,
+      keepApprovals: inReview ? keepApprovals : undefined,
       people: form.people.map((p) => ({ employeeId: p.employeeId || null, guestName: p.guestName, role: p.role, attendance: p.attendance })),
       items: form.items
         .map((it) => ({
@@ -519,6 +523,18 @@ export const MeetingEditor: React.FC<{ meeting: MeetingDetail | null; series?: S
           )}
           <FileUpload endpoint={MEETING_FILES_ENDPOINT} accept={`${IMAGE_ACCEPT},${DOCUMENT_ACCEPT}`} label="پیوست فایل یا اسکن صورت‌جلسهٔ امضاشده" onUploaded={(f) => patch({ files: [...form.files, f] })} />
         </section>
+
+        {inReview && (
+          <section className="space-y-1">
+            <label className="flex items-center gap-2 text-xs font-bold text-ink-soft cursor-pointer">
+              <input type="checkbox" className="accent-red-700" checked={keepApprovals} onChange={(e) => setKeepApprovals(e.target.checked)} />
+              فقط اصلاح جزئی است (مثل غلط املایی)؛ تأییدهای حاضران بماند
+            </label>
+            <p className="text-xs text-muted">
+              {keepApprovals ? 'این اصلاح در سابقهٔ صورت‌جلسه ثبت می‌شود و از حاضران دوباره تأیید خواسته نمی‌شود.' : 'با ذخیرهٔ هر تغییری، تأییدهای قبلی پاک می‌شود و حاضران دوباره خبر می‌گیرند.'}
+            </p>
+          </section>
+        )}
 
         {final && (
           <section>

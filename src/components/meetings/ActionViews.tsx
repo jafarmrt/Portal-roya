@@ -35,7 +35,10 @@ const ActionCard: React.FC<{
     <div ref={ref} className={`${card} p-4 space-y-2${ring(focused)}`}>
       <div className="flex flex-wrap items-start justify-between gap-2">
         <p className="text-sm font-bold text-ink leading-relaxed flex-1 min-w-0">{row.decision}</p>
-        <ActionStatusPill status={row.status} late={row.lateDays} />
+        <div className="flex flex-wrap items-center gap-1.5">
+          {row.responderInactive && <span className={`${pill} bg-rose-50 text-rose-900`} title="پاسخ‌گوی این اقدام دیگر حساب فعال ندارد؛ آن را به کس دیگری بسپارید.">بی‌پاسخ‌گو</span>}
+          <ActionStatusPill status={row.status} late={row.lateDays} />
+        </div>
       </div>
       <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5">
         <DueText owner={row} />
@@ -46,7 +49,7 @@ const ActionCard: React.FC<{
       </div>
       {row.status === 'extension' && (
         <p className="text-xs text-amber-900 bg-amber-50 rounded-xl px-3 py-2">
-          تاریخ تازهٔ {toPersianDigits(row.requestedDue ?? '')} خواسته شده و منتظر تأیید دبیر است. دلیل: {row.requestReason}
+          تاریخ تازهٔ {toPersianDigits(row.requestedDue ?? '')} خواسته شده و منتظر تأیید است. دلیل: {row.requestReason}
         </p>
       )}
       {row.status === 'done' && (
@@ -66,8 +69,8 @@ const ActionCard: React.FC<{
               <button type="button" onClick={() => onNote(row)} className={secondaryButtonClass}>
                 <MessageSquarePlus className="w-4 h-4" /> یادداشت
               </button>
-              <button type="button" onClick={() => onAnswer(row)} className={primaryButtonClass}>
-                <ClipboardCheck className="w-4 h-4" /> پاسخ
+              <button type="button" onClick={() => onAnswer(row)} className={row.can.onBehalf ? secondaryButtonClass : primaryButtonClass}>
+                <ClipboardCheck className="w-4 h-4" /> {row.can.onBehalf ? 'ثبت از طرف پاسخ‌گو' : 'پاسخ'}
               </button>
             </>
           )}
@@ -266,8 +269,12 @@ const ManageModal: React.FC<{ row: ActionRow; onClose: () => void }> = ({ row, o
   const { employees } = usePortal();
   const open = row.status === 'open' || row.status === 'extension';
   const [action, setAction] = useState<'change' | 'cancel' | 'reopen'>(open ? 'change' : 'reopen');
-  const [dueDate, setDueDate] = useState(row.dueDate && row.dueDate >= todayJalali() ? row.dueDate : addJalaliDays(todayJalali(), 7));
   const [responderId, setResponderId] = useState(row.responderId ?? '');
+  // A change keeps the date as it is unless the secretary picks another; opening again needs a date from today on.
+  const [dueDate, setDueDate] = useState(open ? (row.dueDate ?? addJalaliDays(todayJalali(), 7)) : addJalaliDays(todayJalali(), 7));
+  const dueChanged = action === 'reopen' || dueDate !== row.dueDate;
+  const responderChanged = Boolean(responderId) && responderId !== row.responderId;
+  const nothing = action === 'change' && !dueChanged && !responderChanged;
   const [reason, setReason] = useState('');
   const [busy, setBusy] = useState(false);
   const people = useMemo(() => employees.filter((e) => e.isActive && e.hasAccount).sort((a, b) => a.lastName.localeCompare(b.lastName, 'fa')), [employees]);
@@ -277,8 +284,8 @@ const ManageModal: React.FC<{ row: ActionRow; onClose: () => void }> = ({ row, o
       await api.post(`/api/meetings/actions/${row.id}/manage`, {
         action,
         reason,
-        ...(action !== 'cancel' ? { dueDate } : {}),
-        ...(action === 'change' && responderId && responderId !== row.responderId ? { responderId } : {}),
+        ...(action !== 'cancel' && dueChanged ? { dueDate } : {}),
+        ...(action === 'change' && responderChanged ? { responderId } : {}),
       });
       toast.success('ثبت شد.');
       refreshMeetings();
@@ -298,7 +305,7 @@ const ManageModal: React.FC<{ row: ActionRow; onClose: () => void }> = ({ row, o
       footer={
         <>
           <button type="button" onClick={onClose} className={secondaryButtonClass}>انصراف</button>
-          <button type="button" onClick={submit} disabled={busy || reason.trim().length < 3} className={primaryButtonClass}>ثبت</button>
+          <button type="button" onClick={submit} disabled={busy || nothing || reason.trim().length < 3} className={primaryButtonClass}>ثبت</button>
         </>
       }
     >
@@ -327,6 +334,11 @@ const ManageModal: React.FC<{ row: ActionRow; onClose: () => void }> = ({ row, o
           <div>
             <label className={labelClass} htmlFor="manage-due">موعد</label>
             <JalaliDateInput id="manage-due" value={dueDate} onChange={setDueDate} />
+            {action === 'change' && (
+              <p className="text-xs text-muted mt-1">
+                {dueChanged ? `موعد از ${toPersianDigits(row.dueDate ?? '—')} به ${toPersianDigits(dueDate)} تغییر می‌کند.` : 'موعد همان می‌ماند.'}
+              </p>
+            )}
           </div>
         )}
         {action === 'change' && (
@@ -406,6 +418,67 @@ export const MyActionsView: React.FC<{ summary: MeetingsSummary | null; focusAct
   );
 };
 
+/** Hands all open actions of one person on to another (someone left or is away for long). */
+const ReassignModal: React.FC<{ from: { id: string; name: string }[]; fromId: string; onClose: () => void }> = ({ from, fromId: initial, onClose }) => {
+  const { employees } = usePortal();
+  const [fromId, setFromId] = useState(initial);
+  const [toId, setToId] = useState('');
+  const [reason, setReason] = useState('');
+  const [busy, setBusy] = useState(false);
+  const people = useMemo(() => employees.filter((e) => e.isActive && e.hasAccount && e.id !== fromId).sort((a, b) => a.lastName.localeCompare(b.lastName, 'fa')), [employees, fromId]);
+  const submit = async () => {
+    setBusy(true);
+    try {
+      const { moved } = await api.post<{ moved: number }>('/api/meetings/actions/reassign', { fromId, toId, reason });
+      toast.success(`${toPersianDigits(moved)} اقدام واگذار شد.`);
+      refreshMeetings();
+      onClose();
+    } catch (err) {
+      toast.error(errorMessage(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <Modal
+      title="واگذاری اقدام‌ها"
+      subtitle="همهٔ اقدام‌های باز یک نفر، یک‌جا به کس دیگری سپرده می‌شود."
+      onClose={onClose}
+      size="md"
+      footer={
+        <>
+          <button type="button" onClick={onClose} className={secondaryButtonClass}>انصراف</button>
+          <button type="button" onClick={submit} disabled={busy || !fromId || !toId || reason.trim().length < 3} className={primaryButtonClass}>واگذاری</button>
+        </>
+      }
+    >
+      <div className="space-y-3">
+        <div>
+          <label className={labelClass} htmlFor="reassign-from">از</label>
+          <select id="reassign-from" className={inputClass} value={fromId} onChange={(e) => setFromId(e.target.value)}>
+            {from.map((p) => (
+              <option key={p.id} value={p.id}>{p.name}</option>
+            ))}
+          </select>
+        </div>
+        <div>
+          <label className={labelClass} htmlFor="reassign-to">به</label>
+          <SearchableSelect id="reassign-to" value={toId} onChange={(e) => setToId(e.target.value)}>
+            <option value="">انتخاب کنید</option>
+            {people.map((p) => (
+              <option key={p.id} value={p.id}>{`${p.firstName} ${p.lastName}`} — {p.department}</option>
+            ))}
+          </SearchableSelect>
+        </div>
+        <div>
+          <label className={labelClass} htmlFor="reassign-reason">دلیل</label>
+          <textarea id="reassign-reason" className={inputClass} rows={2} maxLength={REASON_MAX} value={reason} onChange={(e) => setReason(e.target.value)} placeholder="مثلاً: از شرکت رفته است" />
+        </div>
+      </div>
+    </Modal>
+  );
+};
+
 type FollowFilter = 'open' | 'late' | 'extension' | 'done' | 'all';
 
 /** «پیگیری مصوبات»: every action of the secretary's meetings (all meetings for the person in charge). */
@@ -438,6 +511,19 @@ export const FollowUpView: React.FC<{ summary: MeetingsSummary | null; focusActi
     }
     return [...map.values()].filter((e) => e.open > 0).sort((a, b) => b.late - a.late || b.open - a.open);
   }, [data]);
+  // People who answer open actions here, for «واگذاری»; those without an account any more first.
+  const responders = useMemo(() => {
+    const map = new Map<string, { id: string; name: string; inactive: boolean; count: number }>();
+    for (const r of data ?? []) {
+      if (!r.responder || !(r.status === 'open' || r.status === 'extension') || !r.can.manage) continue;
+      const entry = map.get(r.responder.id) ?? { id: r.responder.id, name: r.responder.name, inactive: Boolean(r.responderInactive), count: 0 };
+      entry.count++;
+      map.set(r.responder.id, entry);
+    }
+    return [...map.values()].sort((a, b) => Number(b.inactive) - Number(a.inactive) || a.name.localeCompare(b.name, 'fa'));
+  }, [data]);
+  const inactive = responders.filter((r) => r.inactive);
+  const [reassigning, setReassigning] = useState<string | null>(null);
   return (
     <div className="space-y-4">
       <div className={`${card} p-3 flex flex-wrap items-center gap-2`}>
@@ -469,6 +555,22 @@ export const FollowUpView: React.FC<{ summary: MeetingsSummary | null; focusActi
           ))}
         </div>
       )}
+      {inactive.length > 0 && (
+        <div className="rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-950 flex flex-wrap items-center justify-between gap-2">
+          <span>
+            {inactive.map((r) => `${r.name} (${toPersianDigits(r.count)} اقدام)`).join('، ')} دیگر حساب فعال {inactive.length > 1 ? 'ندارند' : 'ندارد'}؛ این اقدام‌ها پاسخ‌گو ندارند.
+          </span>
+          <button type="button" onClick={() => setReassigning(inactive[0].id)} className={secondaryButtonClass}>واگذاری به دیگری</button>
+        </div>
+      )}
+      {inactive.length === 0 && responders.length > 0 && (
+        <div className="flex justify-end">
+          <button type="button" onClick={() => setReassigning(responders[0].id)} className="text-xs font-bold text-sky-800 hover:underline">
+            واگذاری همهٔ اقدام‌های یک نفر به دیگری
+          </button>
+        </div>
+      )}
+      {reassigning && <ReassignModal from={responders} fromId={reassigning} onClose={() => setReassigning(null)} />}
       {error && <p className="text-sm text-red-700">فهرست بار نشد.</p>}
       {!data && !error && <SkeletonRows rows={4} tall />}
       {data && data.length === 0 && <EmptyState icon={<ClipboardCheck />} title="اقدامی در این فهرست نیست" />}
