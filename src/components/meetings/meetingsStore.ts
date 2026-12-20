@@ -121,6 +121,10 @@ export interface MeetingDetail extends Omit<MeetingListItem, 'actions' | 'snippe
   mineOnly: boolean;
   /** The meeting room's big screen, for those who run it (null for everyone else). */
   screen: { state: MeetingScreenState; connected: number } | null;
+  /** How many attendees approve when it is sent (0: it becomes final at once); null when the viewer does not send it. */
+  approverCount?: number | null;
+  /** Why «نهایی کردن» cannot be pressed yet. */
+  finalizeHint?: string;
   can: { screen: boolean; edit: boolean; finalize: boolean; send: boolean; approve: boolean; cancel: boolean; restore?: boolean; remove: boolean; invite: boolean; rsvp: boolean; read: boolean; nextInSeries: boolean };
   myApproval: Approval;
   invitedAt: string | null;
@@ -178,6 +182,10 @@ export interface SeriesView {
 
 export interface MeetingsSummary {
   canManage: boolean;
+  /** Secretary or chair of some meeting: «کارتابل دبیر» is shown. */
+  runsMeetings?: boolean;
+  /** Things waiting in «کارتابل دبیر». */
+  desk?: number;
   open: number;
   dueToday: number;
   late: number;

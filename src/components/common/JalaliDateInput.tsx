@@ -94,7 +94,8 @@ export const JalaliDateInput: React.FC<JalaliDateInputProps> = ({ id, value, onC
           inputMode="numeric"
           dir="ltr"
           required={required}
-          value={value}
+          // Shown in Persian digits like the rest of the portal; what is typed is kept with Latin digits.
+          value={toPersianDigits(value)}
           placeholder={placeholder}
           aria-invalid={invalid}
           onChange={(e) => onChange(toLatinDigits(e.target.value))}

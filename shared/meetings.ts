@@ -431,6 +431,10 @@ function splitAnd(text: string): string[] {
   return plural ? parts.map((p, i) => (i === 0 ? p : `${plural[1]} ${p}`)) : parts;
 }
 
+const ORDINALS = ['', 'نخست', 'دوم', 'سوم', 'چهارم', 'پنجم', 'ششم', 'هفتم', 'هشتم', 'نهم', 'دهم'];
+/** «نخست»، «دوم»، «سوم»… as a word after its noun («تمدید دوم»); past ten «۱۱م». */
+export const ordinalFa = (n: number) => ORDINALS[n] ?? `${toPersianDigits(n)}م`;
+
 // ── Dates in the Excel files ────────────────────────────────────────────────────────────────────────
 
 const MONTHS = ['فروردین', 'اردیبهشت', 'خرداد', 'تیر', 'مرداد', 'شهریور', 'مهر', 'آبان', 'آذر', 'دی', 'بهمن', 'اسفند'];
