@@ -3,7 +3,7 @@ import toast from 'react-hot-toast';
 import { RotateCcw, Save } from 'lucide-react';
 import { api, errorMessage } from '../../lib/api';
 import { toLatinDigits, toPersianDigits, currentJalaliYear } from '../../lib/jalali';
-import { formatMeetingNumber, validFormat, type MeetingSettings } from '../../../shared/meetings';
+import { formatMeetingNumber, validFormat, WEEKDAYS, type MeetingSettings } from '../../../shared/meetings';
 import { SkeletonRows } from '../common/Placeholder';
 import { inputClass, labelClass, primaryButtonClass, secondaryButtonClass } from '../common/Modal';
 import { card } from './parts';
@@ -97,6 +97,38 @@ export const SettingsView: React.FC = () => {
             <input type="checkbox" className="accent-red-700" checked={s.email} onChange={(e) => set({ email: e.target.checked })} />
             اعلان‌ها ایمیل هم بشوند
           </label>
+        </div>
+      </div>
+      <div className={`${card} p-4 space-y-4`}>
+        <h3 className="text-sm font-black text-ink">خلاصهٔ هفتگی و گزارش‌ها</h3>
+        <label className="flex items-center gap-2 text-xs font-bold text-ink-soft cursor-pointer">
+          <input type="checkbox" className="accent-red-700" checked={s.digestEnabled} onChange={(e) => set({ digestEnabled: e.target.checked })} />
+          هر هفته خلاصهٔ اقدام‌های باز و عقب‌افتاده فرستاده شود
+        </label>
+        <div className="grid sm:grid-cols-2 gap-4">
+          <div>
+            <label className={labelClass} htmlFor="digest-day">روز فرستادن</label>
+            <select id="digest-day" className={`${inputClass} w-40`} value={s.digestWeekday} disabled={!s.digestEnabled} onChange={(e) => set({ digestWeekday: Number(e.target.value) })}>
+              {WEEKDAYS.map((d, i) => <option key={d} value={i}>{d}</option>)}
+            </select>
+          </div>
+          <NumberField id="digest-hour" label="از ساعت" value={s.digestHour} min={0} max={23} onChange={(n) => set({ digestHour: n })} />
+          <NumberField id="due-soon" label="«موعد نزدیک» یعنی تا چند روز آینده" hint="در خلاصهٔ هفتگی و گزارش‌ها." value={s.dueSoonDays} min={1} max={60} onChange={(n) => set({ dueSoonDays: n })} />
+          <div className="space-y-2">
+            <p className={labelClass}>چه کسانی خلاصه را بگیرند</p>
+            <label className="flex items-center gap-2 text-xs font-bold text-ink-soft cursor-pointer">
+              <input type="checkbox" className="accent-red-700" checked={s.digestSecretaries} disabled={!s.digestEnabled} onChange={(e) => set({ digestSecretaries: e.target.checked })} />
+              دبیران (اقدام‌های جلسه‌های خودشان)
+            </label>
+            <label className="flex items-center gap-2 text-xs font-bold text-ink-soft cursor-pointer">
+              <input type="checkbox" className="accent-red-700" checked={s.digestManagers} disabled={!s.digestEnabled} onChange={(e) => set({ digestManagers: e.target.checked })} />
+              مدیران (اقدام‌های همکارانشان)
+            </label>
+            <label className="flex items-center gap-2 text-xs font-bold text-ink-soft cursor-pointer">
+              <input type="checkbox" className="accent-red-700" checked={s.digestAdmins} disabled={!s.digestEnabled} onChange={(e) => set({ digestAdmins: e.target.checked })} />
+              مسئول صورت‌جلسات (همهٔ جلسه‌ها)
+            </label>
+          </div>
         </div>
       </div>
       <div className={`${card} p-4 space-y-4`}>

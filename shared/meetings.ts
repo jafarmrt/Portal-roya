@@ -1,4 +1,4 @@
-import { toLatinDigits, toPersianDigits } from './jalali.js';
+import { jalaliToDate, toLatinDigits, toPersianDigits } from './jalali.js';
 
 // «صورت‌جلسات»: meetings, their minutes and the actions decided in them. A meeting is internal (between
 // colleagues) or external (with another company, a customer or a contractor); each kind has its own numbers.
@@ -107,6 +107,18 @@ export interface MeetingSettings {
   importUndoDays: number;
   /** Notifications go by email too (when the portal has a mail server). */
   email: boolean;
+  /** The weekly digest of open and late actions. */
+  digestEnabled: boolean;
+  /** The day it goes out: 0 Saturday … 6 Friday (the Iranian week). */
+  digestWeekday: number;
+  /** From this hour (server local time). */
+  digestHour: number;
+  /** Who receives it: secretaries (their meetings' actions), managers (their people's), the person in charge (everything). */
+  digestSecretaries: boolean;
+  digestManagers: boolean;
+  digestAdmins: boolean;
+  /** «Due soon» in the digest and the reports: due within this many days. */
+  dueSoonDays: number;
 }
 
 export const DEFAULT_MEETING_SETTINGS: MeetingSettings = {
@@ -123,6 +135,13 @@ export const DEFAULT_MEETING_SETTINGS: MeetingSettings = {
   externalNumberFormat: '{yyyy}-{n2}',
   importUndoDays: 7,
   email: false,
+  digestEnabled: true,
+  digestWeekday: 0,
+  digestHour: 8,
+  digestSecretaries: true,
+  digestManagers: true,
+  digestAdmins: true,
+  dueSoonDays: 7,
 };
 
 const clampInt = (value: unknown, min: number, max: number, fallback: number) => {
@@ -147,6 +166,13 @@ export function meetingSettings(stored: Partial<MeetingSettings> | null | undefi
     externalNumberFormat: validFormat(s.externalNumberFormat) ? s.externalNumberFormat : DEFAULT_MEETING_SETTINGS.externalNumberFormat,
     importUndoDays: clampInt(s.importUndoDays, 1, 90, 7),
     email: Boolean(s.email),
+    digestEnabled: Boolean(s.digestEnabled),
+    digestWeekday: clampInt(s.digestWeekday, 0, 6, 0),
+    digestHour: clampInt(s.digestHour, 0, 23, 8),
+    digestSecretaries: Boolean(s.digestSecretaries),
+    digestManagers: Boolean(s.digestManagers),
+    digestAdmins: Boolean(s.digestAdmins),
+    dueSoonDays: clampInt(s.dueSoonDays, 1, 60, 7),
   };
 }
 
@@ -277,3 +303,90 @@ export function parseCellDate(raw: string, year: number, fromGregorian: (y: numb
 export const saysDone = (value: string) => /انجام\s*شد|تکمیل|اتمام|^بله$|^done$|خاتمه/i.test(value.trim()) && !/انجام\s*نشد|نشده|خیر/.test(value);
 /** «ندارد» in the «نیاز به پیگیری» cell. */
 export const saysNoFollowUp = (value: string) => /ندارد|^خیر$|^نه$/.test(value.trim());
+
+// ── Reports ─────────────────────────────────────────────────────────────────────────────────────────
+
+export const WEEKDAYS = ['شنبه', 'یکشنبه', 'دوشنبه', 'سه‌شنبه', 'چهارشنبه', 'پنجشنبه', 'جمعه'] as const;
+
+/** Whole days from one Jalali date to another (negative when `to` is earlier). */
+export function jalaliDaysBetween(from: string, to: string) {
+  const a = jalaliToDate(from);
+  const b = jalaliToDate(to);
+  if (!a || !b) return 0;
+  return Math.round((b.getTime() - a.getTime()) / 86_400_000);
+}
+
+/** What a report needs to know about one action. */
+export interface ActionFacts {
+  status: string;
+  dueDate: string | null;
+  originalDue: string | null;
+  doneAt: string | null;
+  doneOnTime: boolean | null;
+  extensions: number;
+}
+
+export interface ActionStats {
+  total: number;
+  /** Open or waiting for an extension. */
+  open: number;
+  /** Open with its date passed. */
+  late: number;
+  /** Open, due within `dueSoonDays` (today included). */
+  dueSoon: number;
+  done: number;
+  /** Done by the date it had when it was done (after any extension). */
+  onTime: number;
+  /** Done by the first date it was given, with no extension counted. */
+  onTimeOriginal: number;
+  doneLate: number;
+  /** Actions given at least one new date, and all new dates together. */
+  extended: number;
+  extensions: number;
+  cancelled: number;
+  archived: number;
+  /** Share of the finished actions done on time, 0–100; null when none is finished. */
+  onTimePercent: number | null;
+  /** Average days past the date of the open late actions. */
+  avgLateDays: number | null;
+}
+
+/** The counts of a report row: open, late, done on time, extended. Old imported actions only count as «archived». */
+export function actionStats(list: readonly ActionFacts[], today: string, dueSoonDays = 7): ActionStats {
+  const st: ActionStats = { total: 0, open: 0, late: 0, dueSoon: 0, done: 0, onTime: 0, onTimeOriginal: 0, doneLate: 0, extended: 0, extensions: 0, cancelled: 0, archived: 0, onTimePercent: null, avgLateDays: null };
+  let lateDays = 0;
+  for (const a of list) {
+    st.total++;
+    if (a.extensions > 0) {
+      st.extended++;
+      st.extensions += a.extensions;
+    }
+    if (actionOpen(a.status)) {
+      st.open++;
+      if (a.dueDate && a.dueDate < today) {
+        st.late++;
+        lateDays += jalaliDaysBetween(a.dueDate, today);
+      } else if (a.dueDate && jalaliDaysBetween(today, a.dueDate) < dueSoonDays) st.dueSoon++;
+    } else if (a.status === 'done') {
+      st.done++;
+      const onTime = a.doneOnTime ?? (a.doneAt && a.dueDate ? a.doneAt <= a.dueDate : true);
+      if (onTime) st.onTime++;
+      else st.doneLate++;
+      const first = a.originalDue ?? a.dueDate;
+      if (onTime && (!first || !a.doneAt || a.doneAt <= first)) st.onTimeOriginal++;
+    } else if (a.status === 'cancelled') st.cancelled++;
+    else if (a.status === 'archived') st.archived++;
+  }
+  st.onTimePercent = st.done ? Math.round((st.onTime * 100) / st.done) : null;
+  st.avgLateDays = st.late ? Math.round((lateDays * 10) / st.late) / 10 : null;
+  return st;
+}
+
+/** The day of the Iranian week of a Jalali date: Saturday 0 … Friday 6. */
+export function jalaliWeekday(date: string) {
+  const d = jalaliToDate(date);
+  return d ? (d.getDay() + 1) % 7 : 0;
+}
+
+/** Excel sheet names: at most 31 characters, none of : \ / ? * [ ]. */
+export const sheetName = (name: string) => name.replace(/[:\\/?*[\]]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 31) || 'Sheet';

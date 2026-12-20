@@ -60,11 +60,13 @@ import {
 } from '../meetings.js';
 import { fullName } from '../serializers.js';
 import { meetingsImportRouter } from './meetingsImport.js';
+import { meetingsReportsRouter } from './meetingsReports.js';
 
 // «صورت‌جلسات»: meetings, their minutes, the attendees' approval and the follow-up of every action.
 
 export const meetingsRouter = Router();
 meetingsRouter.use(meetingsImportRouter);
+meetingsRouter.use(meetingsReportsRouter);
 
 const id = z.string().min(1).max(100);
 const jalali = z.string().refine(isValidJalaliDate, 'تاریخ را درست وارد کنید.');
@@ -688,6 +690,13 @@ const settingsSchema = z.object({
   externalNumberFormat: z.string().max(30).refine(validFormat, 'قالب شماره باید {n} یا {n3} و مانند آن را داشته باشد.'),
   importUndoDays: z.number().int().min(1).max(90),
   email: z.boolean(),
+  digestEnabled: z.boolean().default(true),
+  digestWeekday: z.number().int().min(0).max(6).default(0),
+  digestHour: z.number().int().min(0).max(23).default(8),
+  digestSecretaries: z.boolean().default(true),
+  digestManagers: z.boolean().default(true),
+  digestAdmins: z.boolean().default(true),
+  dueSoonDays: z.number().int().min(1).max(60).default(7),
 });
 
 meetingsRouter.put(
