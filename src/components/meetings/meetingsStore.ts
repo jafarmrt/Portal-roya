@@ -121,7 +121,7 @@ export interface MeetingDetail extends Omit<MeetingListItem, 'actions' | 'snippe
   mineOnly: boolean;
   /** The meeting room's big screen, for those who run it (null for everyone else). */
   screen: { state: MeetingScreenState; connected: number } | null;
-  can: { screen: boolean; edit: boolean; finalize: boolean; send: boolean; approve: boolean; cancel: boolean; remove: boolean; invite: boolean; rsvp: boolean; read: boolean; nextInSeries: boolean };
+  can: { screen: boolean; edit: boolean; finalize: boolean; send: boolean; approve: boolean; cancel: boolean; restore?: boolean; remove: boolean; invite: boolean; rsvp: boolean; read: boolean; nextInSeries: boolean };
   myApproval: Approval;
   invitedAt: string | null;
   series: { id: string; title: string; recurrence: SeriesRecurrence } | null;

@@ -6,7 +6,7 @@ import { ACTION_EVENT_LABELS, actionOpen, actionStatus, meetingKindLabel, meetin
 import type { ActionEventView, ActionOwnerView, MeetingFileView, MeetingPerson } from './meetingsStore';
 
 /** A meeting's number (5032, 1405-01) kept left to right inside Persian text. */
-export const meetingNo = (n: string) => `\u2066${toPersianDigits(n || '—')}\u2069`;
+export const meetingNo = (n: string) => (n ? `\u2066${toPersianDigits(n)}\u2069` : 'بی‌شماره');
 
 export const pill = 'px-2 py-0.5 rounded-full text-xs font-bold whitespace-nowrap';
 

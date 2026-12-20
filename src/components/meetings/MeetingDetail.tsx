@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import toast from 'react-hot-toast';
-import { Ban, CalendarPlus, Check, CheckCircle2, ClipboardCheck, Eye, History, Lock, MailPlus, MessageSquareWarning, Pencil, Printer, Repeat, Send, ShieldCheck, Trash2, Tv, X } from 'lucide-react';
+import { Ban, CalendarPlus, Check, CheckCircle2, ClipboardCheck, Eye, History, Lock, MailPlus, MessageSquareWarning, Pencil, Printer, Repeat, RotateCcw, Send, ShieldCheck, Trash2, Tv, X } from 'lucide-react';
 import { api, errorMessage } from '../../lib/api';
 import { formatDateTime, toPersianDigits } from '../../lib/jalali';
 import { actionStatus, attendanceLabel, meetingKindLabel, REASON_MAX } from '../../../shared/meetings';
@@ -181,6 +181,7 @@ export const MeetingDetailModal: React.FC<{ id: string; summary: MeetingsSummary
   const [comment, setComment] = useState('');
   const [commenting, setCommenting] = useState(false);
   const [cancelling, setCancelling] = useState(false);
+  const [restoring, setRestoring] = useState(false);
   const [reason, setReason] = useState('');
   const [answering, setAnswering] = useState<ActionRow | null>(null);
   const [remote, setRemote] = useState(false);
@@ -251,6 +252,11 @@ export const MeetingDetailModal: React.FC<{ id: string; summary: MeetingsSummary
       {m.can.cancel && m.status !== 'draft' && (
         <button type="button" disabled={busy} onClick={() => setCancelling(true)} className={secondaryButtonClass}>
           <Ban className="w-4 h-4" /> لغو جلسه
+        </button>
+      )}
+      {m.can.restore && (
+        <button type="button" disabled={busy} onClick={() => setRestoring(true)} className={secondaryButtonClass}>
+          <RotateCcw className="w-4 h-4" /> برگرداندن از لغو
         </button>
       )}
       {m.can.edit && (
@@ -381,6 +387,19 @@ export const MeetingDetailModal: React.FC<{ id: string; summary: MeetingsSummary
               <button type="button" onClick={() => setCancelling(false)} className={secondaryButtonClass}>انصراف</button>
               <button type="button" disabled={busy || reason.trim().length < 3} onClick={() => run(() => api.post(`/api/meetings/${m.id}/cancel`, { reason }), 'جلسه لغو شد.').then(() => setCancelling(false))} className={primaryButtonClass}>
                 لغو جلسه
+              </button>
+            </div>
+          </div>
+        )}
+
+        {restoring && (
+          <div className="rounded-2xl border border-sky-200 bg-sky-50 p-3 space-y-2">
+            <label className={labelClass} htmlFor="restore-reason">چرا جلسه برمی‌گردد؟ اقدام‌هایی که با لغو بسته شدند دوباره باز می‌شوند.</label>
+            <textarea id="restore-reason" className={inputClass} rows={2} maxLength={REASON_MAX} value={reason} onChange={(e) => setReason(e.target.value)} />
+            <div className="flex gap-2">
+              <button type="button" onClick={() => setRestoring(false)} className={secondaryButtonClass}>انصراف</button>
+              <button type="button" disabled={busy || reason.trim().length < 3} onClick={() => run(() => api.post(`/api/meetings/${m.id}/restore`, { reason }), 'جلسه از لغو برگشت.').then(() => setRestoring(false))} className={primaryButtonClass}>
+                برگرداندن
               </button>
             </div>
           </div>

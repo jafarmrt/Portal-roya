@@ -1,4 +1,4 @@
-import { jalaliToDate, toLatinDigits, toPersianDigits } from './jalali.js';
+import { jalaliDaysInMonth, jalaliToDate, toLatinDigits, toPersianDigits } from './jalali.js';
 import { addJalaliDays } from './todos.js';
 
 // «صورت‌جلسات»: meetings, their minutes and the actions decided in them. A meeting is internal (between
@@ -196,6 +196,8 @@ export interface MeetingSettings {
   /** Numbers of new meetings: {yyyy} {yy} {y1} the Jalali year, {n} {n2} {n3} {n4} the running number. */
   internalNumberFormat: string;
   externalNumberFormat: string;
+  /** Each branch (the meeting's «محل برگزاری») runs its own numbers, as the old Excel sheets did; otherwise one run for all. */
+  numberPerBranch: boolean;
   /** Days an import can be taken back with one button. */
   importUndoDays: number;
   /** Notifications go by email too (when the portal has a mail server). */
@@ -254,6 +256,7 @@ export const DEFAULT_MEETING_SETTINGS: MeetingSettings = {
   // As in the Excel files: internal 5001, 5002… (1405), external 1405-01, 1405-02…
   internalNumberFormat: '{y1}{n3}',
   externalNumberFormat: '{yyyy}-{n2}',
+  numberPerBranch: false,
   importUndoDays: 7,
   email: false,
   ocr: true,
@@ -302,6 +305,7 @@ export function meetingSettings(stored: Partial<MeetingSettings> | null | undefi
     ownersSeeMinutes: Boolean(s.ownersSeeMinutes),
     internalNumberFormat: validFormat(s.internalNumberFormat) ? s.internalNumberFormat : DEFAULT_MEETING_SETTINGS.internalNumberFormat,
     externalNumberFormat: validFormat(s.externalNumberFormat) ? s.externalNumberFormat : DEFAULT_MEETING_SETTINGS.externalNumberFormat,
+    numberPerBranch: Boolean(s.numberPerBranch),
     importUndoDays: clampInt(s.importUndoDays, 1, 90, 7),
     email: Boolean(s.email),
     ocr: s.ocr === undefined ? DEFAULT_MEETING_SETTINGS.ocr : Boolean(s.ocr),
@@ -431,6 +435,8 @@ function splitAnd(text: string): string[] {
 
 const MONTHS = ['فروردین', 'اردیبهشت', 'خرداد', 'تیر', 'مرداد', 'شهریور', 'مهر', 'آبان', 'آذر', 'دی', 'بهمن', 'اسفند'];
 const pad = (n: number) => String(n).padStart(2, '0');
+/** A day kept inside its month: «۳۱ مهر» is the 30th, «۳۰ اسفند» of a common year the 29th. */
+const jalaliDay = (y: number, m: number, d: number) => `${y}/${pad(m)}/${pad(Math.min(jalaliDaysInMonth(y, m), Math.max(1, d)))}`;
 
 /**
  * A Jalali date written in a cell, read the way people wrote them in the files: «1405/01/10», «۱۴۰۵/۰۱/۱۰»,
@@ -452,16 +458,17 @@ export function parseCellDate(raw: string, year: number, fromGregorian: (y: numb
   if (ymd) {
     const [y, m, d] = [Number(ymd[1]), Number(ymd[2]), Number(ymd[3])];
     if (y >= 1900) return fromGregorian(y, m, d);
-    if (y >= 1300 && m >= 1 && m <= 12 && d >= 1 && d <= 31) return `${y}/${pad(m)}/${pad(d)}`;
+    if (y >= 1300 && m >= 1 && m <= 12 && d >= 1 && d <= 31) return jalaliDay(y, m, d);
     return null;
   }
   const yearEnd = /(?:پایان|آخر|انتهای)\s*(?:سال\s*)?(\d{4})/.exec(text);
   if (yearEnd) return `${yearEnd[1]}/12/29`;
   for (let i = 0; i < MONTHS.length; i++) {
-    const day = new RegExp(`(\\d{1,2})\\s*${MONTHS[i]}(?:\\s*(?:ماه)?\\s*(\\d{4}))?`).exec(text);
-    if (day) return `${day[2] ?? year}/${pad(i + 1)}/${pad(Math.min(31, Math.max(1, Number(day[1]))))}`;
-    const end = new RegExp(`(?:پایان|آخر|انتهای)\\s*${MONTHS[i]}`).exec(text);
-    if (end) return `${year}/${pad(i + 1)}/${i < 6 ? '31' : i < 11 ? '30' : '29'}`;
+    // The month as a whole word: «دی» but not the «دی» of «دیگر».
+    const day = new RegExp(`(\\d{1,2})\\s*${MONTHS[i]}(?!\\p{L})(?:\\s*(?:ماه)?\\s*(\\d{4}))?`, 'u').exec(text);
+    if (day) return jalaliDay(Number(day[2] ?? year), i + 1, Number(day[1]));
+    const end = new RegExp(`(?:پایان|آخر|انتهای)\\s*${MONTHS[i]}(?!\\p{L})`, 'u').exec(text);
+    if (end) return jalaliDay(year, i + 1, 31);
   }
   return null;
 }

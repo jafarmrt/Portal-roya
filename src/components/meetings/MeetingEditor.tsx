@@ -262,7 +262,7 @@ export const MeetingEditor: React.FC<{ meeting: MeetingDetail | null; series?: S
         if (!window.confirm(`${err.message}\n\nادامه می‌دهید؟`)) return;
         saved = await send(true);
       }
-      toast.success(meeting ? 'صورت‌جلسه ذخیره شد.' : `جلسهٔ ${meetingNo(saved.number)} ثبت شد.`);
+      toast.success(meeting ? 'صورت‌جلسه ذخیره شد.' : saved.number ? `جلسهٔ ${meetingNo(saved.number)} ثبت شد.` : 'پیش‌نویس جلسه ثبت شد؛ شماره هنگام فرستادن داده می‌شود.');
       refreshMeetings();
       onSaved(saved.id);
     } catch (err) {

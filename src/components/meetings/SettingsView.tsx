@@ -188,7 +188,12 @@ export const SettingsView: React.FC = () => {
           {format('internalNumberFormat', 'شمارهٔ جلسه‌های داخلی')}
           {format('externalNumberFormat', 'شمارهٔ جلسه‌های خارجی')}
           <NumberField id="undo-days" label="تا چند روز بتوان ورود سوابق را برگرداند" value={s.importUndoDays} min={1} max={90} onChange={(n) => set({ importUndoDays: n })} />
+          <label className="flex items-center gap-2 text-xs font-bold text-ink-soft cursor-pointer">
+            <input type="checkbox" className="accent-red-700" checked={s.numberPerBranch} onChange={(e) => set({ numberPerBranch: e.target.checked })} />
+            هر شعبه (محل برگزاری) شمارهٔ جدای خودش را داشته باشد
+          </label>
         </div>
+        <p className="text-xs text-muted">شمارهٔ جلسه وقتی داده می‌شود که صورت‌جلسه برای تأیید فرستاده، نهایی یا دعوتش فرستاده شود؛ پیش‌نویس شماره ندارد، پس شماره‌ها بی‌جای خالی پشت‌سرهم می‌آیند.</p>
       </div>
       <div className={`${card} p-4 space-y-4`}>
         <h3 className="text-sm font-black text-ink flex items-center gap-1.5">
