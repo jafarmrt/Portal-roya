@@ -27,6 +27,7 @@ export const AUDIT_ENTITIES = [
   'settings',
   'message',
   'notice',
+  'meeting',
 ] as const;
 export type AuditEntity = (typeof AUDIT_ENTITIES)[number];
 
@@ -45,6 +46,7 @@ export const AUDIT_ENTITY_LABELS: Record<AuditEntity, string> = {
   settings: 'تنظیمات',
   message: 'پیام همکاران',
   notice: 'تابلوی اعلانات',
+  meeting: 'صورت‌جلسه',
 };
 
 /** How a changed field of an announcement is named; the audience lists and text format share a name. */

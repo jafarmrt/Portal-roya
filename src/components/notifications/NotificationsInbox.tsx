@@ -21,7 +21,7 @@ import {
   NotebookPen,
   Megaphone,
   Sparkles,
-  HandHeart, FileSignature } from 'lucide-react';
+  HandHeart, FileSignature, ScrollText } from 'lucide-react';
 import { PageHeader } from '../common/PageHeader';
 import { secondaryButtonClass } from '../common/Modal';
 import { EmptyState, SkeletonRows } from '../common/Placeholder';
@@ -77,6 +77,8 @@ export const NotificationsInbox: React.FC = () => {
         return <Briefcase className="w-4 h-4 text-brand-strong" />;
       case 'hr':
         return <FileSignature className="w-4 h-4 text-emerald-700" />;
+      case 'meeting':
+        return <ScrollText className="w-4 h-4 text-sky-800" />;
       case 'todo':
         return <NotebookPen className="w-4 h-4 text-teal-700" />;
       case 'dayStart':
@@ -136,6 +138,19 @@ export const NotificationsInbox: React.FC = () => {
             }`}
           >
             کارهای ارجاعی
+          </button>
+        )}
+
+        {featureOn('meetings') && (
+          <button
+            onClick={() => setTypeFilter('meeting')}
+            className={`px-4 py-2 text-xs font-bold rounded-xl whitespace-nowrap transition-all ${
+              typeFilter === 'meeting'
+                ? 'bg-brand-strong text-white shadow-xs'
+                : 'bg-surface hover:bg-line text-ink'
+            }`}
+          >
+            صورت‌جلسات
           </button>
         )}
 

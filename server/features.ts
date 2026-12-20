@@ -57,6 +57,13 @@ const FEATURE_ROUTES: {
   },
   { key: 'todos', pattern: /^\/todos(\/|$)/, emptyReads: { '/todos': [], '/todos/archive': [] } },
   { key: 'tasks', pattern: /^\/tasks(\/|$)/, emptyReads: { '/tasks': { mine: [], given: [], recipients: [] } } },
+  // Its settings and the import stay in reach of the person in charge, so they can be ready before it is switched on.
+  {
+    key: 'meetings',
+    pattern: /^\/meetings(\/|$)/,
+    emptyReads: { '/meetings/summary': { hidden: true } },
+    owner: { permission: 'meetings.manage', pattern: /^\/meetings\/(settings|imports?)(\/|$)/ },
+  },
   { key: 'onlineColleagues', pattern: /^\/(presence|kudos)(\/|$)/, emptyReads: {} },
   { key: 'noticeBoard', pattern: /^\/notices(\/|$)/, emptyReads: { '/notices': [], '/notices/manage': [] } },
   {

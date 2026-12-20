@@ -1296,3 +1296,60 @@ html[data-text-size='larger'] {
   .yx-envelope-open .yx-envelope-card { animation: none !important; transform: translateY(-62%); }
   .yx-envelope-leave { display: none; }
 }
+/* «صورت‌جلسات»: the printed minutes (src/components/meetings/MeetingDetail.tsx). */
+.minutes-sheet table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 10pt;
+  margin-bottom: 4mm;
+}
+.minutes-sheet th,
+.minutes-sheet td {
+  border: 0.3mm solid #333;
+  padding: 1.5mm 2.5mm;
+  text-align: right;
+  vertical-align: top;
+}
+.minutes-sheet .minutes-head th {
+  width: 22mm;
+  background: #f3f3f3;
+  white-space: nowrap;
+}
+.minutes-sheet .minutes-decisions thead th {
+  background: #f8d7d7;
+}
+.minutes-sheet .minutes-decisions td:first-child {
+  width: 10mm;
+  text-align: center;
+}
+.minutes-sheet .minutes-decisions td:nth-child(3) {
+  width: 40mm;
+}
+.minutes-sheet .minutes-decisions td:nth-child(4) {
+  width: 22mm;
+  white-space: nowrap;
+}
+.minutes-sheet .minutes-item td {
+  background: #fafafa;
+}
+.minutes-sheet tr {
+  break-inside: avoid;
+}
+.minutes-agenda {
+  font-size: 10pt;
+  margin-bottom: 4mm;
+}
+.minutes-signatures {
+  margin-top: auto;
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 4mm;
+  font-size: 9pt;
+  padding-top: 6mm;
+}
+.minutes-sign {
+  border-top: 0.3mm dashed #555;
+  margin-top: 10mm;
+  padding-top: 1mm;
+  color: #555;
+}
