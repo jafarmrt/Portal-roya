@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import toast from 'react-hot-toast';
-import { Ban, CalendarPlus, Check, CheckCircle2, ClipboardCheck, Eye, History, Lock, MailPlus, MessageSquareWarning, Pencil, Printer, Repeat, Send, ShieldCheck, Trash2, X } from 'lucide-react';
+import { Ban, CalendarPlus, Check, CheckCircle2, ClipboardCheck, Eye, History, Lock, MailPlus, MessageSquareWarning, Pencil, Printer, Repeat, Send, ShieldCheck, Trash2, Tv, X } from 'lucide-react';
 import { api, errorMessage } from '../../lib/api';
 import { formatDateTime, toPersianDigits } from '../../lib/jalali';
 import { actionStatus, attendanceLabel, meetingKindLabel, REASON_MAX } from '../../../shared/meetings';
@@ -8,6 +8,7 @@ import { Modal, inputClass, labelClass, primaryButtonClass, secondaryButtonClass
 import { Letterhead, PrintPortal } from '../common/PrintSheet';
 import { SkeletonRows } from '../common/Placeholder';
 import { AnswerModal } from './ActionViews';
+import { ScreenRemote } from './ScreenRemote';
 import { ActionStatusPill, DueText, FileLinks, History_, KindPill, MeetingStatusPill, OwnerLabel, PersonChip, meetingNo, pill } from './parts';
 import { refreshMeetings, useMeetingsLive, type ActionOwnerView, type ActionRow, type MeetingDetail as Detail, type MeetingsSummary } from './meetingsStore';
 
@@ -181,6 +182,7 @@ export const MeetingDetailModal: React.FC<{ id: string; summary: MeetingsSummary
   const [cancelling, setCancelling] = useState(false);
   const [reason, setReason] = useState('');
   const [answering, setAnswering] = useState<ActionRow | null>(null);
+  const [remote, setRemote] = useState(false);
 
   const run = async (call: () => Promise<unknown>, done: string, close = false) => {
     setBusy(true);
@@ -233,6 +235,11 @@ export const MeetingDetailModal: React.FC<{ id: string; summary: MeetingsSummary
       {m.can.invite && (
         <button type="button" disabled={busy} onClick={() => run(() => api.post(`/api/meetings/${m.id}/invite`), m.invitedAt ? 'دعوت دوباره فرستاده شد.' : 'دعوت برای شرکت‌کنندگان فرستاده شد و جلسه به تقویمشان رفت.')} className={secondaryButtonClass}>
           <MailPlus className="w-4 h-4" /> {m.invitedAt ? 'فرستادن دوبارهٔ دعوت' : 'فرستادن دعوت'}
+        </button>
+      )}
+      {m.can.screen && (
+        <button type="button" onClick={() => setRemote(true)} className={secondaryButtonClass}>
+          <Tv className="w-4 h-4" /> صفحهٔ بزرگ{m.screen?.connected ? ` (${toPersianDigits(m.screen.connected)})` : ''}
         </button>
       )}
       {m.can.remove && (
@@ -469,6 +476,7 @@ export const MeetingDetailModal: React.FC<{ id: string; summary: MeetingsSummary
           </section>
         )}
       </div>
+      {remote && <ScreenRemote m={m} onClose={() => setRemote(false)} />}
       {answering && <AnswerModal row={answering} rules={summary?.rules ?? null} onClose={() => setAnswering(null)} />}
       {!m.mineOnly && !m.invitation && (
         <PrintPortal>

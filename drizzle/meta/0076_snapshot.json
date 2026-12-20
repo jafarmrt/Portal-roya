@@ -1,5 +1,5 @@
 {
-  "id": "58062557-6283-402b-8421-0cd100c11303",
+  "id": "6cf2d47f-16a5-408c-90a0-e422ec45b040",
   "prevId": "ca19a995-e457-457e-9a3f-c6a1307134f2",
   "version": "7",
   "dialect": "postgresql",
@@ -5040,6 +5040,12 @@
           "primaryKey": false,
           "notNull": false
         },
+        "meeting_id": {
+          "name": "meeting_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
         "paired_by_id": {
           "name": "paired_by_id",
           "type": "text",
@@ -5074,6 +5080,19 @@
           "tableTo": "special_events",
           "columnsFrom": [
             "event_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "event_screens_meeting_id_meetings_id_fk": {
+          "name": "event_screens_meeting_id_meetings_id_fk",
+          "tableFrom": "event_screens",
+          "tableTo": "meetings",
+          "columnsFrom": [
+            "meeting_id"
           ],
           "columnsTo": [
             "id"
@@ -7861,19 +7880,6 @@
           "primaryKey": false,
           "notNull": false
         },
-        "rsvp": {
-          "name": "rsvp",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'none'"
-        },
-        "read_at": {
-          "name": "read_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
         "order": {
           "name": "order",
           "type": "integer",
@@ -7939,185 +7945,6 @@
             "id"
           ],
           "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {},
-      "isRLSEnabled": false
-    },
-    "public.meeting_series": {
-      "name": "meeting_series",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "text",
-          "primaryKey": true,
-          "notNull": true
-        },
-        "title": {
-          "name": "title",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "kind": {
-          "name": "kind",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'internal'"
-        },
-        "host_department": {
-          "name": "host_department",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "''"
-        },
-        "location": {
-          "name": "location",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "''"
-        },
-        "place": {
-          "name": "place",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "''"
-        },
-        "party": {
-          "name": "party",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "''"
-        },
-        "start_time": {
-          "name": "start_time",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "end_time": {
-          "name": "end_time",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "recurrence": {
-          "name": "recurrence",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'none'"
-        },
-        "secretary_id": {
-          "name": "secretary_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "chair_id": {
-          "name": "chair_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "confidential": {
-          "name": "confidential",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true,
-          "default": false
-        },
-        "members": {
-          "name": "members",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'[]'::jsonb"
-        },
-        "agenda_template": {
-          "name": "agenda_template",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "''"
-        },
-        "active": {
-          "name": "active",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true,
-          "default": true
-        },
-        "created_by_id": {
-          "name": "created_by_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        },
-        "updated_at": {
-          "name": "updated_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {
-        "meeting_series_secretary_id_employees_id_fk": {
-          "name": "meeting_series_secretary_id_employees_id_fk",
-          "tableFrom": "meeting_series",
-          "tableTo": "employees",
-          "columnsFrom": [
-            "secretary_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "set null",
-          "onUpdate": "no action"
-        },
-        "meeting_series_chair_id_employees_id_fk": {
-          "name": "meeting_series_chair_id_employees_id_fk",
-          "tableFrom": "meeting_series",
-          "tableTo": "employees",
-          "columnsFrom": [
-            "chair_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "set null",
-          "onUpdate": "no action"
-        },
-        "meeting_series_created_by_id_employees_id_fk": {
-          "name": "meeting_series_created_by_id_employees_id_fk",
-          "tableFrom": "meeting_series",
-          "tableTo": "employees",
-          "columnsFrom": [
-            "created_by_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "set null",
           "onUpdate": "no action"
         }
       },
@@ -8297,30 +8124,18 @@
           "primaryKey": false,
           "notNull": false
         },
-        "series_id": {
-          "name": "series_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "invited_at": {
-          "name": "invited_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "reminded_for": {
-          "name": "reminded_for",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
         "revisions": {
           "name": "revisions",
           "type": "jsonb",
           "primaryKey": false,
           "notNull": true,
           "default": "'[]'::jsonb"
+        },
+        "screen": {
+          "name": "screen",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
         },
         "created_at": {
           "name": "created_at",
@@ -8388,27 +8203,6 @@
           "concurrently": false,
           "method": "btree",
           "with": {}
-        },
-        "meetings_series_idx": {
-          "name": "meetings_series_idx",
-          "columns": [
-            {
-              "expression": "series_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "date",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
         }
       },
       "foreignKeys": {
@@ -8457,19 +8251,6 @@
           "tableTo": "meeting_imports",
           "columnsFrom": [
             "import_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "set null",
-          "onUpdate": "no action"
-        },
-        "meetings_series_id_meeting_series_id_fk": {
-          "name": "meetings_series_id_meeting_series_id_fk",
-          "tableFrom": "meetings",
-          "tableTo": "meeting_series",
-          "columnsFrom": [
-            "series_id"
           ],
           "columnsTo": [
             "id"
