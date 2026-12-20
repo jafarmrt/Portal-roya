@@ -11,7 +11,7 @@ import { FileUpload, DOCUMENT_ACCEPT, IMAGE_ACCEPT } from '../common/FileUpload'
 import { JalaliDateInput } from '../common/JalaliDateInput';
 import { Modal, inputClass, labelClass, primaryButtonClass, secondaryButtonClass } from '../common/Modal';
 import { SearchableSelect } from '../common/SearchableSelect';
-import { ActionStatusPill, DueText, FileLinks, History_, OwnerLabel, card, meetingNo, pill } from './parts';
+import { ActionStatusPill, DueText, FileLinks, History_, HolidayHint, OwnerLabel, card, meetingNo, pill } from './parts';
 import { refreshMeetings, useMeetingsLive, type ActionRow, type MeetingFileView, type MeetingsSummary } from './meetingsStore';
 
 const ring = (on: boolean) => (on ? ' ring-2 ring-sky-400 border-sky-300' : '');
@@ -169,6 +169,7 @@ export const AnswerModal: React.FC<{ row: ActionRow; rules: MeetingsSummary['rul
             <div>
               <label className={labelClass} htmlFor="answer-due">تا چه تاریخی انجام می‌دهید؟</label>
               <JalaliDateInput id="answer-due" value={newDue} onChange={setNewDue} required />
+              <HolidayHint date={newDue} className="mt-1" />
             </div>
             <p className={`text-xs rounded-xl px-3 py-2 ${needsSecretary ? 'bg-amber-50 text-amber-900' : 'bg-surface text-muted'}`}>
               {needsSecretary
@@ -334,6 +335,7 @@ const ManageModal: React.FC<{ row: ActionRow; onClose: () => void }> = ({ row, o
           <div>
             <label className={labelClass} htmlFor="manage-due">موعد</label>
             <JalaliDateInput id="manage-due" value={dueDate} onChange={setDueDate} />
+            <HolidayHint date={dueDate} className="mt-1" />
             {action === 'change' && (
               <p className="text-xs text-muted mt-1">
                 {dueChanged ? `موعد از ${toPersianDigits(row.dueDate ?? '—')} به ${toPersianDigits(dueDate)} تغییر می‌کند.` : 'موعد همان می‌ماند.'}

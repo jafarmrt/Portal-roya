@@ -1121,7 +1121,7 @@ export const EventScreen: React.FC = () => {
   const paired = answer?.paired ?? false;
   const onMeeting = Boolean(meeting);
   useEffect(() => {
-    const t = window.setInterval(() => void poll(), paired ? 1000 : onMeeting ? 2000 : 2500);
+    const t = window.setInterval(() => void poll(), paired ? 1000 : onMeeting ? 3000 : 2500);
     return () => window.clearInterval(t);
   }, [poll, paired, onMeeting]);
 

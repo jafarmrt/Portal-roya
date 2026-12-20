@@ -10,7 +10,7 @@ import { cleanOrphanMeetingFiles, meetingFilesDir, moveLegacyMeetingFiles } from
 import { processMeetingReminders } from '../server/meetings';
 import { toJalali } from '../shared/jalali';
 import { saysDone } from '../shared/meetings';
-import { createEmployee, resetDatabase, setupAdmin } from './helpers';
+import { createEmployee, resetDatabase, setupAdmin, remindOnHolidays } from './helpers';
 
 type Agent = Awaited<ReturnType<typeof setupAdmin>>;
 type Person = Awaited<ReturnType<typeof createEmployee>>;
@@ -51,6 +51,7 @@ describe('«صورت‌جلسات»: private files, kept history and confidentia
   beforeAll(async () => {
     await resetDatabase();
     admin = await setupAdmin();
+    await remindOnHolidays(admin);
     sec = await createEmployee(admin, { username: 'sx.sec' });
     ali = await createEmployee(admin, { username: 'sx.ali' });
     sara = await createEmployee(admin, { username: 'sx.sara' });

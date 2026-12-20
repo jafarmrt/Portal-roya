@@ -6,7 +6,10 @@ import { requirePermission } from '../auth.js';
 import { db } from '../db/index.js';
 import { documents, searchMisses } from '../db/schema.js';
 import { currentUser, parse, route, viewerOf } from '../http.js';
+import { featureConfig } from '../features.js';
+import { featureVisible } from '../../shared/features.js';
 import { visibleTo as documentsVisibleTo } from './documents.js';
+import { searchMeetingsFor } from './meetings.js';
 
 export const searchRouter = Router();
 
@@ -31,9 +34,12 @@ searchRouter.get(
     const { q } = parse(z.object({ q: z.string().max(100).default('') }), req.query);
     const query = queryOf(q);
     if (query.length < 2) {
-      res.json({ documents: [] });
+      res.json({ documents: [], meetings: [], actions: [] });
       return;
     }
+    // Minutes and their actions, for a signed-in colleague who sees «صورت‌جلسات», by that module's own access rules.
+    const viewer = viewerOf(req);
+    const meetingHits = viewer && featureVisible(await featureConfig(), 'meetings', viewer) ? searchMeetingsFor(viewer, query).catch(() => null) : null;
     const pattern = `%${query.replace(/[%_\\]/g, (c) => `\\${c}`)}%`;
     const rows = await db
       .select({ id: documents.id, text: documents.contentText })
@@ -41,7 +47,8 @@ searchRouter.get(
       .where(and(documentsVisibleTo(viewerOf(req)), ilike(documents.contentText, pattern)))
       .orderBy(desc(documents.updatedAt))
       .limit(20);
-    res.json({ documents: rows.map((r) => ({ id: r.id, snippet: snippetOf(r.text ?? '', query) })) });
+    const minutes = (await meetingHits) ?? { meetings: [], actions: [] };
+    res.json({ documents: rows.map((r) => ({ id: r.id, snippet: snippetOf(r.text ?? '', query) })), ...minutes });
   }),
 );
 

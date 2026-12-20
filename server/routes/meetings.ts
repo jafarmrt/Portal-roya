@@ -78,6 +78,7 @@ import {
   reviewDeadline,
   signalMeeting,
   type MeetingRow,
+  MEETING_LIGHT,
   type OwnerRow,
 } from '../meetings.js';
 import { claimMeetingFiles } from '../meetingFiles.js';
@@ -832,113 +833,159 @@ const listSchema = z.object({
   year: z.coerce.number().int().min(0).max(1500).default(0),
   /** Meetings this colleague was secretary or chair of (the names the list shows). */
   person: z.string().max(100).default(''),
+  /** How many rows at most; the list asks for more as the person reaches the end. */
+  limit: z.coerce.number().int().min(1).max(2000).default(500),
 });
+
+
+/**
+ * The meetings the viewer may see, newest first, with what the list shows of each. A search looks only
+ * through what the viewer may read. `limit` rows at most (the list asks for more as the person scrolls).
+ */
+export async function listMeetings(viewer: SessionUser, f: z.infer<typeof listSchema>) {
+  const mine = await visibleMeetingIds(viewer);
+  const manager = canManageMeetings(viewer);
+  const own = or(eq(meetings.secretaryId, viewer.id), eq(meetings.chairId, viewer.id), eq(meetings.createdById, viewer.id));
+  // A draft reaches the people on its list once they are invited to it.
+  const involved = mine.size ? and(or(ne(meetings.status, 'draft'), isNotNull(meetings.invitedAt)), inArray(meetings.id, [...mine])) : undefined;
+  const reach = manager ? or(own, involved, eq(meetings.confidential, false)) : or(own, involved);
+  const conditions = [reach];
+  if (manager) conditions.push(or(own, ne(meetings.status, 'draft'), involved));
+  if (f.kind) conditions.push(eq(meetings.kind, f.kind));
+  if (f.status) conditions.push(eq(meetings.status, f.status));
+  if (f.location) conditions.push(eq(meetings.location, f.location));
+  if (f.year) conditions.push(eq(meetings.year, f.year));
+  if (f.person) conditions.push(or(eq(meetings.secretaryId, f.person), eq(meetings.chairId, f.person)));
+  if (f.from && isValidJalaliDate(f.from)) conditions.push(sql`${meetings.date} >= ${f.from}`);
+  if (f.to && isValidJalaliDate(f.to)) conditions.push(sql`${meetings.date} <= ${f.to}`);
+  const words = normalizeForSearch(f.q).replace(/\s+/g, ' ').trim().split(' ').filter(Boolean);
+  for (const w of words) conditions.push(ilike(meetings.searchText, `%${w.replace(/[%_\\]/g, (c) => `\\${c}`)}%`));
+  // A line of text around the first word found, cut in the database so the whole text never travels.
+  const first = words[0] ?? '';
+  const at = sql<number>`strpos(${meetings.searchText}, ${first})`;
+  const picked = await db
+    .select({ ...MEETING_LIGHT, around: first ? sql<string>`substring(${meetings.searchText} from greatest(1, ${at} - 40) for ${first.length + 140})` : sql<string>`''`, aroundAt: first ? at : sql<number>`0` })
+    .from(meetings)
+    .where(and(...conditions))
+    .orderBy(desc(meetings.date), desc(meetings.createdAt))
+    .limit(f.limit);
+  const found = picked.map((m) => ({ ...m, revisions: [], searchText: '', screen: null }) as MeetingRow & { around: string; aroundAt: number });
+  const s = await loadMeetingSettings();
+  const involvement = await involvementsOf(viewer.id, found);
+  const accessById = new Map(found.map((m) => [m.id, accessOf(viewer, m, involvement.get(m.id)!, s)]));
+  // A search looks only through what the viewer may read of each meeting: everything when they see the whole
+  // minutes; otherwise its number, title and place, the agenda of an invitation and the actions that are theirs.
+  const readable = new Map<string, string>();
+  const limited = found.filter((m) => accessById.get(m.id)?.view && (!accessById.get(m.id)?.full || accessById.get(m.id)?.invitation));
+  if (words.length && limited.length) {
+    const theirs = await db
+      .select({ meetingId: meetingActionOwners.meetingId, text: meetingDecisions.text, label: meetingActionOwners.label, result: meetingActionOwners.result })
+      .from(meetingActionOwners)
+      .innerJoin(meetingDecisions, eq(meetingDecisions.id, meetingActionOwners.decisionId))
+      .where(and(inArray(meetingActionOwners.meetingId, limited.map((m) => m.id)), or(eq(meetingActionOwners.responderId, viewer.id), eq(meetingActionOwners.employeeId, viewer.id))));
+    for (const m of limited) {
+      const invitation = accessById.get(m.id)?.invitation;
+      const parts = [
+        m.number,
+        m.title,
+        m.party,
+        m.location,
+        m.place,
+        m.hostDepartment,
+        invitation ? m.agenda : '',
+        ...(invitation ? [] : theirs.filter((t) => t.meetingId === m.id).flatMap((t) => [t.text, t.label, t.result])),
+      ];
+      readable.set(m.id, normalizeForSearch(parts.filter(Boolean).join(' \n ')).replace(/\s+/g, ' ').trim());
+    }
+  }
+  const rows = found.filter((m) => {
+    if (!accessById.get(m.id)?.view) return false;
+    const text = readable.get(m.id);
+    return text === undefined || words.every((w) => text.includes(w));
+  });
+  const names = await namesOf(rows.flatMap((m) => [m.secretaryId, m.chairId]));
+  const ids = rows.map((m) => m.id);
+  const counts = ids.length
+    ? await db
+        .select({ meetingId: meetingActionOwners.meetingId, status: meetingActionOwners.status, dueDate: meetingActionOwners.dueDate })
+        .from(meetingActionOwners)
+        .where(inArray(meetingActionOwners.meetingId, ids))
+    : [];
+  const mineRows = ids.length
+    ? await db
+        .select({ meetingId: meetingPeople.meetingId, approval: meetingPeople.approval, role: meetingPeople.role, rsvp: meetingPeople.rsvp, readAt: meetingPeople.readAt })
+        .from(meetingPeople).where(and(eq(meetingPeople.employeeId, viewer.id), inArray(meetingPeople.meetingId, ids)))
+    : [];
+  const countsOf = new Map<string, typeof counts>();
+  for (const c of counts) countsOf.set(c.meetingId, [...(countsOf.get(c.meetingId) ?? []), c]);
+  const mineOf = new Map(mineRows.map((r) => [r.meetingId, r]));
+  const today = toJalali(new Date());
+  // A line of text around the first word found, so the list shows why a meeting matched.
+  const snippet = (m: (typeof found)[number]) => {
+    if (!words.length) return '';
+    const text = readable.get(m.id);
+    if (text === undefined) return m.aroundAt > 0 ? `${m.aroundAt > 41 ? '…' : ''}${m.around}…` : '';
+    const at = text.indexOf(words[0]);
+    if (at < 0) return '';
+    return `${at > 40 ? '…' : ''}${text.slice(Math.max(0, at - 40), at + 100)}…`;
+  };
+  return rows.map((m) => {
+    const own = countsOf.get(m.id) ?? [];
+    const me = mineOf.get(m.id);
+    return {
+      ...meetingSummary(m, names),
+      actions: {
+        total: own.length,
+        open: own.filter((c) => actionOpen(c.status)).length,
+        done: own.filter((c) => c.status === 'done').length,
+        late: m.status === 'final' ? own.filter((c) => actionOpen(c.status) && c.dueDate && c.dueDate < today).length : 0,
+      },
+      snippet: snippet(m),
+      myApproval: me?.approval ?? 'none',
+      startTime: m.startTime,
+      invited: Boolean(m.invitedAt),
+      myRole: me?.role ?? null,
+      myRsvp: me?.rsvp ?? 'none',
+      toRead: Boolean(me && me.role === 'informed' && m.status === 'final' && !me.readAt),
+    };
+  });
+}
+
+/**
+ * The portal's search box: meetings the viewer may read (as in the list, with the same limits on what a search
+ * looks through) and the actions they answer whose decision has the words.
+ */
+export async function searchMeetingsFor(viewer: SessionUser, q: string) {
+  const found = await listMeetings(viewer, listSchema.parse({ q, limit: 8 }));
+  const words = normalizeForSearch(q).replace(/\s+/g, ' ').trim().split(' ').filter(Boolean);
+  // A person answers a bounded number of actions, so their own are read and matched here, with the same rules
+  // for letters and digits as the rest of the search.
+  const own = words.length
+    ? await db
+        .select({ id: meetingActionOwners.id, decision: meetingDecisions.text, label: meetingActionOwners.label, status: meetingActionOwners.status, dueDate: meetingActionOwners.dueDate, number: meetings.number, title: meetings.title })
+        .from(meetingActionOwners)
+        .innerJoin(meetingDecisions, eq(meetingDecisions.id, meetingActionOwners.decisionId))
+        .innerJoin(meetings, eq(meetings.id, meetingActionOwners.meetingId))
+        .where(and(eq(meetingActionOwners.responderId, viewer.id), eq(meetings.status, 'final')))
+        .orderBy(desc(meetingActionOwners.createdAt))
+        .limit(2000)
+    : [];
+  const actions = own
+    .filter((a) => {
+      const text = normalizeForSearch(`${a.decision} ${a.label}`).replace(/\s+/g, ' ');
+      return words.every((w) => text.includes(w));
+    })
+    .slice(0, 8);
+  return {
+    meetings: found.map((m) => ({ id: m.id, number: m.number, title: m.title, date: m.date, status: m.status, snippet: m.snippet })),
+    actions: actions.map((a) => ({ id: a.id, decision: shorten(a.decision, 140), status: a.status, dueDate: a.dueDate, meeting: a.number || a.title })),
+  };
+}
 
 meetingsRouter.get(
   '/meetings',
   route(async (req, res) => {
-    const viewer = currentUser(req);
-    const f = parse(listSchema, req.query);
-    const mine = await visibleMeetingIds(viewer);
-    const manager = canManageMeetings(viewer);
-    const own = or(eq(meetings.secretaryId, viewer.id), eq(meetings.chairId, viewer.id), eq(meetings.createdById, viewer.id));
-    // A draft reaches the people on its list once they are invited to it.
-    const involved = mine.size ? and(or(ne(meetings.status, 'draft'), isNotNull(meetings.invitedAt)), inArray(meetings.id, [...mine])) : undefined;
-    const reach = manager ? or(own, involved, eq(meetings.confidential, false)) : or(own, involved);
-    const conditions = [reach];
-    if (manager) conditions.push(or(own, ne(meetings.status, 'draft'), involved));
-    if (f.kind) conditions.push(eq(meetings.kind, f.kind));
-    if (f.status) conditions.push(eq(meetings.status, f.status));
-    if (f.location) conditions.push(eq(meetings.location, f.location));
-    if (f.year) conditions.push(eq(meetings.year, f.year));
-    if (f.person) conditions.push(or(eq(meetings.secretaryId, f.person), eq(meetings.chairId, f.person)));
-    if (f.from && isValidJalaliDate(f.from)) conditions.push(sql`${meetings.date} >= ${f.from}`);
-    if (f.to && isValidJalaliDate(f.to)) conditions.push(sql`${meetings.date} <= ${f.to}`);
-    const words = normalizeForSearch(f.q).replace(/\s+/g, ' ').trim().split(' ').filter(Boolean);
-    for (const w of words) conditions.push(ilike(meetings.searchText, `%${w.replace(/[%_\\]/g, (c) => `\\${c}`)}%`));
-    const found = await db
-      .select()
-      .from(meetings)
-      .where(and(...conditions))
-      .orderBy(desc(meetings.date), desc(meetings.createdAt))
-      .limit(500);
-    const s = await loadMeetingSettings();
-    const involvement = await involvementsOf(viewer.id, found);
-    const accessById = new Map(found.map((m) => [m.id, accessOf(viewer, m, involvement.get(m.id)!, s)]));
-    // A search looks only through what the viewer may read of each meeting: everything when they see the whole
-    // minutes; otherwise its number, title and place, the agenda of an invitation and the actions that are theirs.
-    const readable = new Map<string, string>();
-    const limited = found.filter((m) => accessById.get(m.id)?.view && (!accessById.get(m.id)?.full || accessById.get(m.id)?.invitation));
-    if (words.length && limited.length) {
-      const theirs = await db
-        .select({ meetingId: meetingActionOwners.meetingId, text: meetingDecisions.text, label: meetingActionOwners.label, result: meetingActionOwners.result })
-        .from(meetingActionOwners)
-        .innerJoin(meetingDecisions, eq(meetingDecisions.id, meetingActionOwners.decisionId))
-        .where(and(inArray(meetingActionOwners.meetingId, limited.map((m) => m.id)), or(eq(meetingActionOwners.responderId, viewer.id), eq(meetingActionOwners.employeeId, viewer.id))));
-      for (const m of limited) {
-        const invitation = accessById.get(m.id)?.invitation;
-        const parts = [
-          m.number,
-          m.title,
-          m.party,
-          m.location,
-          m.place,
-          m.hostDepartment,
-          invitation ? m.agenda : '',
-          ...(invitation ? [] : theirs.filter((t) => t.meetingId === m.id).flatMap((t) => [t.text, t.label, t.result])),
-        ];
-        readable.set(m.id, normalizeForSearch(parts.filter(Boolean).join(' \n ')).replace(/\s+/g, ' ').trim());
-      }
-    }
-    const rows = found.filter((m) => {
-      if (!accessById.get(m.id)?.view) return false;
-      const text = readable.get(m.id);
-      return text === undefined || words.every((w) => text.includes(w));
-    });
-    const names = await namesOf(rows.flatMap((m) => [m.secretaryId, m.chairId]));
-    const ids = rows.map((m) => m.id);
-    const counts = ids.length
-      ? await db
-          .select({ meetingId: meetingActionOwners.meetingId, status: meetingActionOwners.status, dueDate: meetingActionOwners.dueDate })
-          .from(meetingActionOwners)
-          .where(inArray(meetingActionOwners.meetingId, ids))
-      : [];
-    const mineRows = ids.length
-      ? await db
-          .select({ meetingId: meetingPeople.meetingId, approval: meetingPeople.approval, role: meetingPeople.role, rsvp: meetingPeople.rsvp, readAt: meetingPeople.readAt })
-          .from(meetingPeople).where(and(eq(meetingPeople.employeeId, viewer.id), inArray(meetingPeople.meetingId, ids)))
-      : [];
-    const today = toJalali(new Date());
-    // A line of text around the first word found, so the list shows why a meeting matched.
-    const snippet = (m: MeetingRow) => {
-      if (!words.length) return '';
-      const text = readable.get(m.id) ?? m.searchText;
-      const at = text.indexOf(words[0]);
-      if (at < 0) return '';
-      return `${at > 40 ? '…' : ''}${text.slice(Math.max(0, at - 40), at + 100)}…`;
-    };
-    res.json(
-      rows.map((m) => {
-        const own = counts.filter((c) => c.meetingId === m.id);
-        const me = mineRows.find((r) => r.meetingId === m.id);
-        return {
-          ...meetingSummary(m, names),
-          actions: {
-            total: own.length,
-            open: own.filter((c) => actionOpen(c.status)).length,
-            done: own.filter((c) => c.status === 'done').length,
-            late: m.status === 'final' ? own.filter((c) => actionOpen(c.status) && c.dueDate && c.dueDate < today).length : 0,
-          },
-          snippet: snippet(m),
-          myApproval: me?.approval ?? 'none',
-          startTime: m.startTime,
-          invited: Boolean(m.invitedAt),
-          myRole: me?.role ?? null,
-          myRsvp: me?.rsvp ?? 'none',
-          toRead: Boolean(me && me.role === 'informed' && m.status === 'final' && !me.readAt),
-        };
-      }),
-    );
+    res.json(await listMeetings(currentUser(req), parse(listSchema, req.query)));
   }),
 );
 
@@ -1044,7 +1091,7 @@ async function deskOf(viewer: SessionUser, today: string) {
   const byId = new Map(ownMeetings.map((m) => [m.id, m]));
   const extensions = open.filter((o) => o.status === 'extension' && extensionDeciderId(byId.get(o.meetingId)!, o) === viewer.id).length;
   const ownOpen = open.filter((o) => finalIds.includes(o.meetingId));
-  const active = ownOpen.length ? await meetingPeopleIds() : new Set<string>();
+  const active = await meetingPeopleIds(ownOpen.flatMap((o) => (o.responderId ? [o.responderId] : [])));
   const noResponder = ownOpen.filter((o) => !o.responderId || !active.has(o.responderId)).length;
   const late = ownOpen.filter((o) => o.status === 'open' && o.dueDate && o.dueDate < today).length;
   return { runs: ownMeetings.length > 0, toFix, ready, drafts, extensions, noResponder, late };
@@ -1112,7 +1159,7 @@ async function actionRows(where: ReturnType<typeof and>, viewer: SessionUser, fi
     : [];
   const names = await namesOf([...kept.flatMap((r) => [r.owner.responderId, r.meeting.secretaryId]), ...events.map((e) => e.actorId)]);
   const manager = canManageMeetings(viewer);
-  const active = await meetingPeopleIds();
+  const active = await meetingPeopleIds(kept.flatMap((r) => (r.owner.responderId ? [r.owner.responderId] : [])));
   return kept.map((r) => ({
     ...ownerView(r.owner, names, events, today, viewer, r.meeting, r.meeting.secretaryId === viewer.id || (manager && !r.meeting.confidential), active),
     decision: r.decision,
@@ -1165,6 +1212,7 @@ const settingsSchema = z.object({
   externalNumberFormat: z.string().max(30).refine(validFormat, 'قالب شماره باید {n} یا {n3} و مانند آن را داشته باشد.'),
   numberPerBranch: z.boolean().default(DEFAULT_MEETING_SETTINGS.numberPerBranch),
   importUndoDays: z.number().int().min(1).max(90),
+  skipHolidays: z.boolean().default(DEFAULT_MEETING_SETTINGS.skipHolidays),
   email: z.boolean(),
   ocr: z.boolean().default(DEFAULT_MEETING_SETTINGS.ocr),
   ocrLanguages: z.string().trim().max(60).refine(validOcrLanguages, 'زبان‌ها را مانند fas یا fas+eng بنویسید.').default(DEFAULT_MEETING_SETTINGS.ocrLanguages),
@@ -1487,8 +1535,8 @@ async function minutesFingerprint(meetingId: string) {
 
 /** The attendees who approve the minutes: present colleagues other than the secretary. */
 async function approversOf(meeting: MeetingRow) {
-  const visible = await meetingPeopleIds();
   const rows = await db.select().from(meetingPeople).where(and(eq(meetingPeople.meetingId, meeting.id), eq(meetingPeople.role, 'attendee'), eq(meetingPeople.attendance, 'present')));
+  const visible = await meetingPeopleIds(rows.flatMap((r) => (r.employeeId ? [r.employeeId] : [])));
   return rows.filter((r) => r.employeeId && r.employeeId !== meeting.secretaryId && visible.has(r.employeeId));
 }
 
@@ -2041,7 +2089,7 @@ meetingsRouter.post(
     if (meeting.status !== 'final') throw new HttpError(400, 'صورت‌جلسهٔ این اقدام هنوز نهایی نشده است؛ آن را در خود صورت‌جلسه تغییر دهید.');
     const input = parse(manageSchema, req.body);
     const now = new Date();
-    if (input.responderId && !(await meetingPeopleIds()).has(input.responderId)) throw new HttpError(400, 'بخش «صورت‌جلسات» برای این همکار باز نیست یا حساب فعال ندارد.');
+    if (input.responderId && !(await meetingPeopleIds([input.responderId])).has(input.responderId)) throw new HttpError(400, 'بخش «صورت‌جلسات» برای این همکار باز نیست یا حساب فعال ندارد.');
     if (input.action === 'cancel') {
       if (!actionOpen(owner.status)) throw new HttpError(400, 'این اقدام باز نیست.');
       await db.update(meetingActionOwners).set({ status: 'cancelled', requestedDue: null, updatedAt: now }).where(eq(meetingActionOwners.id, owner.id));
@@ -2107,7 +2155,7 @@ meetingsRouter.post(
     const viewer = currentUser(req);
     const input = parse(reassignSchema, req.body);
     if (input.fromId === input.toId) throw new HttpError(400, 'پاسخ‌گوی تازه باید کس دیگری باشد.');
-    if (!(await meetingPeopleIds()).has(input.toId)) throw new HttpError(400, 'بخش «صورت‌جلسات» برای این همکار باز نیست یا حساب فعال ندارد.');
+    if (!(await meetingPeopleIds([input.toId])).has(input.toId)) throw new HttpError(400, 'بخش «صورت‌جلسات» برای این همکار باز نیست یا حساب فعال ندارد.');
     const reach = canManageMeetings(viewer) ? or(eq(meetings.confidential, false), eq(meetings.secretaryId, viewer.id)) : eq(meetings.secretaryId, viewer.id);
     const rows = await db
       .select({ owner: meetingActionOwners, meeting: meetings })

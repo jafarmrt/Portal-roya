@@ -1,6 +1,9 @@
 import React, { useState } from 'react';
 import { CalendarClock, ChevronDown, ChevronUp, History, Lock, Paperclip } from 'lucide-react';
+import moment from 'moment-jalaali';
 import { Avatar } from '../common/Avatar';
+import { usePortal } from '../../context/PortalContext';
+import { dayOccasions } from '../../lib/occasions';
 import { formatDateTime, toPersianDigits, todayJalali } from '../../lib/jalali';
 import { ACTION_EVENT_LABELS, actionOpen, actionStatus, meetingKindLabel, meetingStatus } from '../../../shared/meetings';
 import type { ActionEventView, ActionOwnerView, MeetingFileView, MeetingPerson } from './meetingsStore';
@@ -141,3 +144,23 @@ export function Tabs<T extends string>({ tabs, value, onChange, label }: { tabs:
 }
 
 export const card = 'bg-white border border-line rounded-2xl shadow-xs';
+
+/** Why a Jalali day is not a working day (a Friday, an official or the organisation's holiday), or ''. */
+export function useDayOff() {
+  const { customHolidays } = usePortal();
+  return (date: string) => {
+    if (!/^\d{4}\/\d{2}\/\d{2}$/.test(date)) return '';
+    const m = moment(date, 'jYYYY/jMM/jDD');
+    if (!m.isValid()) return '';
+    const day = dayOccasions(customHolidays, m.jYear(), m.jMonth() + 1, m.jDate());
+    if (day?.isHoliday) return `تعطیل است (${day.title})`;
+    return m.day() === 5 ? 'جمعه است' : '';
+  };
+}
+
+/** A due date on a day off is allowed, with a word about it (reminders then wait for the next working day). */
+export const HolidayHint: React.FC<{ date: string; className?: string }> = ({ date, className = '' }) => {
+  const off = useDayOff()(date);
+  if (!off) return null;
+  return <p className={`text-xs text-amber-800 ${className}`}>این روز {off}؛ اگر عمدی نیست، روز کاری دیگری انتخاب کنید.</p>;
+};

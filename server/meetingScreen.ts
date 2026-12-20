@@ -33,6 +33,22 @@ function ownerLine(o: OwnerRow, meeting: Pick<MeetingRow, 'status'>, today: stri
   };
 }
 
+/**
+ * A screen asks every few seconds; the earlier meetings' actions change slowly and are the costly part, so
+ * they are kept for a short while per meeting (and for the same attendees and setting).
+ */
+const EARLIER_FRESH_MS = 30_000;
+const earlierCache = new Map<string, { at: number; key: string; rows: Awaited<ReturnType<typeof earlierOpenActions>> }>();
+async function earlierCached(meeting: MeetingRow, presentIds: string[], s: MeetingSettings) {
+  const key = `${s.screenFollowUp}|${meeting.seriesId ?? ''}|${meeting.kind}|${meeting.date ?? ''}|${meeting.title}|${[...presentIds].sort().join(',')}`;
+  const hit = earlierCache.get(meeting.id);
+  if (hit && hit.key === key && Date.now() - hit.at < EARLIER_FRESH_MS) return hit.rows;
+  const rows = await earlierOpenActions(meeting, presentIds, s);
+  if (earlierCache.size > 200) earlierCache.clear();
+  earlierCache.set(meeting.id, { at: Date.now(), key, rows });
+  return rows;
+}
+
 /** The open actions of earlier meetings the setting asks for, oldest due date first. */
 async function earlierOpenActions(meeting: MeetingRow, presentIds: string[], s: MeetingSettings) {
   if (s.screenFollowUp === 'none') return [];
@@ -81,7 +97,7 @@ export async function meetingScreenView(meetingId: string) {
   ]);
   const attendees = people.filter((p) => p.role === 'attendee');
   const presentIds = attendees.filter((p) => p.attendance === 'present' && p.employeeId).map((p) => p.employeeId!);
-  const earlier = await earlierOpenActions(meeting, presentIds, s);
+  const earlier = await earlierCached(meeting, presentIds, s);
   const names = await namesOf([meeting.secretaryId, meeting.chairId, ...attendees.map((p) => p.employeeId), ...owners.map((o) => o.employeeId), ...earlier.map((r) => r.owner.employeeId)]);
   const today = toJalali(new Date());
   const screen = meeting.screen ?? DEFAULT_MEETING_SCREEN;

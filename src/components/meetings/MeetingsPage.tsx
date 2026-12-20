@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Plus, ScrollText } from 'lucide-react';
 import { usePortal } from '../../context/PortalContext';
 import { featureInPreview } from '../../lib/features';
-import { toPersianDigits } from '../../lib/jalali';
+import { isValidJalaliDate, toPersianDigits } from '../../lib/jalali';
 import { PageHeader } from '../common/PageHeader';
 import { primaryButtonClass } from '../common/Modal';
 import { DeskView } from './DeskView';
@@ -40,6 +40,10 @@ export const MeetingsPage: React.FC = () => {
   }, [summary, focusId]);
   const [openId, setOpenId] = useState<string | null>(null);
   const [editing, setEditing] = useState<MeetingDetail | 'new' | null>(null);
+  const [newDate, setNewDate] = useState('');
+  // The address is cleared from inside the effect below without making it run again on every render.
+  const tabRef = useRef(setActiveTab);
+  tabRef.current = setActiveTab;
   // A new meeting started from a series («کمیته») takes its members and defaults.
   const [fromSeries, setFromSeries] = useState<SeriesView | null>(null);
   const newOfSeries = (s: SeriesView) => {
@@ -89,6 +93,14 @@ export const MeetingsPage: React.FC = () => {
     if (focusId === 'mine') setView('mine');
     else if (focusId === 'followup') setView('followup');
     else if (focusId === 'reports') setView('reports');
+    else if (focusId === 'new' || focusId.startsWith('new:')) {
+      // From the calendar: a new meeting on the day picked there (#meetings/new:1405-10-02).
+      const day = focusId.slice('new:'.length).replace(/-/g, '/');
+      setNewDate(isValidJalaliDate(day) ? day : '');
+      setFromSeries(null);
+      setEditing('new');
+      tabRef.current('meetings');
+    }
     else if (focusId.startsWith('action:')) {
       setFocusAction(focusId.slice('action:'.length));
       setView('mine');
@@ -168,11 +180,14 @@ export const MeetingsPage: React.FC = () => {
         <MeetingEditor
           meeting={editing === 'new' ? null : editing}
           series={editing === 'new' ? fromSeries : null}
+          date={editing === 'new' ? newDate : undefined}
           onClose={() => {
+            setNewDate('');
             setEditing(null);
             setFromSeries(null);
           }}
           onSaved={(id) => {
+            setNewDate('');
             setEditing(null);
             setFromSeries(null);
             if (id === openId) return;

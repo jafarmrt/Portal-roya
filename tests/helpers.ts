@@ -38,6 +38,15 @@ export async function setupAdmin() {
   return agent;
 }
 
+/**
+ * Meeting reminders go out on every day, so a test that runs on a Friday or a holiday (or moves the clock onto
+ * one) does not see them held back. Holidays have their own test.
+ */
+export async function remindOnHolidays(admin: request.Agent) {
+  const current = (await admin.get('/api/meetings/settings').expect(200)).body.settings;
+  await admin.put('/api/meetings/settings').send({ ...current, skipHolidays: false }).expect(200);
+}
+
 /** Creates an employee through the API and returns a logged-in agent that already chose a password. */
 export async function createEmployee(
   admin: ReturnType<typeof request.agent>,

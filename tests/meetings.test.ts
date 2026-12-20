@@ -6,7 +6,7 @@ import { processMeetingReminders, processMeetingReviews } from '../server/meetin
 import { parseSheet } from '../server/meetingsImport';
 import { toJalali } from '../shared/jalali';
 import { DEFAULT_MEETING_SETTINGS, normalizePersonName, parseCellDate, splitOwners } from '../shared/meetings';
-import { createEmployee, resetDatabase, setupAdmin } from './helpers';
+import { createEmployee, resetDatabase, setupAdmin, remindOnHolidays } from './helpers';
 import { buildWorkbook } from './xlsxFile';
 
 type Agent = Awaited<ReturnType<typeof setupAdmin>>;
@@ -86,6 +86,7 @@ describe('«صورت‌جلسات»: minutes, approval and the follow-up of acti
   beforeAll(async () => {
     await resetDatabase();
     admin = await setupAdmin();
+    await remindOnHolidays(admin);
     sec = await createEmployee(admin, { username: 'mt.sec' });
     ali = await createEmployee(admin, { username: 'mt.ali' });
     sara = await createEmployee(admin, { username: 'mt.sara', department: 'طراحی' });

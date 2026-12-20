@@ -18,7 +18,7 @@ import { managerOf } from '../shared/profile.js';
 import type { SessionUser } from './auth.js';
 import { db } from './db/index.js';
 import { employees, meetingActionOwners, meetingDecisions, meetingItems, meetings, occasionAnnouncements } from './db/schema.js';
-import { actionName, canManageMeetings, headsByUnit, loadMeetingSettings, notifyMeeting, type MeetingRow, type OwnerRow } from './meetings.js';
+import { actionName, canManageMeetings, headsByUnit, loadMeetingSettings, MEETING_LIGHT, notifyMeeting, type MeetingLight, type OwnerRow } from './meetings.js';
 import { idsWithPermission } from './roles.js';
 import { fullName } from './serializers.js';
 import { buildXlsxWorkbook, type Cell, type SheetInput } from './xlsxWriter.js';
@@ -45,7 +45,7 @@ interface Person {
 }
 
 interface DecisionRow {
-  meeting: MeetingRow;
+  meeting: MeetingLight;
   decision: { id: string; text: string; followUp: boolean; tags: string[]; order: number; itemOrder: number | null };
   owner: OwnerRow | null;
 }
@@ -76,7 +76,7 @@ async function decisionRows(f: ReportFilters): Promise<DecisionRow[]> {
   if (f.to && isValidJalaliDate(f.to)) conditions.push(sql`${meetings.date} <= ${f.to}`);
   const rows = await db
     .select({
-      meeting: meetings,
+      meeting: MEETING_LIGHT,
       decision: { id: meetingDecisions.id, text: meetingDecisions.text, followUp: meetingDecisions.followUp, tags: meetingDecisions.tags, order: meetingDecisions.order, itemOrder: meetingItems.order },
       owner: meetingActionOwners,
     })
@@ -105,8 +105,8 @@ function reachOf(viewer: SessionUser, index: People) {
   const manage = canManageMeetings(viewer);
   const team = new Set([...index.people.values()].filter((p) => p.id !== viewer.id && index.managerOfId(p.id) === viewer.id).map((p) => p.id));
   const units = new Set([...index.heads.entries()].filter(([, head]) => head === viewer.id).map(([unit]) => unit));
-  const wholeMeeting = (m: MeetingRow) => (manage && !m.confidential) || m.secretaryId === viewer.id || m.chairId === viewer.id || m.createdById === viewer.id;
-  const action = (o: OwnerRow, m: MeetingRow): boolean =>
+  const wholeMeeting = (m: MeetingLight) => (manage && !m.confidential) || m.secretaryId === viewer.id || m.chairId === viewer.id || m.createdById === viewer.id;
+  const action = (o: OwnerRow, m: MeetingLight): boolean =>
     wholeMeeting(m) ||
     o.responderId === viewer.id ||
     o.employeeId === viewer.id ||
@@ -370,21 +370,22 @@ function countsLine(st: ActionStats, s: MeetingSettings) {
  * those of their people, and the person in charge the whole picture with the units most behind. Nobody gets a
  * note when there is nothing open and nothing was done in the week.
  */
-export async function composeDigests(now = new Date(), s?: MeetingSettings): Promise<Map<string, DigestNote>> {
+export async function composeDigests(now = new Date(), s?: MeetingSettings, only?: string): Promise<Map<string, DigestNote>> {
   const settings = s ?? (await loadMeetingSettings());
   const today = toJalali(now);
   const weekAgo = addJalaliDays(today, -7);
   const index = await peopleIndex();
   const rows = await db
-    .select({ owner: meetingActionOwners, meeting: meetings, decision: meetingDecisions.text })
+    .select({ owner: meetingActionOwners, meeting: MEETING_LIGHT, decision: meetingDecisions.text })
     .from(meetingActionOwners)
     .innerJoin(meetings, eq(meetings.id, meetingActionOwners.meetingId))
     .innerJoin(meetingDecisions, eq(meetingDecisions.id, meetingActionOwners.decisionId))
     .where(and(eq(meetings.status, 'final'), inArray(meetingActionOwners.status, ['open', 'extension', 'done'])));
   const live = rows.filter((r) => actionOpen(r.owner.status) || (r.owner.status === 'done' && r.owner.doneAt && r.owner.doneAt >= weekAgo));
   const parts = new Map<string, { lines: string[]; link: string }>();
+  // A preview builds only the viewer's own part.
   const add = (userId: string | null | undefined, line: string, link: string) => {
-    if (!userId) return;
+    if (!userId || (only && userId !== only)) return;
     const p = parts.get(userId) ?? { lines: [], link };
     p.lines.push(line);
     parts.set(userId, p);
@@ -431,7 +432,7 @@ export async function composeDigests(now = new Date(), s?: MeetingSettings): Pro
       if (line) add(id, `${line}.`, 'reports');
     }
   }
-  if (settings.digestAdmins) {
+  if (settings.digestAdmins && (!only || (await idsWithPermission('meetings.manage')).includes(only))) {
     const visible = live.filter((r) => !r.meeting.confidential);
     const line = summary(visible, 'همهٔ جلسه‌ها', false);
     if (line) {
@@ -444,7 +445,8 @@ export async function composeDigests(now = new Date(), s?: MeetingSettings): Pro
         .slice(0, 3)
         .map((u) => `${u.key} (${fa(u.stats.late)})`)
         .join('، ');
-      for (const id of await idsWithPermission('meetings.manage')) add(id, `${line}${behind ? `. بیشترین عقب‌افتاده: ${behind}` : ''}.`, 'reports');
+      const admins = await idsWithPermission('meetings.manage');
+      for (const id of only ? admins.filter((a) => a === only) : admins) add(id, `${line}${behind ? `. بیشترین عقب‌افتاده: ${behind}` : ''}.`, 'reports');
     }
   }
   const notes = new Map<string, DigestNote>();
@@ -468,13 +470,19 @@ export async function processMeetingDigest(now = new Date()) {
   const today = toJalali(now);
   if (jalaliWeekday(today) < s.digestWeekday || (jalaliWeekday(today) === s.digestWeekday && now.getHours() < s.digestHour)) return 0;
   const week = weekStart(today);
+  const [sent] = await db
+    .select({ week: occasionAnnouncements.subjectId })
+    .from(occasionAnnouncements)
+    .where(and(eq(occasionAnnouncements.kind, 'meetings_digest'), eq(occasionAnnouncements.subjectId, week)));
+  if (sent) return 0;
+  // Built first and claimed after: a digest that fails to build is tried again on the next tick, not lost for the week.
+  const notes = await composeDigests(now, s);
   const claimed = await db
     .insert(occasionAnnouncements)
     .values({ kind: 'meetings_digest', subjectId: week, jalaliYear: Number(week.slice(0, 4)) })
     .onConflictDoNothing()
     .returning();
   if (claimed.length === 0) return 0;
-  const notes = await composeDigests(now, s);
   for (const [id, note] of notes) await notifyMeeting([id], note, s);
   return notes.size;
 }

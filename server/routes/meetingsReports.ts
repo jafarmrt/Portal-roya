@@ -44,6 +44,6 @@ meetingsReportsRouter.get(
   '/meetings/digest/preview',
   route(async (req, res) => {
     const viewer = currentUser(req);
-    res.json({ note: (await composeDigests()).get(viewer.id) ?? null });
+    res.json({ note: (await composeDigests(new Date(), undefined, viewer.id)).get(viewer.id) ?? null });
   }),
 );

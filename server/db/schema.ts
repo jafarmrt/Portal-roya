@@ -2387,6 +2387,8 @@ export const meetings = pgTable(
     index('meetings_status_idx').on(t.status),
     index('meetings_import_idx').on(t.importId),
     index('meetings_series_idx').on(t.seriesId, t.date),
+    index('meetings_secretary_idx').on(t.secretaryId),
+    index('meetings_date_idx').on(t.date),
   ],
 );
 
@@ -2420,7 +2422,12 @@ export const meetingPeople = pgTable(
     readAt: timestamp('read_at', { withTimezone: true }),
     order: integer('order').notNull().default(0),
   },
-  (t) => [index('meeting_people_meeting_idx').on(t.meetingId), index('meeting_people_employee_idx').on(t.employeeId)],
+  (t) => [
+    index('meeting_people_meeting_idx').on(t.meetingId),
+    index('meeting_people_employee_idx').on(t.employeeId),
+    // A colleague is on a meeting's list once (guests have no employee and may repeat).
+    uniqueIndex('meeting_people_meeting_employee_uq').on(t.meetingId, t.employeeId),
+  ],
 );
 
 /** A topic of the agenda and what was said about it. */
@@ -2491,6 +2498,8 @@ export const meetingActionOwners = pgTable(
     index('meeting_action_owners_meeting_idx').on(t.meetingId),
     index('meeting_action_owners_responder_idx').on(t.responderId),
     index('meeting_action_owners_status_idx').on(t.status),
+    index('meeting_action_owners_employee_idx').on(t.employeeId),
+    index('meeting_action_owners_decision_idx').on(t.decisionId),
   ],
 );
 

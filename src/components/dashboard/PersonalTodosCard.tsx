@@ -5,6 +5,7 @@ import { inputClass } from '../common/Modal';
 import { EmptyState, SkeletonRows } from '../common/Placeholder';
 import { TodoFormModal } from '../todos/TodoFormModal';
 import { AssignedTasksStrip } from '../tasks/AssignedTasksStrip';
+import { MeetingActionsStrip } from '../meetings/MeetingActionsStrip';
 import { taskOpen } from '../../../shared/tasks';
 import { DueDateField, QuickDueDates } from '../todos/DueDateField';
 import { useTickTodo } from '../todos/useTickTodo';
@@ -135,6 +136,7 @@ export const PersonalTodosCard: React.FC = () => {
       )}
 
       <AssignedTasksStrip />
+      <MeetingActionsStrip />
 
       {!isLoaded('todos') ? (
         <SkeletonRows rows={3} />
