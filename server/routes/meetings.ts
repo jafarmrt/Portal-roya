@@ -30,6 +30,7 @@ import {
   SERIES_RECURRENCES,
   shorten,
   validFormat,
+  validOcrLanguages,
   type MeetingScreenScene,
   type MeetingSettings,
 } from '../../shared/meetings.js';
@@ -43,6 +44,7 @@ import {
   meetingActionEvents,
   meetingActionOwners,
   meetingDecisions,
+  meetingFileTexts,
   meetingItems,
   meetingPeople,
   meetings,
@@ -68,6 +70,8 @@ import {
   type MeetingRow,
   type OwnerRow,
 } from '../meetings.js';
+import { meetingFileTextCounts, requeueMeetingFileTexts } from '../meetingsOcr.js';
+import { engineProblem, ocrEngine } from '../ocr.js';
 import { config } from '../config.js';
 import { eventToIcs } from '../ics.js';
 import { fullName } from '../serializers.js';
@@ -365,6 +369,15 @@ async function saveMinutes(meeting: MeetingRow, input: MeetingInput, viewer: Ses
   return changes;
 }
 
+/** Where the reading of each attached file stands (the text itself is fetched when someone opens it). */
+async function fileTextStates(meetingId: string) {
+  const rows = await db
+    .select({ url: meetingFileTexts.fileUrl, status: meetingFileTexts.status, source: meetingFileTexts.source, pages: meetingFileTexts.pages, error: meetingFileTexts.error, chars: sql<number>`length(${meetingFileTexts.text})::int` })
+    .from(meetingFileTexts)
+    .where(eq(meetingFileTexts.meetingId, meetingId));
+  return rows.map((r) => ({ ...r, chars: Number(r.chars) }));
+}
+
 /**
  * «پیگیری مصوبات جلسات قبل»: the actions of the earlier meetings of the same series that are still open,
  * and those finished since the last meeting, so the next meeting goes over them.
@@ -432,6 +445,7 @@ async function fullMeeting(viewer: SessionUser, meeting: MeetingRow) {
     endTime: meeting.endTime,
     approvalDeadline: meeting.approvalDeadline,
     files: mineOnly || invitation ? [] : meeting.files,
+    fileTexts: mineOnly || invitation ? [] : await fileTextStates(meeting.id),
     revisions: mineOnly || invitation ? [] : meeting.revisions.map((r) => ({ at: r.at, by: names.get(r.byId)?.name ?? '', reason: r.reason })),
     createdBy: meeting.createdById ? (names.get(meeting.createdById) ?? null) : null,
     people: mineOnly
@@ -790,7 +804,26 @@ meetingsRouter.get(
   route(async (req, res) => {
     const viewer = currentUser(req);
     if (!canManageMeetings(viewer)) throw new HttpError(403, 'دسترسی ندارید.');
-    res.json({ settings: await loadMeetingSettings(), defaults: DEFAULT_MEETING_SETTINGS });
+    const current = await loadMeetingSettings();
+    res.json({ settings: current, defaults: DEFAULT_MEETING_SETTINGS, ocr: await ocrStatus(current) });
+  }),
+);
+
+/** Whether this server can read scans, and how many files stand where. */
+async function ocrStatus(s: MeetingSettings) {
+  const engine = await ocrEngine(true);
+  return { engine, problem: s.ocr ? engineProblem(engine, s.ocrLanguages, true) : '', counts: await meetingFileTextCounts() };
+}
+
+/** Reads again the files that failed or were skipped, e.g. after Tesseract was installed. */
+meetingsRouter.post(
+  '/meetings/files/reread',
+  route(async (req, res) => {
+    const viewer = currentUser(req);
+    if (!canManageMeetings(viewer)) throw new HttpError(403, 'دسترسی ندارید.');
+    const input = parse(z.object({ all: z.boolean().default(false) }), req.body ?? {});
+    const count = await requeueMeetingFileTexts({ statuses: input.all ? undefined : ['failed', 'skipped', 'empty'] });
+    res.json({ count, ocr: await ocrStatus(await loadMeetingSettings()) });
   }),
 );
 
@@ -807,6 +840,11 @@ const settingsSchema = z.object({
   externalNumberFormat: z.string().max(30).refine(validFormat, 'قالب شماره باید {n} یا {n3} و مانند آن را داشته باشد.'),
   importUndoDays: z.number().int().min(1).max(90),
   email: z.boolean(),
+  ocr: z.boolean().default(DEFAULT_MEETING_SETTINGS.ocr),
+  ocrLanguages: z.string().trim().max(60).refine(validOcrLanguages, 'زبان‌ها را مانند fas یا fas+eng بنویسید.').default(DEFAULT_MEETING_SETTINGS.ocrLanguages),
+  ocrMaxPages: z.number().int().min(1).max(200).default(DEFAULT_MEETING_SETTINGS.ocrMaxPages),
+  ocrDpi: z.number().int().min(100).max(600).default(DEFAULT_MEETING_SETTINGS.ocrDpi),
+  ocrPageTimeout: z.number().int().min(10).max(900).default(DEFAULT_MEETING_SETTINGS.ocrPageTimeout),
   digestEnabled: z.boolean().default(true),
   digestWeekday: z.number().int().min(0).max(6).default(0),
   digestHour: z.number().int().min(0).max(23).default(8),
@@ -831,7 +869,7 @@ meetingsRouter.put(
     const input = meetingSettings(parse(settingsSchema, req.body));
     await db.update(settings).set({ meetings: input }).where(eq(settings.id, 'global'));
     await audit(viewer, { action: 'update', entity: 'settings', title: 'تنظیمات صورت‌جلسات' });
-    res.json({ settings: input, defaults: DEFAULT_MEETING_SETTINGS });
+    res.json({ settings: input, defaults: DEFAULT_MEETING_SETTINGS, ocr: await ocrStatus(input) });
   }),
 );
 
@@ -971,6 +1009,38 @@ meetingsRouter.get(
   route(async (req, res) => {
     const viewer = currentUser(req);
     res.json(await fullMeeting(viewer, await meetingOf(String(req.params.id))));
+  }),
+);
+
+/** The words read from one attached file, for whoever sees the whole minutes. */
+meetingsRouter.get(
+  '/meetings/:id/files/text',
+  route(async (req, res) => {
+    const viewer = currentUser(req);
+    const meeting = await meetingOf(String(req.params.id));
+    const { access } = await accessFor(viewer, meeting);
+    if (!access.full) throw new HttpError(404, 'جلسه پیدا نشد.');
+    const url = parse(z.object({ url: z.string().min(1).max(500) }), req.query).url;
+    const [row] = await db.select().from(meetingFileTexts).where(and(eq(meetingFileTexts.meetingId, meeting.id), eq(meetingFileTexts.fileUrl, url)));
+    if (!row || !meeting.files.some((f) => f.url === url)) throw new HttpError(404, 'فایل پیدا نشد.');
+    res.json({ url, name: row.fileName, status: row.status, source: row.source, pages: row.pages, error: row.error, text: row.text });
+  }),
+);
+
+/** The secretary has one file read again (a better scan was not needed; the settings changed, say). */
+meetingsRouter.post(
+  '/meetings/:id/files/reread',
+  route(async (req, res) => {
+    const viewer = currentUser(req);
+    const meeting = await meetingOf(String(req.params.id));
+    const { access } = await accessFor(viewer, meeting);
+    if (!access.edit) throw new HttpError(403, 'فقط دبیر جلسه می‌تواند این کار را بکند.');
+    const url = parse(z.object({ url: z.string().min(1).max(500) }), req.body).url;
+    if (!meeting.files.some((f) => f.url === url)) throw new HttpError(404, 'فایل پیدا نشد.');
+    await refreshSearchText(meeting.id);
+    const [row] = await db.select({ id: meetingFileTexts.id }).from(meetingFileTexts).where(and(eq(meetingFileTexts.meetingId, meeting.id), eq(meetingFileTexts.fileUrl, url)));
+    if (row) await requeueMeetingFileTexts({ id: row.id });
+    res.json({ fileTexts: await fileTextStates(meeting.id) });
   }),
 );
 

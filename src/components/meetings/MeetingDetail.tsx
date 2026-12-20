@@ -8,6 +8,7 @@ import { Modal, inputClass, labelClass, primaryButtonClass, secondaryButtonClass
 import { Letterhead, PrintPortal } from '../common/PrintSheet';
 import { SkeletonRows } from '../common/Placeholder';
 import { AnswerModal } from './ActionViews';
+import { MeetingFiles } from './FileTexts';
 import { ScreenRemote } from './ScreenRemote';
 import { ActionStatusPill, DueText, FileLinks, History_, KindPill, MeetingStatusPill, OwnerLabel, PersonChip, meetingNo, pill } from './parts';
 import { refreshMeetings, useMeetingsLive, type ActionOwnerView, type ActionRow, type MeetingDetail as Detail, type MeetingsSummary } from './meetingsStore';
@@ -461,7 +462,7 @@ export const MeetingDetailModal: React.FC<{ id: string; summary: MeetingsSummary
         {m.files.length > 0 && (
           <section className="space-y-1.5">
             <h3 className="text-xs font-bold text-muted">پیوست‌ها و اسکن صورت‌جلسه</h3>
-            <FileLinks files={m.files} />
+            <MeetingFiles meetingId={m.id} files={m.files} states={m.fileTexts} canReread={m.can.edit} />
           </section>
         )}
 

@@ -23,6 +23,7 @@ import { startDueNotices } from './routes/notices.js';
 import { processSpecialEvents, removeStaleScreens } from './routes/specialEvents.js';
 import { releaseAnonymousSuggestions } from './routes/suggestions.js';
 import { indexMissingDocumentTexts } from './textExtract.js';
+import { startMeetingFileTexts } from './meetingsOcr.js';
 import { announceNews, processAckDeadlines } from './routes/news.js';
 import { processMonthlySummary } from './reports.js';
 import { processDayStartReminders } from './dayWeek.js';
@@ -151,6 +152,8 @@ export async function announceFoundingDay(now = new Date()) {
 export function startScheduler() {
   // Documents uploaded before search looked inside files are read once, in the background.
   setTimeout(() => indexMissingDocumentTexts().catch((err) => console.error('Document text error:', err)), 10_000).unref();
+  // Scans attached to meetings are read (OCR) in the background; one cut off by a restart starts again.
+  setTimeout(() => startMeetingFileTexts().catch((err) => console.error('Meeting file text error:', err)), 15_000).unref();
   const timer = setInterval(() => {
     publishDueNews().catch((err) => console.error('Scheduler error:', err));
     announceBirthdays().catch((err) => console.error('Birthday scheduler error:', err));
