@@ -126,6 +126,25 @@ export interface MeetingDetail extends Omit<MeetingListItem, 'actions' | 'snippe
   /** Seen as an invitation (when, where, agenda) before the minutes are written. */
   invitation: boolean;
   myReadAt: string | null;
+  /** Actions a correction took off the final minutes, with their answers and history (for those who run the meeting). */
+  removedActions: RemovedActionView[];
+}
+
+export interface RemovedActionView {
+  id: string;
+  decision: string;
+  reason: string;
+  removedAt: string;
+  removedBy: string;
+  action: {
+    label: string;
+    responder: string;
+    dueDate: string | null;
+    status: string;
+    result: string;
+    evidence: MeetingFileView[];
+    history: ActionEventView[];
+  };
 }
 
 export interface SeriesView {

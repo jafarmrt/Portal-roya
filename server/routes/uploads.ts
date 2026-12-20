@@ -13,13 +13,13 @@ import { diskSpace, UPLOAD_RESERVE_BYTES } from '../maintenance.js';
 export const uploadsRouter = Router();
 
 // SVG and HTML are deliberately excluded: they can carry scripts.
-const IMAGE_TYPES: Record<string, string> = {
+export const IMAGE_TYPES: Record<string, string> = {
   'image/jpeg': '.jpg',
   'image/png': '.png',
   'image/webp': '.webp',
   'image/gif': '.gif',
 };
-const DOCUMENT_TYPES: Record<string, string> = {
+export const DOCUMENT_TYPES: Record<string, string> = {
   'application/pdf': '.pdf',
   'application/msword': '.doc',
   'application/vnd.openxmlformats-officedocument.wordprocessingml.document': '.docx',
@@ -66,8 +66,8 @@ const upload = multer({
 });
 
 /** Refuses an upload up front when the disk is nearly full, before any of it is written. */
-async function assertRoomForUpload() {
-  const disk = await diskSpace(config.uploadDir);
+export async function assertRoomForUpload(dir = config.uploadDir) {
+  const disk = await diskSpace(dir);
   if (disk && disk.free < UPLOAD_RESERVE_BYTES + config.maxUploadMb * 1024 * 1024) {
     throw new HttpError(507, 'فضای دیسک سرور پرتال تقریباً پر است و فعلاً فایلی بارگذاری نمی‌شود. به ادمین پرتال اطلاع دهید.');
   }

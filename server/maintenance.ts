@@ -16,6 +16,7 @@ import { archiveOldTodos } from './routes/todos.js';
 import { buildInfo } from './version.js';
 import { ADMIN_ROLE_ID } from '../shared/permissions.js';
 import { clearStaleDrafts, purgeExpiredCandidates } from './recruitmentRetention.js';
+import { cleanOrphanMeetingFiles } from './meetingFiles.js';
 
 // Housekeeping for a server with little disk: nightly backups, removal of uploads nothing uses
 // any more, and a warning to admins before the disk fills up.
@@ -227,6 +228,7 @@ export async function runNightlyMaintenance(now = new Date()) {
   state.lastRunAt = now.getTime();
   if (state.lastCleanupDay !== dayKey(now)) {
     await cleanOrphanUploads(config.uploadDir, now).catch((err) => console.error('Upload cleanup failed:', err));
+    await cleanOrphanMeetingFiles(now, ORPHAN_GRACE_MS).catch((err) => console.error('Meeting file cleanup failed:', err));
     await pruneNotifications(now).catch((err) => console.error('Notification cleanup failed:', err));
     await pruneKudos(now).catch((err) => console.error('Emoji cleanup failed:', err));
     await pruneReactions().catch((err) => console.error('Reaction cleanup failed:', err));

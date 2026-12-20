@@ -54,10 +54,11 @@ export interface UploadedFile {
   mimeType: string;
 }
 
-export async function uploadFile(file: File) {
+/** Uploads one file; a part that keeps its files privately (such as «صورت‌جلسات») passes its own address. */
+export async function uploadFile(file: File, endpoint = '/api/uploads') {
   const form = new FormData();
   form.append('file', await shrinkImage(file));
-  return request<UploadedFile>('POST', '/api/uploads', form);
+  return request<UploadedFile>('POST', endpoint, form);
 }
 
 export function errorMessage(err: unknown) {

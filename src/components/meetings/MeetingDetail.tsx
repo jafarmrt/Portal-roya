@@ -475,6 +475,34 @@ export const MeetingDetailModal: React.FC<{ id: string; summary: MeetingsSummary
             ))}
           </section>
         )}
+
+        {m.removedActions.length > 0 && (
+          <section className="space-y-2" aria-label="اقدام‌های برداشته‌شده">
+            <h3 className="text-xs font-bold text-muted">اقدام‌های برداشته‌شده</h3>
+            <p className="text-xs text-muted">این اقدام‌ها با اصلاح صورت‌جلسهٔ نهایی از آن برداشته شدند؛ پاسخ و سابقه‌شان اینجا می‌ماند.</p>
+            <ol className="space-y-2">
+              {m.removedActions.map((r) => (
+                <li key={r.id} className="border border-line rounded-2xl p-3 space-y-1.5 text-xs">
+                  <p className="font-bold text-ink leading-relaxed">{r.decision}</p>
+                  <p className="text-ink-soft flex flex-wrap items-center gap-1.5">
+                    <ActionStatusPill status={r.action.status} />
+                    <span>{r.action.label}</span>
+                    {r.action.responder && r.action.responder !== r.action.label && <span>(پاسخ‌گو: {r.action.responder})</span>}
+                    {r.action.dueDate && <span>موعد {toPersianDigits(r.action.dueDate)}</span>}
+                  </p>
+                  {r.action.result && <p className="text-ink-soft whitespace-pre-line">نتیجه: {r.action.result}</p>}
+                  {r.action.evidence.length > 0 && <FileLinks files={r.action.evidence} />}
+                  <p className="text-muted">
+                    برداشته شد در {formatDateTime(r.removedAt)}
+                    {r.removedBy ? ` · ${r.removedBy}` : ''}
+                    {r.reason ? `: ${r.reason}` : ''}
+                  </p>
+                  <History_ events={r.action.history} />
+                </li>
+              ))}
+            </ol>
+          </section>
+        )}
       </div>
       {remote && <ScreenRemote m={m} onClose={() => setRemote(false)} />}
       {answering && <AnswerModal row={answering} rules={summary?.rules ?? null} onClose={() => setAnswering(null)} />}

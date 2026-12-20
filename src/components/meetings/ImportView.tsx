@@ -4,6 +4,7 @@ import { AlertTriangle, FileSpreadsheet, FileUp, Loader2, ScanLine, Undo2 } from
 import { usePortal } from '../../context/PortalContext';
 import { api, errorMessage, uploadFile, type UploadedFile } from '../../lib/api';
 import { formatDateTime, toPersianDigits } from '../../lib/jalali';
+import { MEETING_FILES_ENDPOINT } from '../../../shared/meetings';
 import { inputClass, labelClass, primaryButtonClass, secondaryButtonClass } from '../common/Modal';
 import { SearchableSelect } from '../common/SearchableSelect';
 import { card, pill } from './parts';
@@ -153,7 +154,7 @@ export const ImportView: React.FC = () => {
       const list = Array.from(files);
       for (const [i, f] of list.entries()) {
         setScanProgress(`${toPersianDigits(i + 1)} از ${toPersianDigits(list.length)}`);
-        const u = await uploadFile(f);
+        const u = await uploadFile(f, MEETING_FILES_ENDPOINT);
         uploaded.push({ ...u, name: f.name });
       }
       const res = await api.post<{ matched: { file: string; number: string }[]; unmatched: { file: string; reason: string }[] }>('/api/meetings/scans', {

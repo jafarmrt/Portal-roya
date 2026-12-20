@@ -2496,6 +2496,47 @@ export const meetingActionEvents = pgTable(
   (t) => [index('meeting_action_events_owner_idx').on(t.ownerId)],
 );
 
+/**
+ * A file of «صورت‌جلسات» (a scan of the minutes, an attachment, the proof that an action was done). It is kept
+ * in the private folder (config.privateDir/meetings), never under /uploads, and is served only to those who
+ * see the meeting it belongs to. Until it is attached, only the one who uploaded it may open or attach it.
+ */
+export const meetingFiles = pgTable(
+  'meeting_files',
+  {
+    // The stored name (a random id and the extension); the url is /api/meetings/files/<name>.
+    name: text('name').primaryKey(),
+    originalName: text('original_name').notNull().default(''),
+    mimeType: text('mime_type').notNull().default(''),
+    size: integer('size').notNull().default(0),
+    uploadedById: text('uploaded_by_id').references(() => employees.id, { onDelete: 'set null' }),
+    // The meeting it was attached to (its files, or an action's proof); null while it waits to be attached.
+    meetingId: text('meeting_id').references(() => meetings.id, { onDelete: 'set null' }),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index('meeting_files_meeting_idx').on(t.meetingId)],
+);
+
+/**
+ * An action taken off final minutes after it was answered: what it was and its whole history, kept when a
+ * correction removes it (the minutes themselves no longer show it).
+ */
+export const meetingRemovedActions = pgTable(
+  'meeting_removed_actions',
+  {
+    id: text('id').primaryKey(),
+    meetingId: text('meeting_id').notNull().references(() => meetings.id, { onDelete: 'cascade' }),
+    ownerId: text('owner_id').notNull(),
+    decision: text('decision').notNull().default(''),
+    // The action as it stood (who, due date, status, result, proof) and its events, names written out.
+    snapshot: jsonb('snapshot').$type<Record<string, unknown>>().notNull(),
+    reason: text('reason').notNull().default(''),
+    removedById: text('removed_by_id').references(() => employees.id, { onDelete: 'set null' }),
+    removedAt: timestamp('removed_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index('meeting_removed_actions_meeting_idx').on(t.meetingId)],
+);
+
 /** How a name written in the Excel files was matched, so the next file is matched the same way. */
 export const meetingNameMap = pgTable('meeting_name_map', {
   name: text('name').primaryKey(),

@@ -2,12 +2,13 @@ import React, { useMemo, useState } from 'react';
 import toast from 'react-hot-toast';
 import { ArrowDown, ArrowUp, Plus, Trash2, UserPlus, X } from 'lucide-react';
 import { usePortal } from '../../context/PortalContext';
-import { api, errorMessage } from '../../lib/api';
+import { api, ApiError, errorMessage } from '../../lib/api';
 import { toPersianDigits, todayJalali } from '../../lib/jalali';
 import { addJalaliDays } from '../../../shared/todos';
 import {
   ATTENDANCE,
   DECISION_MAX,
+  MEETING_FILES_ENDPOINT,
   MEETING_KINDS,
   MEETING_TEXT_MAX,
   MEETING_TITLE_MAX,
@@ -244,8 +245,19 @@ export const MeetingEditor: React.FC<{ meeting: MeetingDetail | null; series?: S
         }))
         .filter((it) => it.title || it.discussion || it.decisions.length > 0),
     };
+    const send = (confirmRemoval?: boolean) =>
+      meeting ? api.put<MeetingDetail>(`/api/meetings/${meeting.id}`, { ...body, confirmRemoval }) : api.post<MeetingDetail>('/api/meetings', body);
     try {
-      const saved = meeting ? await api.put<MeetingDetail>(`/api/meetings/${meeting.id}`, body) : await api.post<MeetingDetail>('/api/meetings', body);
+      let saved: MeetingDetail;
+      try {
+        saved = await send();
+      } catch (err) {
+        // A correction that takes answered actions off final minutes is confirmed first; their answers and
+        // history stay with the meeting.
+        if (!(err instanceof ApiError && err.code === 'confirm_removal')) throw err;
+        if (!window.confirm(`${err.message}\n\nادامه می‌دهید؟`)) return;
+        saved = await send(true);
+      }
       toast.success(meeting ? 'صورت‌جلسه ذخیره شد.' : `جلسهٔ ${meetingNo(saved.number)} ثبت شد.`);
       refreshMeetings();
       onSaved(saved.id);
@@ -505,7 +517,7 @@ export const MeetingEditor: React.FC<{ meeting: MeetingDetail | null; series?: S
               حذف آخرین پیوست
             </button>
           )}
-          <FileUpload accept={`${IMAGE_ACCEPT},${DOCUMENT_ACCEPT}`} label="پیوست فایل یا اسکن صورت‌جلسهٔ امضاشده" onUploaded={(f) => patch({ files: [...form.files, f] })} />
+          <FileUpload endpoint={MEETING_FILES_ENDPOINT} accept={`${IMAGE_ACCEPT},${DOCUMENT_ACCEPT}`} label="پیوست فایل یا اسکن صورت‌جلسهٔ امضاشده" onUploaded={(f) => patch({ files: [...form.files, f] })} />
         </section>
 
         {final && (

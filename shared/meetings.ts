@@ -165,6 +165,8 @@ export const MEETING_ITEMS_MAX = 40;
 export const DECISIONS_PER_ITEM_MAX = 40;
 export const OWNERS_PER_DECISION_MAX = 10;
 export const MEETING_FILES_MAX = 20;
+/** Where the files of «صورت‌جلسات» are uploaded and served from; they are kept privately, never under /uploads. */
+export const MEETING_FILES_ENDPOINT = '/api/meetings/files';
 /** A late step is only sent for actions whose date passed at most this many days ago (not years-old imports). */
 export const LATE_WINDOW_DAYS = 30;
 
@@ -413,8 +415,33 @@ export function parseCellDate(raw: string, year: number, fromGregorian: (y: numb
   return null;
 }
 
-/** «انجام شد», «بله», «اتمام» in a status or result cell. */
-export const saysDone = (value: string) => /انجام\s*شد|تکمیل|اتمام|^بله$|^done$|خاتمه/i.test(value.trim()) && !/انجام\s*نشد|نشده|خیر/.test(value);
+/** A whole word: not a piece of a longer one («باز» but not «بازدید»). */
+const word = (w: string) => `(?<!\\p{L})(?:${w})(?!\\p{L})`;
+const SAYS_DONE = new RegExp(['انجام\\s*(?:شد|گرفت)', 'تکمیل', 'اتمام', 'خاتمه', 'پایان\\s*یافت', 'بسته\\s*شد', '^(?:بله|done|ok|✓|✔)$'].join('|'), 'iu');
+/** Words that say a cell is not finished, whatever else it says («عدم اتمام», «ناتمام», «تکمیل نشده»…). */
+const SAYS_NOT_DONE = new RegExp(
+  [
+    'نا\\s*تمام',
+    word('عدم'),
+    word('نشد|نشده|نشدن|نیافت|نیافته|نگرفت|نگرفته'),
+    'نیمه\\s*تمام',
+    'در\\s*حال',
+    'در\\s*دست',
+    'تا\\s*حدی',
+    word('ناقص|جاری|معوق|باز|خیر|بخشی|لغو'),
+    '^(?:no|open|pending)$',
+  ].join('|'),
+  'iu',
+);
+
+/**
+ * «انجام شد», «بله», «اتمام», «تکمیل شد» in a status or result cell. A cell that says the work is not
+ * finished («ناتمام», «عدم اتمام», «انجام نشد», «در حال انجام», «تکمیل نشده», «خیر», «باز») is not done.
+ */
+export const saysDone = (value: string) => {
+  const text = value.replace(/ي/g, 'ی').replace(/ك/g, 'ک').replace(/\u200c/g, ' ').trim();
+  return SAYS_DONE.test(text) && !SAYS_NOT_DONE.test(text);
+};
 /** «ندارد» in the «نیاز به پیگیری» cell. */
 export const saysNoFollowUp = (value: string) => /ندارد|^خیر$|^نه$/.test(value.trim());
 

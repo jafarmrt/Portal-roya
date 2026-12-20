@@ -45,6 +45,7 @@ import {
   meetingDecisions,
   meetingItems,
   meetingPeople,
+  meetingRemovedActions,
   meetings,
   meetingSeries,
   settings,
@@ -53,14 +54,18 @@ import {
 import { HttpError, currentUser, newId, parse, route } from '../http.js';
 import {
   accessOf,
+  actionName,
   canManageMeetings,
   daysBetween,
   headsByUnit,
   involvementOf,
+  involvementsOf,
   loadMeetingSettings,
+  meetingName,
   meetingPeopleIds,
   namesOf,
   meetingWhen,
+  noteOf,
   notifyMeeting,
   refreshSearchText,
   reviewDeadline,
@@ -68,15 +73,18 @@ import {
   type MeetingRow,
   type OwnerRow,
 } from '../meetings.js';
+import { claimMeetingFiles } from '../meetingFiles.js';
 import { config } from '../config.js';
 import { eventToIcs } from '../ics.js';
 import { fullName } from '../serializers.js';
+import { meetingFilesRouter } from './meetingFiles.js';
 import { meetingsImportRouter } from './meetingsImport.js';
 import { meetingsReportsRouter } from './meetingsReports.js';
 
 // «صورت‌جلسات»: meetings, their minutes, the attendees' approval and the follow-up of every action.
 
 export const meetingsRouter = Router();
+meetingsRouter.use(meetingFilesRouter);
 meetingsRouter.use(meetingsImportRouter);
 meetingsRouter.use(meetingsReportsRouter);
 
@@ -140,6 +148,8 @@ const meetingSchema = z.object({
   seriesId: id.nullish(),
   /** Why final minutes are corrected. */
   reason: z.string().trim().max(REASON_MAX).optional(),
+  /** The secretary saw that the correction takes answered actions off the minutes, and goes on. */
+  confirmRemoval: z.boolean().optional(),
 });
 type MeetingInput = z.infer<typeof meetingSchema>;
 
@@ -215,19 +225,31 @@ async function resolveInput(input: MeetingInput, viewer: SessionUser) {
   return { items, known };
 }
 
+interface SaveOptions {
+  /** The minutes are final: changes reach the people responsible, and an action taken off them is kept aside. */
+  final: boolean;
+  /** The version before a correction, written in the same transaction as the correction. */
+  revision?: { reason: string; snapshot: unknown };
+}
+
 /**
  * Writes the minutes: the meeting's own fields and its people, topics, decisions and the people responsible.
  * Rows sent with their id are kept (an action keeps its answers and history); the rest are new; what is no
- * longer sent goes.
+ * longer sent goes. On final minutes an action that goes is kept, with its whole history, among the meeting's
+ * «اقدام‌های برداشته‌شده»; when one of them was already answered the secretary is asked first
+ * (409 `confirm_removal`).
  */
-async function saveMinutes(meeting: MeetingRow, input: MeetingInput, viewer: SessionUser, final: boolean) {
+async function saveMinutes(meeting: MeetingRow, input: MeetingInput, viewer: SessionUser, o: SaveOptions) {
+  const { final } = o;
   const { items } = await resolveInput(input, viewer);
-  if (input.seriesId) {
-    const [series] = await db.select({ id: meetingSeries.id }).from(meetingSeries).where(eq(meetingSeries.id, input.seriesId));
-    if (!series) throw new HttpError(400, 'سری جلسه پیدا نشد.');
+  if (input.seriesId && input.seriesId !== meeting.seriesId) {
+    const [series] = await db.select().from(meetingSeries).where(eq(meetingSeries.id, input.seriesId));
+    if (!series || !seriesVisible(viewer, series)) throw new HttpError(400, 'سری جلسه پیدا نشد.');
+    if (!(await mayJoinSeries(viewer, series))) throw new HttpError(403, 'جلسه را فقط دبیر، رئیس و اعضای یک سری به آن سری اضافه می‌کنند.');
   }
   const changes: { ownerId: string; kind: 'new' | 'changed'; responderId: string | null; oldDue?: string | null; newDue?: string | null }[] = [];
   await db.transaction(async (tx) => {
+    const files = await claimMeetingFiles(input.files as MeetingFile[], { viewerId: viewer.id, meetingId: meeting.id, kept: meeting.files, tx });
     await tx
       .update(meetings)
       .set({
@@ -244,8 +266,9 @@ async function saveMinutes(meeting: MeetingRow, input: MeetingInput, viewer: Ses
         secretaryId: input.secretaryId ?? meeting.secretaryId ?? viewer.id,
         chairId: input.chairId ?? null,
         confidential: input.confidential,
-        files: input.files as MeetingFile[],
+        files,
         seriesId: input.seriesId ?? null,
+        ...(o.revision ? { revisions: [...meeting.revisions, { at: new Date().toISOString(), byId: viewer.id, ...o.revision }].slice(-20) } : {}),
         updatedAt: new Date(),
       })
       .where(eq(meetings.id, meeting.id));
@@ -283,7 +306,8 @@ async function saveMinutes(meeting: MeetingRow, input: MeetingInput, viewer: Ses
     }
 
     const oldItems = new Set((await tx.select({ id: meetingItems.id }).from(meetingItems).where(eq(meetingItems.meetingId, meeting.id))).map((r) => r.id));
-    const oldDecisions = new Set((await tx.select({ id: meetingDecisions.id }).from(meetingDecisions).where(eq(meetingDecisions.meetingId, meeting.id))).map((r) => r.id));
+    const decisionRows = await tx.select().from(meetingDecisions).where(eq(meetingDecisions.meetingId, meeting.id));
+    const oldDecisions = new Set(decisionRows.map((r) => r.id));
     const oldOwners = new Map((await tx.select().from(meetingActionOwners).where(eq(meetingActionOwners.meetingId, meeting.id))).map((r) => [r.id, r]));
     const keptItems = new Set<string>();
     const keptDecisions = new Set<string>();
@@ -344,6 +368,16 @@ async function saveMinutes(meeting: MeetingRow, input: MeetingInput, viewer: Ses
       }
     }
     const goneOwners = [...oldOwners.keys()].filter((k) => !keptOwners.has(k));
+    if (goneOwners.length && final) {
+      await keepRemovedActions(
+        tx,
+        meeting,
+        goneOwners.map((k) => oldOwners.get(k)!),
+        decisionRows,
+        viewer,
+        input,
+      );
+    }
     if (goneOwners.length) await tx.delete(meetingActionOwners).where(inArray(meetingActionOwners.id, goneOwners));
     const goneDecisions = [...oldDecisions].filter((k) => !keptDecisions.has(k));
     if (goneDecisions.length) await tx.delete(meetingDecisions).where(inArray(meetingDecisions.id, goneDecisions));
@@ -365,6 +399,77 @@ async function saveMinutes(meeting: MeetingRow, input: MeetingInput, viewer: Ses
   return changes;
 }
 
+type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
+
+/**
+ * Actions taken off final minutes: each is kept as it stood (who, due date, answer, proof) with its history,
+ * before its row and its events go. When one had already been answered, the secretary is asked first.
+ */
+async function keepRemovedActions(
+  tx: Tx,
+  meeting: MeetingRow,
+  gone: OwnerRow[],
+  decisionRows: (typeof meetingDecisions.$inferSelect)[],
+  viewer: SessionUser,
+  input: MeetingInput,
+) {
+  const events = await tx.select().from(meetingActionEvents).where(inArray(meetingActionEvents.ownerId, gone.map((g) => g.id))).orderBy(meetingActionEvents.createdAt);
+  const text = (g: OwnerRow) => decisionRows.find((d) => d.id === g.decisionId)?.text ?? '';
+  const answered = gone.filter((g) => g.status !== 'open' || g.extensions > 0 || events.some((e) => e.ownerId === g.id && e.kind !== 'changed'));
+  if (answered.length && !input.confirmRemoval) {
+    const list = answered.slice(0, 3).map((g) => `«${shorten(text(g), 40)}» (${g.label})`).join('، ');
+    throw new HttpError(
+      409,
+      `با این اصلاح ${toPersianDigits(answered.length)} اقدام که پاسخ یا سابقه دارد از صورت‌جلسه برداشته می‌شود: ${list}${answered.length > 3 ? ' و…' : ''}. پاسخ و سابقهٔ آن‌ها در بخش «اقدام‌های برداشته‌شده» همین جلسه می‌ماند.`,
+      'confirm_removal',
+    );
+  }
+  const names = await namesOf(gone.flatMap((g) => [g.responderId, g.employeeId]).concat(events.map((e) => e.actorId)));
+  await tx.insert(meetingRemovedActions).values(
+    gone.map((g) => ({
+      id: newId('mra'),
+      meetingId: meeting.id,
+      ownerId: g.id,
+      decision: text(g),
+      reason: input.reason ?? '',
+      removedById: viewer.id,
+      snapshot: {
+        kind: g.kind,
+        label: g.label,
+        employeeId: g.employeeId,
+        department: g.department,
+        responderId: g.responderId,
+        responder: g.responderId ? (names.get(g.responderId)?.name ?? '') : '',
+        originalDue: g.originalDue,
+        dueDate: g.dueDate,
+        status: g.status,
+        extensions: g.extensions,
+        requestedDue: g.requestedDue,
+        requestReason: g.requestReason,
+        result: g.result,
+        evidence: g.evidence,
+        doneAt: g.doneAt,
+        doneOnTime: g.doneOnTime,
+        createdAt: g.createdAt.toISOString(),
+        history: events
+          .filter((e) => e.ownerId === g.id)
+          .map((e) => ({ id: e.id, kind: e.kind, by: e.actorId ? (names.get(e.actorId)?.name ?? '') : '', reason: e.reason, oldDue: e.oldDue, newDue: e.newDue, at: e.createdAt.toISOString() })),
+      },
+    })),
+  );
+}
+
+/** Who may put a meeting into a series: those who run it, its members, and whoever already holds one of its meetings. */
+async function mayJoinSeries(viewer: SessionUser, row: SeriesRow) {
+  if (seriesEditor(viewer, row) || row.members.some((m) => m.employeeId === viewer.id)) return true;
+  const [held] = await db
+    .select({ id: meetings.id })
+    .from(meetings)
+    .where(and(eq(meetings.seriesId, row.id), or(eq(meetings.secretaryId, viewer.id), eq(meetings.chairId, viewer.id), eq(meetings.createdById, viewer.id))))
+    .limit(1);
+  return Boolean(held);
+}
+
 /**
  * «پیگیری مصوبات جلسات قبل»: the actions of the earlier meetings of the same series that are still open,
  * and those finished since the last meeting, so the next meeting goes over them.
@@ -372,7 +477,7 @@ async function saveMinutes(meeting: MeetingRow, input: MeetingInput, viewer: Ses
 async function carryOverOf(meeting: MeetingRow, viewer: SessionUser, s: MeetingSettings) {
   if (!meeting.seriesId || !meeting.date) return [];
   const earlier = await db
-    .select({ id: meetings.id, date: meetings.date, status: meetings.status, confidential: meetings.confidential })
+    .select()
     .from(meetings)
     .where(and(eq(meetings.seriesId, meeting.seriesId), ne(meetings.id, meeting.id), ne(meetings.status, 'cancelled'), sql`${meetings.date} <= ${meeting.date}`))
     .orderBy(desc(meetings.date), desc(meetings.createdAt));
@@ -381,8 +486,18 @@ async function carryOverOf(meeting: MeetingRow, viewer: SessionUser, s: MeetingS
   const kept = s.carryOverMeetings > 0 ? finals.slice(0, s.carryOverMeetings) : finals;
   if (kept.length === 0) return [];
   const last = kept[0].date ?? '';
-  const rows = await actionRows(inArray(meetings.id, kept.map((m) => m.id)), viewer, 100_000);
-  return rows.filter((r) => actionOpen(r.status) || (r.status === 'done' && r.doneAt && r.doneAt >= last));
+  // Each earlier meeting shows only what the viewer may see of it: all of its actions when they see its whole
+  // minutes, their own when they only answer some, nothing of a meeting (a confidential one) they do not see.
+  const involvement = await involvementsOf(viewer.id, kept);
+  const shown = new Map(kept.map((m) => [m.id, accessOf(viewer, m, involvement.get(m.id)!, s)]));
+  const reach = kept.filter((m) => shown.get(m.id)?.view);
+  if (reach.length === 0) return [];
+  const rows = await actionRows(inArray(meetings.id, reach.map((m) => m.id)), viewer, 100_000);
+  return rows.filter((r) => {
+    const access = shown.get(r.meeting.id);
+    if (!access?.full && r.responderId !== viewer.id && r.employeeId !== viewer.id) return false;
+    return actionOpen(r.status) || (r.status === 'done' && r.doneAt && r.doneAt >= last);
+  });
 }
 
 /** Everything about one meeting the viewer may see. */
@@ -416,6 +531,12 @@ async function fullMeeting(viewer: SessionUser, meeting: MeetingRow) {
   const [series] = meeting.seriesId ? await db.select().from(meetingSeries).where(eq(meetingSeries.id, meeting.seriesId)) : [];
   const carryOver = access.full && series ? await carryOverOf(meeting, viewer, s) : [];
   const own = inv.secretary || inv.chair || inv.creator || canManageMeetings(viewer);
+  // Actions a correction took off the final minutes, kept with their history for those who run the meeting.
+  const removed =
+    access.full && !invitation && own && meeting.status === 'final'
+      ? await db.select().from(meetingRemovedActions).where(eq(meetingRemovedActions.meetingId, meeting.id)).orderBy(desc(meetingRemovedActions.removedAt))
+      : [];
+  const removedBy = await namesOf(removed.map((r) => r.removedById));
   return {
     ...meetingSummary(meeting, names),
     agenda: mineOnly ? '' : meeting.agenda,
@@ -466,6 +587,14 @@ async function fullMeeting(viewer: SessionUser, meeting: MeetingRow) {
       }))
       .filter((item) => !invitation && (!mineOnly || item.decisions.length > 0)),
     mineOnly,
+    removedActions: removed.map((r) => ({
+      id: r.id,
+      decision: r.decision,
+      reason: r.reason,
+      removedAt: r.removedAt.toISOString(),
+      removedBy: r.removedById ? (removedBy.get(r.removedById)?.name ?? '') : '',
+      action: r.snapshot,
+    })),
     screen: canScreen(access, meeting) ? { state: meeting.screen ?? DEFAULT_MEETING_SCREEN, connected: await connectedScreens(meeting.id) } : null,
     can: {
       screen: canScreen(access, meeting),
@@ -614,12 +743,45 @@ meetingsRouter.get(
     if (f.to && isValidJalaliDate(f.to)) conditions.push(sql`${meetings.date} <= ${f.to}`);
     const words = normalizeForSearch(f.q).replace(/\s+/g, ' ').trim().split(' ').filter(Boolean);
     for (const w of words) conditions.push(ilike(meetings.searchText, `%${w.replace(/[%_\\]/g, (c) => `\\${c}`)}%`));
-    const rows = await db
+    const found = await db
       .select()
       .from(meetings)
       .where(and(...conditions))
       .orderBy(desc(meetings.date), desc(meetings.createdAt))
       .limit(500);
+    const s = await loadMeetingSettings();
+    const involvement = await involvementsOf(viewer.id, found);
+    const accessById = new Map(found.map((m) => [m.id, accessOf(viewer, m, involvement.get(m.id)!, s)]));
+    // A search looks only through what the viewer may read of each meeting: everything when they see the whole
+    // minutes; otherwise its number, title and place, the agenda of an invitation and the actions that are theirs.
+    const readable = new Map<string, string>();
+    const limited = found.filter((m) => accessById.get(m.id)?.view && (!accessById.get(m.id)?.full || accessById.get(m.id)?.invitation));
+    if (words.length && limited.length) {
+      const theirs = await db
+        .select({ meetingId: meetingActionOwners.meetingId, text: meetingDecisions.text, label: meetingActionOwners.label, result: meetingActionOwners.result })
+        .from(meetingActionOwners)
+        .innerJoin(meetingDecisions, eq(meetingDecisions.id, meetingActionOwners.decisionId))
+        .where(and(inArray(meetingActionOwners.meetingId, limited.map((m) => m.id)), or(eq(meetingActionOwners.responderId, viewer.id), eq(meetingActionOwners.employeeId, viewer.id))));
+      for (const m of limited) {
+        const invitation = accessById.get(m.id)?.invitation;
+        const parts = [
+          m.number,
+          m.title,
+          m.party,
+          m.location,
+          m.place,
+          m.hostDepartment,
+          invitation ? m.agenda : '',
+          ...(invitation ? [] : theirs.filter((t) => t.meetingId === m.id).flatMap((t) => [t.text, t.label, t.result])),
+        ];
+        readable.set(m.id, normalizeForSearch(parts.filter(Boolean).join(' \n ')).replace(/\s+/g, ' ').trim());
+      }
+    }
+    const rows = found.filter((m) => {
+      if (!accessById.get(m.id)?.view) return false;
+      const text = readable.get(m.id);
+      return text === undefined || words.every((w) => text.includes(w));
+    });
     const names = await namesOf(rows.flatMap((m) => [m.secretaryId, m.chairId]));
     const ids = rows.map((m) => m.id);
     const counts = ids.length
@@ -637,9 +799,10 @@ meetingsRouter.get(
     // A line of text around the first word found, so the list shows why a meeting matched.
     const snippet = (m: MeetingRow) => {
       if (!words.length) return '';
-      const at = m.searchText.indexOf(words[0]);
+      const text = readable.get(m.id) ?? m.searchText;
+      const at = text.indexOf(words[0]);
       if (at < 0) return '';
-      return `${at > 40 ? '…' : ''}${m.searchText.slice(Math.max(0, at - 40), at + 100)}…`;
+      return `${at > 40 ? '…' : ''}${text.slice(Math.max(0, at - 40), at + 100)}…`;
     };
     res.json(
       rows.map((m) => {
@@ -987,7 +1150,7 @@ meetingsRouter.post(
     await db.insert(meetings).values({ id: meetingId, kind: input.kind, year, seq, number, title: input.title, date: input.date, createdById: viewer.id, secretaryId: input.secretaryId ?? viewer.id });
     const meeting = await meetingOf(meetingId);
     try {
-      await saveMinutes(meeting, input, viewer, false);
+      await saveMinutes(meeting, input, viewer, { final: false });
     } catch (err) {
       await db.delete(meetings).where(eq(meetings.id, meetingId));
       throw err;
@@ -1009,19 +1172,15 @@ meetingsRouter.put(
     if (input.kind !== meeting.kind && meeting.status !== 'draft') throw new HttpError(400, 'نوع جلسهٔ فرستاده‌شده را نمی‌توان عوض کرد.');
     const final = meeting.status === 'final';
     if (final && (!input.reason || input.reason.length < 3)) throw new HttpError(400, 'برای اصلاح صورت‌جلسهٔ نهایی، دلیل اصلاح را بنویسید.');
-    if (final) {
-      const snapshot = await fullMeeting(viewer, meeting);
-      await db
-        .update(meetings)
-        .set({ revisions: [...meeting.revisions, { at: new Date().toISOString(), byId: viewer.id, reason: input.reason ?? '', snapshot }].slice(-20) })
-        .where(eq(meetings.id, meeting.id));
-    }
+    // The version before the correction is kept with it, in the same transaction, so a refused correction
+    // leaves no version behind.
+    const revision = final ? { reason: input.reason ?? '', snapshot: await fullMeeting(viewer, meeting) } : undefined;
     if (input.kind !== meeting.kind) {
       const s = await loadMeetingSettings();
       const { seq, number } = await nextNumber(input.kind, meeting.year, s);
       await db.update(meetings).set({ seq, number }).where(eq(meetings.id, meeting.id));
     }
-    const changes = await saveMinutes(meeting, input, viewer, final);
+    const changes = await saveMinutes(meeting, input, viewer, { final, revision });
     if (final) {
       // Those who only received the minutes read the corrected version again.
       await db.update(meetingPeople).set({ readAt: null }).where(and(eq(meetingPeople.meetingId, meeting.id), eq(meetingPeople.role, 'informed')));
@@ -1029,11 +1188,11 @@ meetingsRouter.put(
       const people = await db.select({ id: meetingPeople.employeeId }).from(meetingPeople).where(eq(meetingPeople.meetingId, meeting.id));
       await notifyMeeting(people.map((p) => p.id).filter((p) => p !== viewer.id), {
         title: `صورت‌جلسهٔ ${fresh.number} اصلاح شد`,
-        message: `${fullName(viewer)}: ${input.reason}`,
+        message: `${fullName(viewer)}: ${noteOf(fresh, input.reason ?? '')}`,
         linkId: meeting.id,
       });
       const newOnes = changes.filter((c) => c.kind === 'new' || c.kind === 'changed').map((c) => c.responderId).filter((r) => r !== viewer.id);
-      await notifyMeeting(newOnes, { title: `اقدامی از جلسهٔ ${fresh.number} به شما سپرده یا تغییر داده شد`, message: shorten(fresh.title, 120), linkId: 'mine' });
+      await notifyMeeting(newOnes, { title: `اقدامی از جلسهٔ ${fresh.number} به شما سپرده یا تغییر داده شد`, message: meetingName(fresh, 120), linkId: 'mine' });
       await audit(viewer, { action: 'update', entity: 'meeting', id: meeting.id, title: `${fresh.number} ${fresh.title}`, detail: `اصلاح صورت‌جلسهٔ نهایی: ${input.reason}` });
     }
     signalMeeting([viewer.id, meeting.secretaryId]);
@@ -1070,7 +1229,7 @@ meetingsRouter.post(
     await db.update(meetings).set({ status: 'review', approvalDeadline: deadline, readyNotifiedAt: null, sentAt: now, updatedAt: now }).where(eq(meetings.id, meeting.id));
     await notifyMeeting(approvers.map((a) => a.employeeId), {
       title: `صورت‌جلسهٔ ${meeting.number} منتظر تأیید شماست`,
-      message: `«${shorten(meeting.title, 80)}» را بخوانید و تأیید کنید یا نظرتان را بنویسید${s.approvalDays ? `؛ تا ${toPersianDigits(deadline)} پاسخی نیاید، تأییدشده به حساب می‌آید` : ''}.`,
+      message: `${meeting.confidential ? meetingName(meeting) : `«${shorten(meeting.title, 80)}»`} را بخوانید و تأیید کنید یا نظرتان را بنویسید${s.approvalDays ? `؛ تا ${toPersianDigits(deadline)} پاسخی نیاید، تأییدشده به حساب می‌آید` : ''}.`,
       linkId: meeting.id,
     }, s);
     await audit(viewer, { action: 'update', entity: 'meeting', id: meeting.id, title: `${meeting.number} ${meeting.title}`, detail: 'فرستادن برای تأیید حاضران' });
@@ -1096,7 +1255,7 @@ meetingsRouter.post(
       .set({ approval: input.approve ? 'approved' : 'commented', comment: input.approve ? '' : input.comment, answeredAt: new Date() })
       .where(eq(meetingPeople.id, row.id));
     if (!input.approve) {
-      await notifyMeeting([meeting.secretaryId], { title: `${fullName(viewer)} روی صورت‌جلسهٔ ${meeting.number} نظر داد`, message: shorten(input.comment, 300), linkId: meeting.id });
+      await notifyMeeting([meeting.secretaryId], { title: `${fullName(viewer)} روی صورت‌جلسهٔ ${meeting.number} نظر داد`, message: noteOf(meeting, input.comment), linkId: meeting.id });
     } else {
       const left = await db.select({ id: meetingPeople.id }).from(meetingPeople).where(and(eq(meetingPeople.meetingId, meeting.id), inArray(meetingPeople.approval, ['pending', 'commented'])));
       if (left.length === 0) {
@@ -1128,8 +1287,8 @@ async function finalize(meeting: MeetingRow, viewer: SessionUser, s: MeetingSett
   for (const [userId, list] of byResponder) {
     const one = list.length === 1 ? list[0] : null;
     await notifyMeeting([userId], {
-      title: one ? `اقدام تازه از جلسهٔ ${meeting.number}: ${shorten(one.text, 50)}` : `${toPersianDigits(list.length)} اقدام تازه از جلسهٔ ${meeting.number} به شما سپرده شد`,
-      message: list.map((o) => `${shorten(o.text, 60)} (موعد ${toPersianDigits(o.dueDate ?? '')})`).join('، '),
+      title: one && !meeting.confidential ? `اقدام تازه از جلسهٔ ${meeting.number}: ${shorten(one.text, 50)}` : `${toPersianDigits(list.length)} اقدام تازه از جلسهٔ ${meeting.number} به شما سپرده شد`,
+      message: list.map((o) => `${meeting.confidential ? 'اقدام' : shorten(o.text, 60)} (موعد ${toPersianDigits(o.dueDate ?? '')})`).join('، '),
       linkId: 'mine',
     }, s);
   }
@@ -1137,13 +1296,13 @@ async function finalize(meeting: MeetingRow, viewer: SessionUser, s: MeetingSett
   const others = people.filter((p) => p.id && p.id !== viewer.id && !byResponder.has(p.id));
   await notifyMeeting(others.filter((p) => p.role === 'attendee').map((p) => p.id), {
     title: `صورت‌جلسهٔ ${meeting.number} نهایی شد`,
-    message: shorten(meeting.title, 120),
+    message: meetingName(meeting, 120),
     linkId: meeting.id,
   }, s);
   // «رونوشت»: they read it and say so, like a circular.
   await notifyMeeting(others.filter((p) => p.role === 'informed').map((p) => p.id), {
     title: `رونوشت صورت‌جلسهٔ ${meeting.number} برای مطالعهٔ شما`,
-    message: `«${shorten(meeting.title, 100)}» را بخوانید و «خواندم» را بزنید.`,
+    message: `${meetingName(meeting, 100)} را بخوانید و «خواندم» را بزنید.`,
     linkId: meeting.id,
   }, s);
   await audit(viewer, { action: 'update', entity: 'meeting', id: meeting.id, title: `${meeting.number} ${meeting.title}`, detail: 'نهایی شد' });
@@ -1191,7 +1350,7 @@ meetingsRouter.post(
       const people = await db.select({ id: meetingPeople.employeeId }).from(meetingPeople).where(eq(meetingPeople.meetingId, meeting.id));
       await notifyMeeting([...people.map((p) => p.id), ...open.map((o) => o.responderId)].filter((p) => p !== viewer.id), {
         title: `جلسهٔ ${meeting.number} لغو شد`,
-        message: `${shorten(meeting.title, 80)}: ${why}`,
+        message: meeting.confidential ? meetingName(meeting) : `${shorten(meeting.title, 80)}: ${why}`,
         linkId: meeting.id,
       });
     }
@@ -1311,7 +1470,7 @@ meetingsRouter.post(
     await db.update(meetings).set({ invitedAt: new Date(), updatedAt: new Date() }).where(eq(meetings.id, meeting.id));
     const s = await loadMeetingSettings();
     await notifyMeeting(invitees.map((p) => p.employeeId), {
-      title: again ? `جلسهٔ «${shorten(meeting.title, 50)}» تغییر کرد` : `دعوت به جلسه: ${shorten(meeting.title, 60)}`,
+      title: again ? `${meetingName(meeting, 50)} تغییر کرد` : `دعوت به جلسه: ${meeting.confidential ? meetingName(meeting) : shorten(meeting.title, 60)}`,
       message: `${meetingWhen(meeting)}. ${again ? 'زمان و دستور جلسه را دوباره ببینید و اگر لازم است پاسختان را عوض کنید.' : 'شرکت می‌کنید یا نه؟ جلسه به تقویم پرتال شما اضافه شد.'}`,
       linkId: meeting.id,
     }, s);
@@ -1333,7 +1492,7 @@ meetingsRouter.post(
     const answer = attending ? 'yes' : 'no';
     await db.update(meetingPeople).set({ rsvp: answer }).where(eq(meetingPeople.id, row.id));
     if (!attending && row.rsvp !== 'no') {
-      await notifyMeeting([meeting.secretaryId].filter((x) => x !== viewer.id), { title: `${fullName(viewer)} در جلسهٔ «${shorten(meeting.title, 50)}» شرکت نمی‌کند`, message: meetingWhen(meeting), linkId: meeting.id });
+      await notifyMeeting([meeting.secretaryId].filter((x) => x !== viewer.id), { title: `${fullName(viewer)} در ${meetingName(meeting, 50)} شرکت نمی‌کند`, message: meetingWhen(meeting), linkId: meeting.id });
     }
     signalMeeting([viewer.id, meeting.secretaryId]);
     res.json(await fullMeeting(viewer, await meetingOf(meeting.id)));
@@ -1387,13 +1546,16 @@ meetingsRouter.post(
     const now = new Date();
     if (input.done) {
       if (s.requireEvidence && input.evidence.length === 0) throw new HttpError(400, 'برای «انجام شد» فایل یا عکس مدرک را پیوست کنید.');
-      await db
-        .update(meetingActionOwners)
-        .set({ status: 'done', doneAt: today, doneOnTime: !owner.dueDate || today <= owner.dueDate, result: input.note, evidence: input.evidence as MeetingFile[], updatedAt: now })
-        .where(eq(meetingActionOwners.id, owner.id));
+      await db.transaction(async (tx) => {
+        const evidence = await claimMeetingFiles(input.evidence as MeetingFile[], { viewerId: viewer.id, meetingId: meeting.id, kept: owner.evidence, tx });
+        await tx
+          .update(meetingActionOwners)
+          .set({ status: 'done', doneAt: today, doneOnTime: !owner.dueDate || today <= owner.dueDate, result: input.note, evidence, updatedAt: now })
+          .where(eq(meetingActionOwners.id, owner.id));
+      });
       await db.insert(meetingActionEvents).values({ id: newId('me'), ownerId: owner.id, actorId: viewer.id, kind: 'done', reason: input.note });
       if (meeting.secretaryId !== viewer.id) {
-        await notifyMeeting([meeting.secretaryId], { title: `${fullName(viewer)} اقدام «${shorten(decision, 50)}» را انجام داد`, message: input.note || `جلسهٔ ${meeting.number}`, linkId: `action:${owner.id}` }, s);
+        await notifyMeeting([meeting.secretaryId], { title: `${fullName(viewer)} ${meeting.confidential ? actionName(meeting, decision) : `اقدام «${shorten(decision, 50)}»`} را انجام داد`, message: input.note ? noteOf(meeting, input.note) : `جلسهٔ ${meeting.number}`, linkId: `action:${owner.id}` }, s);
       }
     } else {
       if (input.newDue <= today) throw new HttpError(400, 'تاریخ تازه باید بعد از امروز باشد.');
@@ -1404,8 +1566,8 @@ meetingsRouter.post(
           .where(eq(meetingActionOwners.id, owner.id));
         await db.insert(meetingActionEvents).values({ id: newId('me'), ownerId: owner.id, actorId: viewer.id, kind: 'extension_requested', reason: input.reason, oldDue: owner.dueDate, newDue: input.newDue });
         await notifyMeeting([meeting.secretaryId], {
-          title: `درخواست تمدید: ${shorten(decision, 50)}`,
-          message: `${fullName(viewer)} تاریخ تازهٔ ${toPersianDigits(input.newDue)} را خواسته است (تمدید ${toPersianDigits(owner.extensions + 1)}م). دلیل: ${input.reason}`,
+          title: `درخواست تمدید: ${meeting.confidential ? actionName(meeting, decision) : shorten(decision, 50)}`,
+          message: `${fullName(viewer)} تاریخ تازهٔ ${toPersianDigits(input.newDue)} را خواسته است (تمدید ${toPersianDigits(owner.extensions + 1)}م). دلیل: ${noteOf(meeting, input.reason)}`,
           linkId: `action:${owner.id}`,
         }, s);
       } else {
@@ -1416,8 +1578,8 @@ meetingsRouter.post(
         await db.insert(meetingActionEvents).values({ id: newId('me'), ownerId: owner.id, actorId: viewer.id, kind: 'not_done', reason: input.reason, oldDue: owner.dueDate, newDue: input.newDue });
         if (meeting.secretaryId !== viewer.id) {
           await notifyMeeting([meeting.secretaryId], {
-            title: `اقدام «${shorten(decision, 50)}» انجام نشد`,
-            message: `${fullName(viewer)}: ${input.reason}. تاریخ تازه: ${toPersianDigits(input.newDue)}`,
+            title: `${meeting.confidential ? actionName(meeting, decision) : `اقدام «${shorten(decision, 50)}»`} انجام نشد`,
+            message: `${fullName(viewer)}: ${noteOf(meeting, input.reason)}. تاریخ تازه: ${toPersianDigits(input.newDue)}`,
             linkId: `action:${owner.id}`,
           }, s);
         }
@@ -1459,8 +1621,8 @@ meetingsRouter.post(
       newDue: owner.requestedDue,
     });
     await notifyMeeting([owner.responderId], {
-      title: input.approve ? `تمدید «${shorten(decision, 50)}» تأیید شد` : `تمدید «${shorten(decision, 50)}» تأیید نشد`,
-      message: input.approve ? `موعد تازه: ${toPersianDigits(owner.requestedDue)}` : `${input.reason}. موعد همان ${toPersianDigits(owner.dueDate ?? '')} است.`,
+      title: input.approve ? `تمدید ${actionName(meeting, decision)} تأیید شد` : `تمدید ${actionName(meeting, decision)} تأیید نشد`,
+      message: input.approve ? `موعد تازه: ${toPersianDigits(owner.requestedDue)}` : `${noteOf(meeting, input.reason)}. موعد همان ${toPersianDigits(owner.dueDate ?? '')} است.`,
       linkId: `action:${owner.id}`,
     });
     signalMeeting([viewer.id, owner.responderId]);
@@ -1518,8 +1680,8 @@ meetingsRouter.post(
     });
     const told = [owner.responderId, input.responderId].filter((r) => r && r !== viewer.id);
     await notifyMeeting(told, {
-      title: input.action === 'cancel' ? `اقدام «${shorten(decision, 50)}» لغو شد` : input.action === 'reopen' ? `اقدام «${shorten(decision, 50)}» دوباره باز شد` : `اقدام «${shorten(decision, 50)}» تغییر کرد`,
-      message: `${input.reason}${input.dueDate ? `. موعد: ${toPersianDigits(input.dueDate)}` : ''}`,
+      title: `${meeting.confidential ? actionName(meeting, decision) : `اقدام «${shorten(decision, 50)}»`} ${input.action === 'cancel' ? 'لغو شد' : input.action === 'reopen' ? 'دوباره باز شد' : 'تغییر کرد'}`,
+      message: `${noteOf(meeting, input.reason)}${input.dueDate ? `. موعد: ${toPersianDigits(input.dueDate)}` : ''}`,
       linkId: `action:${owner.id}`,
     });
     signalMeeting([viewer.id, owner.responderId, input.responderId]);
