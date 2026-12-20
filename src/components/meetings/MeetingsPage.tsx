@@ -10,11 +10,14 @@ import { ImportView } from './ImportView';
 import { MeetingDetailModal } from './MeetingDetail';
 import { MeetingEditor } from './MeetingEditor';
 import { MeetingsList, NO_FILTERS, type MeetingFilters } from './MeetingsList';
+import { SeriesListView } from './SeriesView';
 import { SettingsView } from './SettingsView';
+import { api, errorMessage } from '../../lib/api';
+import toast from 'react-hot-toast';
 import { Tabs, pill } from './parts';
-import { useMeetingsSummary, type MeetingDetail } from './meetingsStore';
+import { useMeetingsSummary, type MeetingDetail, type SeriesView } from './meetingsStore';
 
-type View = 'mine' | 'meetings' | 'followup' | 'import' | 'settings';
+type View = 'mine' | 'meetings' | 'series' | 'followup' | 'import' | 'settings';
 
 /**
  * «صورت‌جلسات»: the actions this person answers, every meeting they may read (searchable), the follow-up
@@ -27,6 +30,22 @@ export const MeetingsPage: React.FC = () => {
   const [view, setView] = useState<View>('mine');
   const [openId, setOpenId] = useState<string | null>(null);
   const [editing, setEditing] = useState<MeetingDetail | 'new' | null>(null);
+  // A new meeting started from a series («کمیته») takes its members and defaults.
+  const [fromSeries, setFromSeries] = useState<SeriesView | null>(null);
+  const newOfSeries = (s: SeriesView) => {
+    setFromSeries(s);
+    setOpenId(null);
+    setEditing('new');
+  };
+  const nextInSeries = async (seriesId: string) => {
+    try {
+      const all = await api.get<SeriesView[]>('/api/meetings/series');
+      const s = all.find((x) => x.id === seriesId);
+      if (s) newOfSeries(s);
+    } catch (err) {
+      toast.error(errorMessage(err));
+    }
+  };
   const [filters, setFilters] = useState<MeetingFilters>(NO_FILTERS);
   const [focusAction, setFocusAction] = useState<string | null>(null);
 
@@ -42,7 +61,8 @@ export const MeetingsPage: React.FC = () => {
 
   const tabs: { id: View; label: string; badge?: number }[] = [
     { id: 'mine', label: 'اقدامات من', badge: summary ? summary.dueToday + summary.late : 0 },
-    { id: 'meetings', label: 'جلسات', badge: summary?.toApprove },
+    { id: 'meetings', label: 'جلسات', badge: summary ? summary.toApprove + summary.toRead + summary.invitations : 0 },
+    { id: 'series', label: 'سری جلسات' },
     { id: 'followup', label: 'پیگیری مصوبات', badge: summary?.extensionsToDecide },
     ...(summary?.canManage ? [{ id: 'import' as const, label: 'ورود سوابق' }, { id: 'settings' as const, label: 'تنظیمات' }] : []),
   ];
@@ -62,7 +82,14 @@ export const MeetingsPage: React.FC = () => {
           </span>
         }
       >
-        <button type="button" onClick={() => setEditing('new')} className={primaryButtonClass}>
+        <button
+          type="button"
+          onClick={() => {
+            setFromSeries(null);
+            setEditing('new');
+          }}
+          className={primaryButtonClass}
+        >
           <Plus className="w-4 h-4" /> جلسهٔ تازه
         </button>
       </PageHeader>
@@ -72,6 +99,7 @@ export const MeetingsPage: React.FC = () => {
       {/* An action the person does not answer (a secretary's notification) is found in «پیگیری مصوبات». */}
       {view === 'mine' && <MyActionsView summary={summary} focusAction={focusAction} onOpenMeeting={setOpenId} onNotMine={() => setView('followup')} />}
       {view === 'meetings' && <MeetingsList filters={filters} onFilters={onFilters} onOpen={setOpenId} />}
+      {view === 'series' && <SeriesListView onNewMeeting={newOfSeries} />}
       {view === 'followup' && <FollowUpView summary={summary} focusAction={focusAction} onOpenMeeting={setOpenId} />}
       {view === 'import' && summary?.canManage && <ImportView />}
       {view === 'settings' && summary?.canManage && <SettingsView />}
@@ -86,14 +114,20 @@ export const MeetingsPage: React.FC = () => {
             if (focusId) setActiveTab('meetings');
           }}
           onEdit={(m) => setEditing(m)}
+          onNextInSeries={nextInSeries}
         />
       )}
       {editing && (
         <MeetingEditor
           meeting={editing === 'new' ? null : editing}
-          onClose={() => setEditing(null)}
+          series={editing === 'new' ? fromSeries : null}
+          onClose={() => {
+            setEditing(null);
+            setFromSeries(null);
+          }}
           onSaved={(id) => {
             setEditing(null);
+            setFromSeries(null);
             setOpenId(id);
           }}
         />

@@ -477,6 +477,9 @@ export interface CalendarEvent extends CalendarNote {
   badgeColor?: string;
   /** Set when the entry belongs to a training; it is edited from the training page. */
   trainingId?: string | null;
+  /** Set when the entry is one of the person's meetings («صورت‌جلسات»); it is opened there. */
+  meetingId?: string;
+  meetingRole?: 'attendee' | 'informed' | null;
   targetDepartments: string[];
   targetLocations: string[];
   targetRoles: string[];

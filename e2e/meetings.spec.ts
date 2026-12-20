@@ -43,7 +43,7 @@ test.describe('meeting minutes', () => {
 
     const { context, page } = await asRole(browser, 'employee');
     await page.goto('/#meetings');
-    await page.getByRole('tab', { name: /جلسات/ }).click();
+    await page.getByRole('tab', { name: /^جلسات/ }).click();
     await page.getByRole('button', { name: /جلسهٔ هفتگی فروش/ }).click();
     const hers = page.getByRole('dialog', { name: /صورت‌جلسهٔ/ });
     await hers.getByRole('button', { name: 'تأیید می‌کنم' }).click();
@@ -63,6 +63,39 @@ test.describe('meeting minutes', () => {
     await expect(answer).toBeHidden();
     await page.getByRole('button', { name: /سابقه/ }).click();
     await expect(page.getByText('داده‌های شعبه‌ها نرسیده است')).toBeVisible();
+    await context.close();
+    await admin.context.close();
+  });
+
+  // A series meeting: the secretary invites, Sara answers on the invitation and finds it on her calendar.
+  test('an invitation of a series meeting is answered and sits on the calendar', async ({ browser }) => {
+    const admin = await asRole(browser, 'admin');
+    const people = (await (await admin.page.request.get('/api/employees')).json()) as { id: string; username: string }[];
+    const sara = people.find((p) => p.username === 'sara')!;
+    const me = people.find((p) => p.username === 'admin')!;
+    expect((await admin.page.request.put('/api/settings/pilot', { data: { roles: [], userIds: [sara.id] } })).ok()).toBe(true);
+    const series = (await (await admin.page.request.post('/api/meetings/series', { data: { title: 'کمیتهٔ مدیریت', recurrence: 'weekly', startTime: '10:00', members: [{ employeeId: sara.id, role: 'attendee' }] } })).json()) as { id: string };
+    const created = await admin.page.request.post('/api/meetings', {
+      data: { kind: 'internal', title: 'کمیتهٔ مدیریت هفتهٔ آینده', date: day(1), startTime: '10:00', seriesId: series.id, agenda: 'مرور مصوبات قبل', people: [{ employeeId: me.id }, { employeeId: sara.id }] },
+    });
+    const meeting = (await created.json()) as { id: string };
+
+    await admin.page.goto('/#meetings');
+    await admin.page.getByRole('tab', { name: 'سری جلسات' }).click();
+    await expect(admin.page.getByText('کمیتهٔ مدیریت', { exact: true })).toBeVisible();
+    await admin.page.goto(`/#meetings/${meeting.id}`);
+    const detail = admin.page.getByRole('dialog', { name: /صورت‌جلسهٔ/ });
+    await detail.getByRole('button', { name: 'فرستادن دعوت' }).click();
+    await expect(detail.getByRole('button', { name: 'فرستادن دوبارهٔ دعوت' })).toBeVisible();
+
+    const { context, page } = await asRole(browser, 'employee');
+    await page.goto(`/#meetings/${meeting.id}`);
+    const hers = page.getByRole('dialog', { name: /صورت‌جلسهٔ/ });
+    await expect(hers).toContainText('به این جلسه دعوت شده‌اید');
+    await hers.getByRole('button', { name: 'شرکت می‌کنم' }).click();
+    await expect(hers.getByRole('button', { name: 'شرکت می‌کنم' })).toHaveAttribute('aria-pressed', 'true');
+    const calendar = (await (await page.request.get('/api/calendar_events')).json()) as { meetingId?: string; myRsvp: boolean | null }[];
+    expect(calendar.find((e) => e.meetingId === meeting.id)?.myRsvp).toBe(true);
     await context.close();
     await admin.context.close();
   });

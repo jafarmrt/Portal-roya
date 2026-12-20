@@ -1,4 +1,4 @@
-import { and, desc, eq, gt, ilike, inArray, isNull, ne, or, sql } from 'drizzle-orm';
+import { and, desc, eq, gt, ilike, inArray, isNotNull, isNull, ne, or, sql } from 'drizzle-orm';
 import { Router, type Request } from 'express';
 import { z } from 'zod';
 import { currentJalaliYear, isValidJalaliDate, TIME_RE, toJalali, toPersianDigits } from '../../shared/jalali.js';
@@ -21,10 +21,13 @@ import {
   MEETING_TEXT_MAX,
   MEETING_TITLE_MAX,
   meetingSettings,
+  nextSeriesDate,
   OWNER_KINDS,
   OWNERS_PER_DECISION_MAX,
   REASON_MAX,
   SCREEN_FOLLOW_UPS,
+  SERIES_MEMBERS_MAX,
+  SERIES_RECURRENCES,
   shorten,
   validFormat,
   type MeetingScreenScene,
@@ -43,6 +46,7 @@ import {
   meetingItems,
   meetingPeople,
   meetings,
+  meetingSeries,
   settings,
   type MeetingFile,
 } from '../db/schema.js';
@@ -56,6 +60,7 @@ import {
   loadMeetingSettings,
   meetingPeopleIds,
   namesOf,
+  meetingWhen,
   notifyMeeting,
   refreshSearchText,
   reviewDeadline,
@@ -63,6 +68,8 @@ import {
   type MeetingRow,
   type OwnerRow,
 } from '../meetings.js';
+import { config } from '../config.js';
+import { eventToIcs } from '../ics.js';
 import { fullName } from '../serializers.js';
 import { meetingsImportRouter } from './meetingsImport.js';
 
@@ -127,6 +134,8 @@ const meetingSchema = z.object({
   people: z.array(personSchema).max(MEETING_PEOPLE_MAX).default([]),
   items: z.array(itemSchema).max(MEETING_ITEMS_MAX).default([]),
   files: files.default([]),
+  /** The series («کمیته») the meeting belongs to. */
+  seriesId: id.nullish(),
   /** Why final minutes are corrected. */
   reason: z.string().trim().max(REASON_MAX).optional(),
 });
@@ -211,6 +220,10 @@ async function resolveInput(input: MeetingInput, viewer: SessionUser) {
  */
 async function saveMinutes(meeting: MeetingRow, input: MeetingInput, viewer: SessionUser, final: boolean) {
   const { items } = await resolveInput(input, viewer);
+  if (input.seriesId) {
+    const [series] = await db.select({ id: meetingSeries.id }).from(meetingSeries).where(eq(meetingSeries.id, input.seriesId));
+    if (!series) throw new HttpError(400, 'سری جلسه پیدا نشد.');
+  }
   const changes: { ownerId: string; kind: 'new' | 'changed'; responderId: string | null; oldDue?: string | null; newDue?: string | null }[] = [];
   await db.transaction(async (tx) => {
     await tx
@@ -230,6 +243,7 @@ async function saveMinutes(meeting: MeetingRow, input: MeetingInput, viewer: Ses
         chairId: input.chairId ?? null,
         confidential: input.confidential,
         files: input.files as MeetingFile[],
+        seriesId: input.seriesId ?? null,
         updatedAt: new Date(),
       })
       .where(eq(meetings.id, meeting.id));
@@ -258,6 +272,8 @@ async function saveMinutes(meeting: MeetingRow, input: MeetingInput, viewer: Ses
             approval: before?.approval ?? 'none',
             comment: before?.comment ?? '',
             answeredAt: before?.answeredAt ?? null,
+            rsvp: before?.rsvp ?? 'none',
+            readAt: before?.readAt ?? null,
             order,
           };
         }),
@@ -347,6 +363,26 @@ async function saveMinutes(meeting: MeetingRow, input: MeetingInput, viewer: Ses
   return changes;
 }
 
+/**
+ * «پیگیری مصوبات جلسات قبل»: the actions of the earlier meetings of the same series that are still open,
+ * and those finished since the last meeting, so the next meeting goes over them.
+ */
+async function carryOverOf(meeting: MeetingRow, viewer: SessionUser, s: MeetingSettings) {
+  if (!meeting.seriesId || !meeting.date) return [];
+  const earlier = await db
+    .select({ id: meetings.id, date: meetings.date, status: meetings.status, confidential: meetings.confidential })
+    .from(meetings)
+    .where(and(eq(meetings.seriesId, meeting.seriesId), ne(meetings.id, meeting.id), ne(meetings.status, 'cancelled'), sql`${meetings.date} <= ${meeting.date}`))
+    .orderBy(desc(meetings.date), desc(meetings.createdAt));
+  // The meetings held before this one whose minutes are final; the newest is "the last meeting".
+  const finals = earlier.filter((m) => m.status === 'final' && m.date);
+  const kept = s.carryOverMeetings > 0 ? finals.slice(0, s.carryOverMeetings) : finals;
+  if (kept.length === 0) return [];
+  const last = kept[0].date ?? '';
+  const rows = await actionRows(inArray(meetings.id, kept.map((m) => m.id)), viewer, 100_000);
+  return rows.filter((r) => actionOpen(r.status) || (r.status === 'done' && r.doneAt && r.doneAt >= last));
+}
+
 /** Everything about one meeting the viewer may see. */
 async function fullMeeting(viewer: SessionUser, meeting: MeetingRow) {
   const s = await loadMeetingSettings();
@@ -371,17 +407,30 @@ async function fullMeeting(viewer: SessionUser, meeting: MeetingRow) {
   ]);
   const today = toJalali(new Date());
   const mineOnly = !access.full;
+  // An invitation shows when, where and the agenda; the draft of the minutes stays with the secretary.
+  const invitation = access.invitation;
   const visibleOwner = (o: OwnerRow) => !mineOnly || o.responderId === viewer.id || o.employeeId === viewer.id;
   const myRow = people.find((p) => p.employeeId === viewer.id);
+  const [series] = meeting.seriesId ? await db.select().from(meetingSeries).where(eq(meetingSeries.id, meeting.seriesId)) : [];
+  const carryOver = access.full && series ? await carryOverOf(meeting, viewer, s) : [];
+  const own = inv.secretary || inv.chair || inv.creator || canManageMeetings(viewer);
   return {
     ...meetingSummary(meeting, names),
     agenda: mineOnly ? '' : meeting.agenda,
+    invitedAt: meeting.invitedAt?.toISOString() ?? null,
+    series: series ? { id: series.id, title: series.title, recurrence: series.recurrence } : null,
+    nextDate: series && meeting.date ? nextSeriesDate(meeting.date, series.recurrence) : null,
+    carryOver,
+    invitation,
+    myRole: myRow?.role ?? null,
+    myRsvp: myRow?.rsvp ?? 'none',
+    myReadAt: myRow?.readAt?.toISOString() ?? null,
     place: meeting.place,
     startTime: meeting.startTime,
     endTime: meeting.endTime,
     approvalDeadline: meeting.approvalDeadline,
-    files: mineOnly ? [] : meeting.files,
-    revisions: mineOnly ? [] : meeting.revisions.map((r) => ({ at: r.at, by: names.get(r.byId)?.name ?? '', reason: r.reason })),
+    files: mineOnly || invitation ? [] : meeting.files,
+    revisions: mineOnly || invitation ? [] : meeting.revisions.map((r) => ({ at: r.at, by: names.get(r.byId)?.name ?? '', reason: r.reason })),
     createdBy: meeting.createdById ? (names.get(meeting.createdById) ?? null) : null,
     people: mineOnly
       ? []
@@ -394,6 +443,8 @@ async function fullMeeting(viewer: SessionUser, meeting: MeetingRow) {
           attendance: p.attendance,
           approval: p.approval,
           comment: p.comment,
+          rsvp: p.rsvp,
+          readAt: p.readAt?.toISOString() ?? null,
         })),
     items: items
       .map((item) => ({
@@ -411,7 +462,7 @@ async function fullMeeting(viewer: SessionUser, meeting: MeetingRow) {
             owners: owners.filter((o) => o.decisionId === d.id && visibleOwner(o)).map((o) => ownerView(o, names, events, today, viewer, meeting, inv.secretary || canManageMeetings(viewer))),
           })),
       }))
-      .filter((item) => !mineOnly || item.decisions.length > 0),
+      .filter((item) => !invitation && (!mineOnly || item.decisions.length > 0)),
     mineOnly,
     screen: canScreen(access, meeting) ? { state: meeting.screen ?? DEFAULT_MEETING_SCREEN, connected: await connectedScreens(meeting.id) } : null,
     can: {
@@ -422,6 +473,11 @@ async function fullMeeting(viewer: SessionUser, meeting: MeetingRow) {
       approve: meeting.status === 'review' && Boolean(myRow && (myRow.approval === 'pending' || myRow.approval === 'commented' || myRow.approval === 'approved')),
       cancel: access.edit && meeting.status !== 'cancelled',
       remove: meeting.status === 'draft' && (inv.secretary || inv.creator),
+      // Invitations go out before the meeting is held, while the minutes are still a draft.
+      invite: access.edit && meeting.status === 'draft' && Boolean(meeting.date && meeting.date >= today),
+      rsvp: Boolean(myRow && myRow.role === 'attendee' && meeting.secretaryId !== viewer.id && meeting.invitedAt && meeting.status !== 'cancelled' && meeting.date && meeting.date >= today),
+      read: Boolean(myRow && myRow.role === 'informed' && meeting.status === 'final'),
+      nextInSeries: Boolean(series && series.active && own),
     },
     myApproval: myRow?.approval ?? 'none',
   };
@@ -543,10 +599,11 @@ meetingsRouter.get(
     const mine = await visibleMeetingIds(viewer);
     const manager = canManageMeetings(viewer);
     const own = or(eq(meetings.secretaryId, viewer.id), eq(meetings.chairId, viewer.id), eq(meetings.createdById, viewer.id));
-    const involved = mine.size ? and(ne(meetings.status, 'draft'), inArray(meetings.id, [...mine])) : undefined;
+    // A draft reaches the people on its list once they are invited to it.
+    const involved = mine.size ? and(or(ne(meetings.status, 'draft'), isNotNull(meetings.invitedAt)), inArray(meetings.id, [...mine])) : undefined;
     const reach = manager ? or(own, involved, eq(meetings.confidential, false)) : or(own, involved);
     const conditions = [reach];
-    if (manager) conditions.push(or(own, ne(meetings.status, 'draft')));
+    if (manager) conditions.push(or(own, ne(meetings.status, 'draft'), involved));
     if (f.kind) conditions.push(eq(meetings.kind, f.kind));
     if (f.status) conditions.push(eq(meetings.status, f.status));
     if (f.location) conditions.push(eq(meetings.location, f.location));
@@ -570,7 +627,9 @@ meetingsRouter.get(
           .where(inArray(meetingActionOwners.meetingId, ids))
       : [];
     const mineRows = ids.length
-      ? await db.select({ meetingId: meetingPeople.meetingId, approval: meetingPeople.approval }).from(meetingPeople).where(and(eq(meetingPeople.employeeId, viewer.id), inArray(meetingPeople.meetingId, ids)))
+      ? await db
+          .select({ meetingId: meetingPeople.meetingId, approval: meetingPeople.approval, role: meetingPeople.role, rsvp: meetingPeople.rsvp, readAt: meetingPeople.readAt })
+          .from(meetingPeople).where(and(eq(meetingPeople.employeeId, viewer.id), inArray(meetingPeople.meetingId, ids)))
       : [];
     const today = toJalali(new Date());
     // A line of text around the first word found, so the list shows why a meeting matched.
@@ -583,6 +642,7 @@ meetingsRouter.get(
     res.json(
       rows.map((m) => {
         const own = counts.filter((c) => c.meetingId === m.id);
+        const me = mineRows.find((r) => r.meetingId === m.id);
         return {
           ...meetingSummary(m, names),
           actions: {
@@ -592,7 +652,12 @@ meetingsRouter.get(
             late: m.status === 'final' ? own.filter((c) => actionOpen(c.status) && c.dueDate && c.dueDate < today).length : 0,
           },
           snippet: snippet(m),
-          myApproval: mineRows.find((r) => r.meetingId === m.id)?.approval ?? 'none',
+          myApproval: me?.approval ?? 'none',
+          startTime: m.startTime,
+          invited: Boolean(m.invitedAt),
+          myRole: me?.role ?? null,
+          myRsvp: me?.rsvp ?? 'none',
+          toRead: Boolean(me && me.role === 'informed' && m.status === 'final' && !me.readAt),
         };
       }),
     );
@@ -606,7 +671,7 @@ meetingsRouter.get(
     const viewer = currentUser(req);
     const s = await loadMeetingSettings();
     const today = toJalali(new Date());
-    const [mine, approvals, extensions] = await Promise.all([
+    const [mine, approvals, extensions, toRead, invitations] = await Promise.all([
       db
         .select({ dueDate: meetingActionOwners.dueDate })
         .from(meetingActionOwners)
@@ -622,6 +687,26 @@ meetingsRouter.get(
         .from(meetingActionOwners)
         .innerJoin(meetings, eq(meetings.id, meetingActionOwners.meetingId))
         .where(and(eq(meetings.secretaryId, viewer.id), eq(meetingActionOwners.status, 'extension'))),
+      db
+        .select({ id: meetingPeople.id })
+        .from(meetingPeople)
+        .innerJoin(meetings, eq(meetings.id, meetingPeople.meetingId))
+        .where(and(eq(meetingPeople.employeeId, viewer.id), eq(meetingPeople.role, 'informed'), eq(meetings.status, 'final'), isNull(meetingPeople.readAt))),
+      db
+        .select({ id: meetingPeople.id })
+        .from(meetingPeople)
+        .innerJoin(meetings, eq(meetings.id, meetingPeople.meetingId))
+        .where(
+          and(
+            eq(meetingPeople.employeeId, viewer.id),
+            eq(meetingPeople.role, 'attendee'),
+            eq(meetingPeople.rsvp, 'none'),
+            isNotNull(meetings.invitedAt),
+            ne(meetings.status, 'cancelled'),
+            ne(meetings.secretaryId, viewer.id),
+            sql`${meetings.date} >= ${today}`,
+          ),
+        ),
     ]);
     res.json({
       canManage: canManageMeetings(viewer),
@@ -630,6 +715,8 @@ meetingsRouter.get(
       late: mine.filter((m) => m.dueDate && m.dueDate < today).length,
       toApprove: approvals.length,
       extensionsToDecide: extensions.length,
+      toRead: toRead.length,
+      invitations: invitations.length,
       rules: { freeExtensions: s.freeExtensions, requireEvidence: s.requireEvidence, approvalDays: s.approvalDays },
     });
   }),
@@ -718,6 +805,8 @@ const settingsSchema = z.object({
   externalNumberFormat: z.string().max(30).refine(validFormat, 'قالب شماره باید {n} یا {n3} و مانند آن را داشته باشد.'),
   importUndoDays: z.number().int().min(1).max(90),
   email: z.boolean(),
+  meetingReminderDays: z.number().int().min(0).max(14).default(DEFAULT_MEETING_SETTINGS.meetingReminderDays),
+  carryOverMeetings: z.number().int().min(0).max(50).default(DEFAULT_MEETING_SETTINGS.carryOverMeetings),
   screenFollowUp: z.enum(SCREEN_FOLLOW_UPS.map((f) => f.id) as ['none', 'series', 'attendees']),
   screenRotateSeconds: z.number().int().min(5).max(600),
   screenRowsPerPage: z.number().int().min(3).max(20),
@@ -734,6 +823,137 @@ meetingsRouter.put(
     await db.update(settings).set({ meetings: input }).where(eq(settings.id, 'global'));
     await audit(viewer, { action: 'update', entity: 'settings', title: 'تنظیمات صورت‌جلسات' });
     res.json({ settings: input, defaults: DEFAULT_MEETING_SETTINGS });
+  }),
+);
+
+// ── Series («کمیته») ────────────────────────────────────────────────────────────────────────────────
+
+type SeriesRow = typeof meetingSeries.$inferSelect;
+
+const seriesSchema = z.object({
+  title: z.string().trim().min(1, 'نام سری را بنویسید.').max(MEETING_TITLE_MAX),
+  kind: z.enum(MEETING_KINDS.map((k) => k.id) as ['internal', 'external']).default('internal'),
+  hostDepartment: z.string().trim().max(200).default(''),
+  location: z.string().trim().max(200).default(''),
+  place: z.string().trim().max(300).default(''),
+  party: z.string().trim().max(300).default(''),
+  startTime: time.nullish(),
+  endTime: time.nullish(),
+  recurrence: z.enum(SERIES_RECURRENCES.map((r) => r.id) as ['none', 'weekly', 'biweekly', 'monthly']).default('none'),
+  secretaryId: id.nullish(),
+  chairId: id.nullish(),
+  confidential: z.boolean().default(false),
+  members: z.array(z.object({ employeeId: id, role: z.enum(MEETING_ROLES).default('attendee') })).max(SERIES_MEMBERS_MAX).default([]),
+  agendaTemplate: z.string().trim().max(MEETING_TEXT_MAX).default(''),
+  active: z.boolean().default(true),
+});
+
+const seriesEditor = (viewer: SessionUser, row: SeriesRow) =>
+  canManageMeetings(viewer) || row.createdById === viewer.id || row.secretaryId === viewer.id || row.chairId === viewer.id;
+
+const seriesVisible = (viewer: SessionUser, row: SeriesRow) =>
+  seriesEditor(viewer, row) || row.members.some((m) => m.employeeId === viewer.id) || (canManageMeetings(viewer) && !row.confidential);
+
+async function serializeSeries(rows: SeriesRow[], viewer: SessionUser) {
+  const names = await namesOf(rows.flatMap((r) => [r.secretaryId, r.chairId]));
+  const last = rows.length
+    ? await db
+        .select({ seriesId: meetings.seriesId, date: sql<string>`max(${meetings.date})`, count: sql<number>`count(*)` })
+        .from(meetings)
+        .where(and(inArray(meetings.seriesId, rows.map((r) => r.id)), ne(meetings.status, 'cancelled')))
+        .groupBy(meetings.seriesId)
+    : [];
+  return rows.map((r) => {
+    const l = last.find((x) => x.seriesId === r.id);
+    return {
+      id: r.id,
+      title: r.title,
+      kind: r.kind,
+      hostDepartment: r.hostDepartment,
+      location: r.location,
+      place: r.place,
+      party: r.party,
+      startTime: r.startTime,
+      endTime: r.endTime,
+      recurrence: r.recurrence,
+      secretary: r.secretaryId ? (names.get(r.secretaryId) ?? null) : null,
+      chair: r.chairId ? (names.get(r.chairId) ?? null) : null,
+      confidential: r.confidential,
+      members: r.members,
+      agendaTemplate: r.agendaTemplate,
+      active: r.active,
+      meetingCount: Number(l?.count ?? 0),
+      lastDate: l?.date ?? null,
+      nextDate: l?.date ? nextSeriesDate(l.date, r.recurrence) : null,
+      canEdit: seriesEditor(viewer, r),
+    };
+  });
+}
+
+meetingsRouter.get(
+  '/meetings/series',
+  route(async (req, res) => {
+    const viewer = currentUser(req);
+    const rows = await db.select().from(meetingSeries).orderBy(desc(meetingSeries.active), meetingSeries.title);
+    res.json(await serializeSeries(rows.filter((r) => seriesVisible(viewer, r)), viewer));
+  }),
+);
+
+async function checkSeries(input: z.infer<typeof seriesSchema>) {
+  const named = [input.secretaryId, input.chairId, ...input.members.map((m) => m.employeeId)].filter((x): x is string => Boolean(x));
+  const known = await namesOf(named);
+  for (const pid of named) if (!known.has(pid)) throw new HttpError(400, 'یکی از همکاران انتخاب‌شده پیدا نشد.');
+  if (input.endTime && input.startTime && input.endTime <= input.startTime) throw new HttpError(400, 'ساعت پایان باید بعد از ساعت شروع باشد.');
+  const seen = new Set<string>();
+  return input.members.filter((m) => (seen.has(m.employeeId) ? false : (seen.add(m.employeeId), true)));
+}
+
+const seriesColumns = (input: z.infer<typeof seriesSchema>, members: { employeeId: string; role: 'attendee' | 'informed' }[]) => ({
+  title: input.title,
+  kind: input.kind,
+  hostDepartment: input.hostDepartment,
+  location: input.location,
+  place: input.place,
+  party: input.kind === 'external' ? input.party : '',
+  startTime: input.startTime ?? null,
+  endTime: input.endTime ?? null,
+  recurrence: input.recurrence,
+  secretaryId: input.secretaryId ?? null,
+  chairId: input.chairId ?? null,
+  confidential: input.confidential,
+  members,
+  agendaTemplate: input.agendaTemplate,
+  active: input.active,
+  updatedAt: new Date(),
+});
+
+meetingsRouter.post(
+  '/meetings/series',
+  route(async (req, res) => {
+    const viewer = currentUser(req);
+    const input = parse(seriesSchema, req.body);
+    const members = await checkSeries(input);
+    const seriesId = newId('mseries');
+    await db.insert(meetingSeries).values({ id: seriesId, ...seriesColumns(input, members), secretaryId: input.secretaryId ?? viewer.id, createdById: viewer.id });
+    await audit(viewer, { action: 'create', entity: 'meeting', id: seriesId, title: `سری جلسه: ${input.title}` });
+    const [row] = await db.select().from(meetingSeries).where(eq(meetingSeries.id, seriesId));
+    res.status(201).json((await serializeSeries([row], viewer))[0]);
+  }),
+);
+
+meetingsRouter.put(
+  '/meetings/series/:seriesId',
+  route(async (req, res) => {
+    const viewer = currentUser(req);
+    const [row] = await db.select().from(meetingSeries).where(eq(meetingSeries.id, String(req.params.seriesId)));
+    if (!row || !seriesVisible(viewer, row)) throw new HttpError(404, 'سری جلسه پیدا نشد.');
+    if (!seriesEditor(viewer, row)) throw new HttpError(403, 'فقط دبیر، رئیس یا سازندهٔ سری آن را تغییر می‌دهد.');
+    const input = parse(seriesSchema, req.body);
+    const members = await checkSeries(input);
+    await db.update(meetingSeries).set(seriesColumns(input, members)).where(eq(meetingSeries.id, row.id));
+    await audit(viewer, { action: 'update', entity: 'meeting', id: row.id, title: `سری جلسه: ${input.title}` });
+    const [fresh] = await db.select().from(meetingSeries).where(eq(meetingSeries.id, row.id));
+    res.json((await serializeSeries([fresh], viewer))[0]);
   }),
 );
 
@@ -794,6 +1014,8 @@ meetingsRouter.put(
     }
     const changes = await saveMinutes(meeting, input, viewer, final);
     if (final) {
+      // Those who only received the minutes read the corrected version again.
+      await db.update(meetingPeople).set({ readAt: null }).where(and(eq(meetingPeople.meetingId, meeting.id), eq(meetingPeople.role, 'informed')));
       const fresh = await meetingOf(meeting.id);
       const people = await db.select({ id: meetingPeople.employeeId }).from(meetingPeople).where(eq(meetingPeople.meetingId, meeting.id));
       await notifyMeeting(people.map((p) => p.id).filter((p) => p !== viewer.id), {
@@ -902,10 +1124,17 @@ async function finalize(meeting: MeetingRow, viewer: SessionUser, s: MeetingSett
       linkId: 'mine',
     }, s);
   }
-  const people = await db.select({ id: meetingPeople.employeeId }).from(meetingPeople).where(eq(meetingPeople.meetingId, meeting.id));
-  await notifyMeeting(people.map((p) => p.id).filter((p) => p !== viewer.id && !byResponder.has(p ?? '')), {
+  const people = await db.select({ id: meetingPeople.employeeId, role: meetingPeople.role }).from(meetingPeople).where(eq(meetingPeople.meetingId, meeting.id));
+  const others = people.filter((p) => p.id && p.id !== viewer.id && !byResponder.has(p.id));
+  await notifyMeeting(others.filter((p) => p.role === 'attendee').map((p) => p.id), {
     title: `صورت‌جلسهٔ ${meeting.number} نهایی شد`,
     message: shorten(meeting.title, 120),
+    linkId: meeting.id,
+  }, s);
+  // «رونوشت»: they read it and say so, like a circular.
+  await notifyMeeting(others.filter((p) => p.role === 'informed').map((p) => p.id), {
+    title: `رونوشت صورت‌جلسهٔ ${meeting.number} برای مطالعهٔ شما`,
+    message: `«${shorten(meeting.title, 100)}» را بخوانید و «خواندم» را بزنید.`,
     linkId: meeting.id,
   }, s);
   await audit(viewer, { action: 'update', entity: 'meeting', id: meeting.id, title: `${meeting.number} ${meeting.title}`, detail: 'نهایی شد' });
@@ -949,7 +1178,7 @@ meetingsRouter.post(
       await db.update(meetingActionOwners).set({ status: 'cancelled', updatedAt: new Date() }).where(inArray(meetingActionOwners.id, open.map((o) => o.id)));
       await db.insert(meetingActionEvents).values(open.map((o) => ({ id: newId('me'), ownerId: o.id, actorId: viewer.id, kind: 'cancelled', reason: `لغو جلسه: ${why}` })));
     }
-    if (meeting.status !== 'draft') {
+    if (meeting.status !== 'draft' || meeting.invitedAt) {
       const people = await db.select({ id: meetingPeople.employeeId }).from(meetingPeople).where(eq(meetingPeople.meetingId, meeting.id));
       await notifyMeeting([...people.map((p) => p.id), ...open.map((o) => o.responderId)].filter((p) => p !== viewer.id), {
         title: `جلسهٔ ${meeting.number} لغو شد`,
@@ -1028,6 +1257,92 @@ meetingsRouter.delete(
     await audit(viewer, { action: 'delete', entity: 'meeting', id: meeting.id, title: `${meeting.number} ${meeting.title}` });
     signalMeeting([viewer.id]);
     res.json({ ok: true });
+  }),
+);
+
+// ── Invitation, calendar and «رونوشت» ──────────────────────────────────────────────────────────────
+
+/** The meeting as an .ics file for Outlook or a phone calendar. */
+meetingsRouter.get(
+  '/meetings/:id/ics',
+  route(async (req, res) => {
+    const viewer = currentUser(req);
+    const meeting = await meetingOf(String(req.params.id));
+    const { access } = await accessFor(viewer, meeting);
+    if (!access.view || !meeting.date) throw new HttpError(404, 'جلسه پیدا نشد.');
+    const ics = eventToIcs({
+      id: meeting.id,
+      title: meeting.title,
+      date: meeting.date,
+      time: meeting.startTime,
+      endTime: meeting.endTime,
+      location: [meeting.place, meeting.location].filter(Boolean).join('، '),
+      description: access.full ? meeting.agenda : '',
+      url: `${config.appUrl.replace(/\/$/, '')}/#meetings/${meeting.id}`,
+    });
+    res.type('text/calendar; charset=utf-8');
+    res.attachment(`${meeting.title.replace(/[\\/:*?"<>|]+/g, ' ').trim() || 'meeting'}.ics`);
+    res.send(ics);
+  }),
+);
+
+/** Invites the attendees: the meeting goes on their calendars and they say whether they come. Sent again after a change. */
+meetingsRouter.post(
+  '/meetings/:id/invite',
+  route(async (req, res) => {
+    const viewer = currentUser(req);
+    const meeting = await meetingOf(String(req.params.id));
+    const { access } = await accessFor(viewer, meeting);
+    if (!access.edit || meeting.status !== 'draft') throw new HttpError(403, 'فقط دبیر پیش از برگزاری جلسه دعوت می‌فرستد.');
+    if (!meeting.date || meeting.date < toJalali(new Date())) throw new HttpError(400, 'دعوت فقط برای جلسه‌ای است که هنوز برگزار نشده؛ تاریخ را درست کنید.');
+    const people = await db.select().from(meetingPeople).where(and(eq(meetingPeople.meetingId, meeting.id), eq(meetingPeople.role, 'attendee')));
+    const invitees = people.filter((p) => p.employeeId && p.employeeId !== viewer.id);
+    if (invitees.length === 0) throw new HttpError(400, 'شرکت‌کننده‌ای با حساب پرتال در فهرست نیست؛ اول حاضران را اضافه کنید.');
+    const again = Boolean(meeting.invitedAt);
+    await db.update(meetings).set({ invitedAt: new Date(), updatedAt: new Date() }).where(eq(meetings.id, meeting.id));
+    const s = await loadMeetingSettings();
+    await notifyMeeting(invitees.map((p) => p.employeeId), {
+      title: again ? `جلسهٔ «${shorten(meeting.title, 50)}» تغییر کرد` : `دعوت به جلسه: ${shorten(meeting.title, 60)}`,
+      message: `${meetingWhen(meeting)}. ${again ? 'زمان و دستور جلسه را دوباره ببینید و اگر لازم است پاسختان را عوض کنید.' : 'شرکت می‌کنید یا نه؟ جلسه به تقویم پرتال شما اضافه شد.'}`,
+      linkId: meeting.id,
+    }, s);
+    await audit(viewer, { action: 'update', entity: 'meeting', id: meeting.id, title: `${meeting.number} ${meeting.title}`, detail: again ? 'دعوت دوباره' : 'دعوت حاضران' });
+    signalMeeting([viewer.id, ...invitees.map((p) => p.employeeId)]);
+    res.json(await fullMeeting(viewer, await meetingOf(meeting.id)));
+  }),
+);
+
+meetingsRouter.post(
+  '/meetings/:id/rsvp',
+  route(async (req, res) => {
+    const viewer = currentUser(req);
+    const meeting = await meetingOf(String(req.params.id));
+    const { attending } = parse(z.object({ attending: z.boolean() }), req.body);
+    const [row] = await db.select().from(meetingPeople).where(and(eq(meetingPeople.meetingId, meeting.id), eq(meetingPeople.employeeId, viewer.id), eq(meetingPeople.role, 'attendee')));
+    if (!row || !meeting.invitedAt) throw new HttpError(403, 'شما به این جلسه دعوت نشده‌اید.');
+    if (meeting.status === 'cancelled' || !meeting.date || meeting.date < toJalali(new Date())) throw new HttpError(400, 'زمان پاسخ به این دعوت گذشته است.');
+    const answer = attending ? 'yes' : 'no';
+    await db.update(meetingPeople).set({ rsvp: answer }).where(eq(meetingPeople.id, row.id));
+    if (!attending && row.rsvp !== 'no') {
+      await notifyMeeting([meeting.secretaryId].filter((x) => x !== viewer.id), { title: `${fullName(viewer)} در جلسهٔ «${shorten(meeting.title, 50)}» شرکت نمی‌کند`, message: meetingWhen(meeting), linkId: meeting.id });
+    }
+    signalMeeting([viewer.id, meeting.secretaryId]);
+    res.json(await fullMeeting(viewer, await meetingOf(meeting.id)));
+  }),
+);
+
+/** «رونوشت»: the person who only received the minutes confirms they read them. */
+meetingsRouter.post(
+  '/meetings/:id/read',
+  route(async (req, res) => {
+    const viewer = currentUser(req);
+    const meeting = await meetingOf(String(req.params.id));
+    if (meeting.status !== 'final') throw new HttpError(400, 'صورت‌جلسه هنوز نهایی نشده است.');
+    const [row] = await db.select().from(meetingPeople).where(and(eq(meetingPeople.meetingId, meeting.id), eq(meetingPeople.employeeId, viewer.id), eq(meetingPeople.role, 'informed')));
+    if (!row) throw new HttpError(403, 'رونوشت این صورت‌جلسه برای شما نیست.');
+    if (!row.readAt) await db.update(meetingPeople).set({ readAt: new Date() }).where(eq(meetingPeople.id, row.id));
+    signalMeeting([viewer.id, meeting.secretaryId]);
+    res.json(await fullMeeting(viewer, await meetingOf(meeting.id)));
   }),
 );
 
