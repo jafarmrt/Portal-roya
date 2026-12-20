@@ -1,0 +1,305 @@
+import { and, eq, inArray, or } from 'drizzle-orm';
+import { addJalaliDays } from '../shared/todos.js';
+import { jalaliToDate, toJalali, toPersianDigits } from '../shared/jalali.js';
+import { LATE_WINDOW_DAYS, type MeetingSettings, meetingSettings, shorten } from '../shared/meetings.js';
+import { managerOf, unitHeads } from '../shared/profile.js';
+import { featureVisible } from '../shared/features.js';
+import { normalizeForSearch } from '../shared/search.js';
+import type { SessionUser } from './auth.js';
+import { can } from './auth.js';
+import { db } from './db/index.js';
+import { departmentPages, employees, meetingActionOwners, meetingDecisions, meetingItems, meetingPeople, meetings, settings } from './db/schema.js';
+import { signalUser } from './events.js';
+import { featureConfig } from './features.js';
+import { createNotifications, type NotificationInput } from './notify.js';
+import { fullName } from './serializers.js';
+
+// The rules of «صورت‌جلسات» shared by its routes, its import and the scheduler: who sees and changes a
+// meeting, and the reminders of actions.
+
+export type MeetingRow = typeof meetings.$inferSelect;
+export type OwnerRow = typeof meetingActionOwners.$inferSelect;
+
+export async function loadMeetingSettings(): Promise<MeetingSettings> {
+  const [row] = await db.select({ meetings: settings.meetings }).from(settings).where(eq(settings.id, 'global'));
+  return meetingSettings(row?.meetings);
+}
+
+export const canManageMeetings = (viewer: Pick<SessionUser, 'permissions'>) => can(viewer, 'meetings.manage');
+
+/** What the viewer is in a meeting. */
+export interface Involvement {
+  secretary: boolean;
+  chair: boolean;
+  creator: boolean;
+  /** On the list of the meeting (present, absent or «رونوشت»). */
+  listed: boolean;
+  /** Answers one of its actions. */
+  responder: boolean;
+}
+
+export async function involvementOf(viewerId: string, meeting: MeetingRow): Promise<Involvement> {
+  const [listed, responder] = await Promise.all([
+    db.select({ id: meetingPeople.id }).from(meetingPeople).where(and(eq(meetingPeople.meetingId, meeting.id), eq(meetingPeople.employeeId, viewerId))).limit(1),
+    db
+      .select({ id: meetingActionOwners.id })
+      .from(meetingActionOwners)
+      .where(and(eq(meetingActionOwners.meetingId, meeting.id), or(eq(meetingActionOwners.responderId, viewerId), eq(meetingActionOwners.employeeId, viewerId))))
+      .limit(1),
+  ]);
+  return {
+    secretary: meeting.secretaryId === viewerId,
+    chair: meeting.chairId === viewerId,
+    creator: meeting.createdById === viewerId,
+    listed: listed.length > 0,
+    responder: responder.length > 0,
+  };
+}
+
+export interface MeetingAccess {
+  view: boolean;
+  /** Sees the whole minutes; otherwise only the actions that are theirs. */
+  full: boolean;
+  edit: boolean;
+  finalize: boolean;
+}
+
+/**
+ * A draft is the secretary's (and the chair's and its writer's). Once sent, everyone on its list and everyone
+ * answering one of its actions sees it; the person in charge of the module sees every meeting that is not
+ * confidential. Someone who only answers an action sees the whole minutes unless it is confidential or the
+ * setting says otherwise.
+ */
+export function accessOf(viewer: SessionUser, meeting: MeetingRow, inv: Involvement, s: MeetingSettings): MeetingAccess {
+  const manager = canManageMeetings(viewer) && !meeting.confidential;
+  const own = inv.secretary || inv.chair || inv.creator;
+  const draft = meeting.status === 'draft';
+  const view = own || manager || (!draft && (inv.listed || inv.responder));
+  const full = own || manager || inv.listed || (!draft && inv.responder && s.ownersSeeMinutes && !meeting.confidential);
+  const open = meeting.status !== 'cancelled';
+  return {
+    view,
+    full: view && full,
+    edit: open && (inv.secretary || (draft && inv.creator) || manager),
+    finalize: open && meeting.status !== 'final' && (inv.secretary || inv.chair || manager),
+  };
+}
+
+/** Active colleagues with an account who see «صورت‌جلسات» (while it is in preview, only the pilot group). */
+export async function meetingPeopleIds() {
+  const config = await featureConfig();
+  const people = await db
+    .select({ id: employees.id, role: employees.role })
+    .from(employees)
+    .where(and(eq(employees.isActive, true), eq(employees.hasAccount, true)));
+  return new Set(people.filter((p) => featureVisible(config, 'meetings', p)).map((p) => p.id));
+}
+
+/** Notifications of the module, by email too when the setting says so. */
+export async function notifyMeeting(userIds: (string | null | undefined)[], input: Omit<NotificationInput, 'type' | 'linkTab'> & { linkId?: string }, s?: MeetingSettings) {
+  const ids = [...new Set(userIds.filter((id): id is string => Boolean(id)))];
+  if (ids.length === 0) return;
+  const visible = await meetingPeopleIds();
+  const to = ids.filter((id) => visible.has(id));
+  if (to.length === 0) return;
+  const settingsNow = s ?? (await loadMeetingSettings());
+  await createNotifications(to, { ...input, type: 'meeting', linkTab: 'meetings' }, { email: settingsNow.email });
+  for (const id of to) signalUser(id, 'meetings');
+}
+
+export const signalMeeting = (userIds: (string | null | undefined)[]) => {
+  for (const id of new Set(userIds)) if (id) signalUser(id, 'meetings');
+};
+
+/** Whole days from one Jalali date to another (negative when `to` is earlier). */
+export function daysBetween(from: string, to: string) {
+  const a = jalaliToDate(from);
+  const b = jalaliToDate(to);
+  if (!a || !b) return 0;
+  return Math.round((b.getTime() - a.getTime()) / 86_400_000);
+}
+
+/** The head of every unit, from the units' pages. */
+export async function headsByUnit() {
+  return unitHeads(await db.select({ department: departmentPages.department, headId: departmentPages.headId }).from(departmentPages));
+}
+
+/** The text a search looks through: everything written in the meeting. */
+export async function refreshSearchText(meetingId: string) {
+  const [meeting] = await db.select().from(meetings).where(eq(meetings.id, meetingId));
+  if (!meeting) return;
+  const [people, decisions, owners] = await Promise.all([
+    db
+      .select({ guest: meetingPeople.guestName, first: employees.firstName, last: employees.lastName })
+      .from(meetingPeople)
+      .leftJoin(employees, eq(employees.id, meetingPeople.employeeId))
+      .where(eq(meetingPeople.meetingId, meetingId)),
+    db.select({ text: meetingDecisions.text, tags: meetingDecisions.tags }).from(meetingDecisions).where(eq(meetingDecisions.meetingId, meetingId)),
+    db.select({ label: meetingActionOwners.label, result: meetingActionOwners.result }).from(meetingActionOwners).where(eq(meetingActionOwners.meetingId, meetingId)),
+  ]);
+  const items = await db.select({ title: meetingItems.title, discussion: meetingItems.discussion }).from(meetingItems).where(eq(meetingItems.meetingId, meetingId));
+  const text = [
+    meeting.number,
+    meeting.title,
+    meeting.party,
+    meeting.location,
+    meeting.place,
+    meeting.hostDepartment,
+    meeting.agenda,
+    ...items.flatMap((i) => [i.title, i.discussion]),
+    ...decisions.flatMap((d) => [d.text, ...d.tags]),
+    ...owners.flatMap((o) => [o.label, o.result]),
+    ...people.map((p) => p.guest || `${p.first ?? ''} ${p.last ?? ''}`),
+  ]
+    .filter(Boolean)
+    .join(' \n ');
+  await db.update(meetings).set({ searchText: normalizeForSearch(text).replace(/\s+/g, ' ').trim() }).where(eq(meetings.id, meetingId));
+}
+
+// ── Reminders ───────────────────────────────────────────────────────────────────────────────────────
+
+type ReminderKind = 'before' | 'due' | 'late' | 'manager';
+
+interface Due {
+  owner: OwnerRow;
+  meeting: Pick<MeetingRow, 'id' | 'number' | 'title' | 'secretaryId'>;
+  decision: string;
+}
+
+/** The reminder keys an open action is owed today, oldest step first. */
+export function remindersOwed(due: string, today: string, s: MeetingSettings, sent: readonly string[]): { key: string; kind: ReminderKind }[] {
+  const owed: { key: string; kind: ReminderKind }[] = [];
+  const late = daysBetween(due, today);
+  for (const d of s.remindBeforeDays) if (late === -d) owed.push({ key: `b${d}:${due}`, kind: 'before' });
+  if (late === 0) owed.push({ key: `d:${due}`, kind: 'due' });
+  if (late > 0 && late <= LATE_WINDOW_DAYS) {
+    if (late >= Math.max(1, s.secretaryAfterDays)) owed.push({ key: `s:${due}`, kind: 'late' });
+    if (s.managerAfterDays > 0 && late >= s.managerAfterDays) owed.push({ key: `m:${due}`, kind: 'manager' });
+  }
+  return owed.filter((o) => !sent.includes(o.key));
+}
+
+const actionLine = (d: Due) => `${shorten(d.decision, 70)} (جلسهٔ ${d.meeting.number || d.meeting.title})`;
+
+/**
+ * Before the due date, on it and after it: the person who answers an open action is reminded, and when it
+ * stays unanswered the secretary and then the person's manager are told. Each person gets one notification
+ * a step, however many actions it covers. Runs every minute; each reminder is claimed before it is sent.
+ */
+export async function processMeetingReminders(now = new Date()) {
+  const s = await loadMeetingSettings();
+  if (now.getHours() < s.remindHour) return 0;
+  const today = toJalali(now);
+  const rows = await db
+    .select({ owner: meetingActionOwners, meeting: { id: meetings.id, number: meetings.number, title: meetings.title, secretaryId: meetings.secretaryId }, decision: meetingDecisions.text })
+    .from(meetingActionOwners)
+    .innerJoin(meetings, eq(meetings.id, meetingActionOwners.meetingId))
+    .innerJoin(meetingDecisions, eq(meetingDecisions.id, meetingActionOwners.decisionId))
+    .where(and(eq(meetings.status, 'final'), eq(meetingActionOwners.status, 'open')));
+  const owed = new Map<ReminderKind, Map<string, Due[]>>();
+  const add = (kind: ReminderKind, userId: string | null | undefined, d: Due) => {
+    if (!userId) return;
+    const byUser = owed.get(kind) ?? new Map<string, Due[]>();
+    byUser.set(userId, [...(byUser.get(userId) ?? []), d]);
+    owed.set(kind, byUser);
+  };
+  let heads: Map<string, string> | null = null;
+  for (const row of rows) {
+    const due = row.owner.dueDate;
+    if (!due || !row.owner.responderId) continue;
+    const keys = remindersOwed(due, today, s, row.owner.reminded);
+    if (keys.length === 0) continue;
+    // Claimed first, so a second tick or a restart does not remind twice.
+    const [claimed] = await db
+      .update(meetingActionOwners)
+      .set({ reminded: [...row.owner.reminded, ...keys.map((k) => k.key)], updatedAt: new Date() })
+      .where(and(eq(meetingActionOwners.id, row.owner.id), eq(meetingActionOwners.updatedAt, row.owner.updatedAt), eq(meetingActionOwners.status, 'open')))
+      .returning({ id: meetingActionOwners.id });
+    if (!claimed) continue;
+    const d: Due = row;
+    for (const { kind } of keys) {
+      if (kind === 'manager') {
+        heads ??= await headsByUnit();
+        const [person] = await db.select({ id: employees.id, directManagerId: employees.directManagerId, department: employees.department }).from(employees).where(eq(employees.id, row.owner.responderId));
+        const manager = person ? managerOf(person, heads) : null;
+        if (manager && manager.id !== row.meeting.secretaryId) add('manager', manager.id, d);
+      } else {
+        add(kind, row.owner.responderId, d);
+        if (kind === 'late' && row.meeting.secretaryId && row.meeting.secretaryId !== row.owner.responderId) add('late', row.meeting.secretaryId, d);
+      }
+    }
+  }
+  let sent = 0;
+  for (const [kind, byUser] of owed) {
+    for (const [userId, list] of byUser) {
+      const one = list.length === 1 ? list[0] : null;
+      const mine = list.every((d) => d.owner.responderId === userId);
+      const count = toPersianDigits(list.length);
+      const title =
+        kind === 'before'
+          ? one ? `موعد اقدام نزدیک است: ${shorten(one.decision, 50)}` : `موعد ${count} اقدام صورت‌جلسه نزدیک است`
+          : kind === 'due'
+            ? one ? `امروز موعد اقدام است: ${shorten(one.decision, 50)}` : `امروز موعد ${count} اقدام صورت‌جلسه است`
+            : kind === 'late'
+              ? mine
+                ? one ? `موعد اقدام گذشت: ${shorten(one.decision, 50)}` : `موعد ${count} اقدام صورت‌جلسه گذشت`
+                : `${count} اقدام از جلسه‌های شما بی‌پاسخ مانده است`
+              : `${count} اقدام عقب‌افتادهٔ همکارانتان`;
+      const ask = 'بگویید انجام شد یا نه؛ اگر انجام نشده، دلیل و تاریخ تازه را بنویسید.';
+      const message =
+        kind === 'due' || (kind === 'late' && mine)
+          ? `${one ? actionLine(one) : list.map(actionLine).join('، ')}. ${ask}`
+          : list.map(actionLine).join('، ');
+      await notifyMeeting([userId], { title, message: shorten(message, 400), ...(one ? { linkId: `action:${one.owner.id}` } : { linkId: kind === 'before' || kind === 'due' || mine ? 'mine' : 'followup' }) }, s);
+      sent++;
+    }
+  }
+  return sent;
+}
+
+/**
+ * When the time to approve the minutes runs out, silence counts as approval and the secretary is told the
+ * minutes can be made final.
+ */
+export async function processMeetingReviews(now = new Date()) {
+  const today = toJalali(now);
+  const due = await db.select().from(meetings).where(eq(meetings.status, 'review'));
+  let told = 0;
+  for (const m of due) {
+    if (m.readyNotifiedAt || !m.approvalDeadline || m.approvalDeadline >= today) continue;
+    const [claimed] = await db
+      .update(meetings)
+      .set({ readyNotifiedAt: now })
+      .where(and(eq(meetings.id, m.id), eq(meetings.status, 'review')))
+      .returning({ id: meetings.id });
+    if (!claimed) continue;
+    await db
+      .update(meetingPeople)
+      .set({ approval: 'approved', answeredAt: now })
+      .where(and(eq(meetingPeople.meetingId, m.id), eq(meetingPeople.approval, 'pending')));
+    const comments = await db.select({ id: meetingPeople.id }).from(meetingPeople).where(and(eq(meetingPeople.meetingId, m.id), eq(meetingPeople.approval, 'commented')));
+    await notifyMeeting([m.secretaryId], {
+      title: comments.length ? `مهلت تأیید صورت‌جلسهٔ ${m.number} تمام شد و نظرهایی مانده است` : `صورت‌جلسهٔ ${m.number} آمادهٔ نهایی شدن است`,
+      message: comments.length
+        ? 'مهلت تأیید حاضران تمام شد. نظرهای حاضران را ببینید، صورت‌جلسه را اصلاح کنید و نهایی کنید.'
+        : 'مهلت تأیید حاضران تمام شد و کسی نظری نداد؛ صورت‌جلسه را نهایی کنید تا اقدام‌ها به مسئولانشان برسد.',
+      linkId: m.id,
+    });
+    told++;
+  }
+  return told;
+}
+
+/** «امروز» plus days, for the review deadline. */
+export const reviewDeadline = (s: MeetingSettings, now = new Date()) => addJalaliDays(toJalali(now), s.approvalDays);
+
+/** Names of colleagues by id. */
+export async function namesOf(ids: (string | null | undefined)[]) {
+  const list = [...new Set(ids.filter((id): id is string => Boolean(id)))];
+  if (list.length === 0) return new Map<string, { id: string; name: string; avatarUrl: string; position: string; department: string }>();
+  const rows = await db
+    .select({ id: employees.id, firstName: employees.firstName, lastName: employees.lastName, avatarUrl: employees.avatarUrl, position: employees.position, department: employees.department })
+    .from(employees)
+    .where(inArray(employees.id, list));
+  return new Map(rows.map((r) => [r.id, { id: r.id, name: fullName(r), avatarUrl: r.avatarUrl, position: r.position, department: r.department }]));
+}

@@ -161,25 +161,53 @@ function columnIndex(ref: string) {
 }
 
 function readXlsx(buffer: Buffer): string[][] {
+  const sheets = readXlsxSheets(buffer, true);
+  if (sheets.length === 0) throw new SpreadsheetError('برگهٔ اول فایل اکسل پیدا نشد.');
+  return sheets[0].rows;
+}
+
+/**
+ * Every sheet of a workbook (or only the first), in workbook order, with its name. Dates stay as Excel
+ * stores them (a serial day number); the reader that knows a column holds dates turns them into dates.
+ */
+export function readWorkbook(buffer: Buffer, filename: string): { name: string; rows: string[][] }[] {
+  const isZip = buffer.length > 4 && buffer.readUInt32LE(0) === 0x04034b50;
+  if (isZip) return readXlsxSheets(buffer, false);
+  if (/\.xls$/i.test(filename)) {
+    throw new SpreadsheetError('فرمت قدیمی xls پشتیبانی نمی‌شود؛ فایل را در اکسل با فرمت xlsx یا CSV ذخیره کنید.');
+  }
+  return [{ name: filename.replace(/\.[^.]+$/, ''), rows: parseCsv(decodeText(buffer)) }];
+}
+
+function readXlsxSheets(buffer: Buffer, firstOnly: boolean): { name: string; rows: string[][] }[] {
   const files = unzip(buffer, (name) => /^xl\/(workbook\.xml|_rels\/workbook\.xml\.rels|sharedStrings\.xml|worksheets\/[^/]+\.xml)$/.test(name));
   const workbook = files.get('xl/workbook.xml');
   if (!workbook) throw new SpreadsheetError('این فایل، فایل اکسل (xlsx) معتبری نیست.');
-
-  // The first sheet in workbook order, resolved through the relationships file.
-  let sheetPath = 'xl/worksheets/sheet1.xml';
-  const firstSheetRel = /<sheet\b[^>]*\br:id="([^"]+)"/.exec(workbook)?.[1];
   const rels = files.get('xl/_rels/workbook.xml.rels') ?? '';
+  const targets = new Map<string, string>();
   for (const rel of rels.matchAll(/<Relationship\b[^>]*>/g)) {
-    if (rel[0].includes(`Id="${firstSheetRel}"`)) {
-      const target = /Target="([^"]+)"/.exec(rel[0])?.[1] ?? '';
-      sheetPath = target.startsWith('/') ? target.slice(1) : `xl/${target}`;
-    }
+    const id = /\bId="([^"]+)"/.exec(rel[0])?.[1];
+    const target = /Target="([^"]+)"/.exec(rel[0])?.[1] ?? '';
+    if (id) targets.set(id, target.startsWith('/') ? target.slice(1) : `xl/${target}`);
   }
-  const sheet = files.get(sheetPath);
-  if (!sheet) throw new SpreadsheetError('برگهٔ اول فایل اکسل پیدا نشد.');
-
   const shared = [...(files.get('xl/sharedStrings.xml') ?? '').matchAll(/<si>([\s\S]*?)<\/si>/g)].map((m) => textRuns(m[1]));
+  const sheets: { name: string; rows: string[][] }[] = [];
+  const declared = [...workbook.matchAll(/<sheet\b[^>]*>/g)].map((m) => ({
+    name: decodeXml(/\bname="([^"]*)"/.exec(m[0])?.[1] ?? ''),
+    rel: /\br:id="([^"]+)"/.exec(m[0])?.[1] ?? '',
+  }));
+  if (declared.length === 0) declared.push({ name: 'Sheet1', rel: '' });
+  for (const [index, entry] of declared.entries()) {
+    const path = targets.get(entry.rel) ?? `xl/worksheets/sheet${index + 1}.xml`;
+    const sheet = files.get(path);
+    if (!sheet) continue;
+    sheets.push({ name: entry.name, rows: sheetRows(sheet, shared) });
+    if (firstOnly) break;
+  }
+  return sheets;
+}
 
+function sheetRows(sheet: string, shared: string[]): string[][] {
   const rows: string[][] = [];
   for (const rowMatch of sheet.matchAll(/<row\b([^>]*)>([\s\S]*?)<\/row>/g)) {
     const rowNumber = Number(/\br="(\d+)"/.exec(rowMatch[1])?.[1] ?? rows.length + 1);

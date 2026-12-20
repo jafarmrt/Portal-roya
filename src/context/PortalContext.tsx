@@ -70,6 +70,8 @@ export const THANKS_EVENT = 'portal:thanks';
 export const RECRUITMENT_EVENT = 'portal:recruitment';
 /** «اداری و منابع انسانی» keeps its own lists (src/components/hr/hrStore.ts). */
 export const HR_EVENT = 'portal:hr';
+/** «صورت‌جلسات» keeps its own lists (src/components/meetings/meetingsStore.ts). */
+export const MEETINGS_EVENT = 'portal:meetings';
 /** Pages spread their refetches after a live signal over this long, so they do not all ask at once. */
 const LIVE_SPREAD_MS = 800;
 // Inside or outside the company is checked again this often while the page is open (see below).
@@ -367,7 +369,7 @@ const PortalContext = createContext<PortalContextType | undefined>(undefined);
 
 const VALID_TABS: ActiveTab[] = [
   'dashboard', 'polls', 'colleagues', 'orgchart', 'departments', 'search', 'news', 'documents', 'guides',
-  'training', 'calendar', 'notifications', 'systems', 'reports', 'people', 'admin', 'audit', 'suggestions', 'todos', 'tasks', 'thanks', 'thanks-admin', 'day-admin', 'event', 'recruitment', 'hr',
+  'training', 'calendar', 'notifications', 'systems', 'reports', 'people', 'admin', 'audit', 'suggestions', 'todos', 'tasks', 'thanks', 'thanks-admin', 'day-admin', 'event', 'recruitment', 'hr', 'meetings',
 ];
 
 /** Ids in the address are encoded, since a department's page is named by the department. */
@@ -719,6 +721,7 @@ export const PortalProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         // «جذب و استخدام» keeps its own lists (src/components/recruitment/recruitmentStore.ts).
         if (resource === 'recruitment') window.dispatchEvent(new Event(RECRUITMENT_EVENT));
         if (resource === 'hr') window.dispatchEvent(new Event(HR_EVENT));
+        if (resource === 'meetings') window.dispatchEvent(new Event(MEETINGS_EVENT));
         if (resource in loaders) refreshSoon(resource as Resource);
       } catch {
         // Ignore malformed events.

@@ -39,6 +39,7 @@ import type {
 import type { RecognitionTutorial } from '../../shared/recognitionTutorial.js';
 import type { BatchStatus, Delegation, HrAction, HrFormId, HrSettings, HrStatus, HrStep, StoredOrgStructure } from '../../shared/hrServices.js';
 import type { CaseFormId, CaseRoles, CaseSignature, CaseStatus, CaseValues } from '../../shared/hrCases.js';
+import type { ActionStatus, Approval, Attendance, MeetingKind, MeetingRole, MeetingSettings, MeetingStatus, OwnerKind } from '../../shared/meetings.js';
 import type { MonthlySummary } from '../../shared/reports.js';
 import type { EntryKind, EventEffects, EventLimits, EventOverall, EventPhase, EventStatus, EventTheme, Format, IdeaKind, QuizState, RankBy, ScheduleItem, Scoring, ScreenState, StagePolicy, TieRule, WishStatus } from '../../shared/specialEvents.js';
 import type { SuggestionBoxNames } from '../../shared/suggestions.js';
@@ -844,6 +845,8 @@ export const settings = pgTable('settings', {
   hrServices: jsonb('hr_services').$type<Partial<HrSettings> & { lastListReminder?: string; delegations?: Delegation[] }>().notNull().default({}),
   /** «ویژهٔ مدیران»: the roles only the managers' forms need (clearance units, committee); see shared/hrCases.ts. */
   hrCaseRoles: jsonb('hr_case_roles').$type<Partial<CaseRoles>>().notNull().default({}),
+  /** «صورت‌جلسات»: reminder days, extension and approval rules, number formats ({} = the defaults, see shared/meetings.ts). */
+  meetings: jsonb('meetings').$type<Partial<MeetingSettings>>().notNull().default({}),
 });
 
 /** Who created, changed or deleted what in the portal's content, accounts and settings, for the admin. */
@@ -2272,3 +2275,190 @@ export const hrRatings = pgTable(
   },
   (t) => [index('hr_ratings_form_idx').on(t.form)],
 );
+
+/** A file kept with a meeting: the signed scan of its minutes, a presentation, a photo. */
+export interface MeetingFile {
+  name: string;
+  url: string;
+  size: number;
+  mimeType: string;
+}
+
+/** An Excel import of earlier minutes (shared/meetings.ts): its preview until it is committed, then its counts. */
+export const meetingImports = pgTable('meeting_imports', {
+  id: text('id').primaryKey(),
+  createdById: text('created_by_id').references(() => employees.id, { onDelete: 'set null' }),
+  fileNames: text('file_names').array().notNull().default([]),
+  // The parsed files (server/meetingsImport.ts `ImportPreview`) while it waits to be committed.
+  preview: jsonb('preview').$type<unknown>(),
+  status: text('status').$type<'preview' | 'committed' | 'undone'>().notNull().default('preview'),
+  meetingCount: integer('meeting_count').notNull().default(0),
+  actionCount: integer('action_count').notNull().default(0),
+  committedAt: timestamp('committed_at', { withTimezone: true }),
+  undoneAt: timestamp('undone_at', { withTimezone: true }),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+});
+
+/**
+ * «صورت‌جلسات»: one meeting and its minutes. Internal and external meetings are numbered apart (`seq` runs
+ * per kind and Jalali year; `number` is what is shown, e.g. 5001 or 1405-01).
+ */
+export const meetings = pgTable(
+  'meetings',
+  {
+    id: text('id').primaryKey(),
+    kind: text('kind').$type<MeetingKind>().notNull(),
+    year: integer('year').notNull(),
+    seq: integer('seq'),
+    number: text('number').notNull().default(''),
+    title: text('title').notNull(),
+    date: text('date'), // Jalali YYYY/MM/DD
+    startTime: text('start_time'),
+    endTime: text('end_time'),
+    // The branch or site it was held in (the portal's locations: Tehran, Mashhad…).
+    location: text('location').notNull().default(''),
+    // The room, address or online link.
+    place: text('place').notNull().default(''),
+    hostDepartment: text('host_department').notNull().default(''),
+    // External meetings: the other company or person.
+    party: text('party').notNull().default(''),
+    agenda: text('agenda').notNull().default(''),
+    secretaryId: text('secretary_id').references(() => employees.id, { onDelete: 'set null' }),
+    chairId: text('chair_id').references(() => employees.id, { onDelete: 'set null' }),
+    createdById: text('created_by_id').references(() => employees.id, { onDelete: 'set null' }),
+    status: text('status').$type<MeetingStatus>().notNull().default('draft'),
+    confidential: boolean('confidential').notNull().default(false),
+    /** While the minutes wait for the attendees: the last day to answer (Jalali); silence after it counts as approval. */
+    approvalDeadline: text('approval_deadline'),
+    /** The secretary has been told that every attendee answered (or the time ran out). */
+    readyNotifiedAt: timestamp('ready_notified_at', { withTimezone: true }),
+    sentAt: timestamp('sent_at', { withTimezone: true }),
+    finalizedAt: timestamp('finalized_at', { withTimezone: true }),
+    files: jsonb('files').$type<MeetingFile[]>().notNull().default([]),
+    // Everything a search looks through, normalized (shared/search.ts).
+    searchText: text('search_text').notNull().default(''),
+    importId: text('import_id').references(() => meetingImports.id, { onDelete: 'set null' }),
+    // The previous versions of final minutes that were corrected, with the reason (newest last).
+    revisions: jsonb('revisions').$type<{ at: string; byId: string; reason: string; snapshot: unknown }[]>().notNull().default([]),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    index('meetings_kind_year_idx').on(t.kind, t.year),
+    index('meetings_status_idx').on(t.status),
+    index('meetings_import_idx').on(t.importId),
+  ],
+);
+
+/** The people of a meeting: attendees (present or not) and those who only receive the minutes. */
+export const meetingPeople = pgTable(
+  'meeting_people',
+  {
+    id: text('id').primaryKey(),
+    meetingId: text('meeting_id').notNull().references(() => meetings.id, { onDelete: 'cascade' }),
+    employeeId: text('employee_id').references(() => employees.id, { onDelete: 'cascade' }),
+    // Someone without a portal account (a guest from the other company): name and organisation.
+    guestName: text('guest_name').notNull().default(''),
+    role: text('role').$type<MeetingRole>().notNull().default('attendee'),
+    attendance: text('attendance').$type<Attendance>().notNull().default('present'),
+    approval: text('approval').$type<Approval>().notNull().default('none'),
+    comment: text('comment').notNull().default(''),
+    answeredAt: timestamp('answered_at', { withTimezone: true }),
+    order: integer('order').notNull().default(0),
+  },
+  (t) => [index('meeting_people_meeting_idx').on(t.meetingId), index('meeting_people_employee_idx').on(t.employeeId)],
+);
+
+/** A topic of the agenda and what was said about it. */
+export const meetingItems = pgTable(
+  'meeting_items',
+  {
+    id: text('id').primaryKey(),
+    meetingId: text('meeting_id').notNull().references(() => meetings.id, { onDelete: 'cascade' }),
+    order: integer('order').notNull().default(0),
+    title: text('title').notNull().default(''),
+    discussion: text('discussion').notNull().default(''),
+  },
+  (t) => [index('meeting_items_meeting_idx').on(t.meetingId)],
+);
+
+/** A decision of a topic; one that needs follow-up has people responsible (meeting_action_owners). */
+export const meetingDecisions = pgTable(
+  'meeting_decisions',
+  {
+    id: text('id').primaryKey(),
+    meetingId: text('meeting_id').notNull().references(() => meetings.id, { onDelete: 'cascade' }),
+    itemId: text('item_id').references(() => meetingItems.id, { onDelete: 'cascade' }),
+    order: integer('order').notNull().default(0),
+    text: text('text').notNull(),
+    followUp: boolean('follow_up').notNull().default(false),
+    tags: text('tags').array().notNull().default([]),
+    // The row number in the Excel file it came from, for the import's report.
+    sourceRow: text('source_row'),
+  },
+  (t) => [index('meeting_decisions_meeting_idx').on(t.meetingId)],
+);
+
+/**
+ * One person (or unit, or outside party) responsible for a decision, with their own due date and answer.
+ * `responderId` is who answers: the colleague, the unit's head, or the internal follower of an outside party.
+ */
+export const meetingActionOwners = pgTable(
+  'meeting_action_owners',
+  {
+    id: text('id').primaryKey(),
+    decisionId: text('decision_id').notNull().references(() => meetingDecisions.id, { onDelete: 'cascade' }),
+    meetingId: text('meeting_id').notNull().references(() => meetings.id, { onDelete: 'cascade' }),
+    kind: text('kind').$type<OwnerKind>().notNull().default('person'),
+    // What is shown: the colleague's name, the unit, the company.
+    label: text('label').notNull().default(''),
+    employeeId: text('employee_id').references(() => employees.id, { onDelete: 'set null' }),
+    department: text('department').notNull().default(''),
+    responderId: text('responder_id').references(() => employees.id, { onDelete: 'set null' }),
+    originalDue: text('original_due'),
+    dueDate: text('due_date'),
+    status: text('status').$type<ActionStatus>().notNull().default('open'),
+    extensions: integer('extensions').notNull().default(0),
+    // A new date waiting for the secretary's approval, and why.
+    requestedDue: text('requested_due'),
+    requestReason: text('request_reason').notNull().default(''),
+    result: text('result').notNull().default(''),
+    evidence: jsonb('evidence').$type<MeetingFile[]>().notNull().default([]),
+    doneAt: text('done_at'), // Jalali day it was reported done
+    doneOnTime: boolean('done_on_time'),
+    // Reminders already sent, keyed with the due date they were for, so a new date starts them afresh.
+    reminded: text('reminded').array().notNull().default([]),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    index('meeting_action_owners_meeting_idx').on(t.meetingId),
+    index('meeting_action_owners_responder_idx').on(t.responderId),
+    index('meeting_action_owners_status_idx').on(t.status),
+  ],
+);
+
+/** The history of an action: every answer, reason, new date and change. */
+export const meetingActionEvents = pgTable(
+  'meeting_action_events',
+  {
+    id: text('id').primaryKey(),
+    ownerId: text('owner_id').notNull().references(() => meetingActionOwners.id, { onDelete: 'cascade' }),
+    actorId: text('actor_id').references(() => employees.id, { onDelete: 'set null' }),
+    kind: text('kind').notNull(),
+    reason: text('reason').notNull().default(''),
+    oldDue: text('old_due'),
+    newDue: text('new_due'),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index('meeting_action_events_owner_idx').on(t.ownerId)],
+);
+
+/** How a name written in the Excel files was matched, so the next file is matched the same way. */
+export const meetingNameMap = pgTable('meeting_name_map', {
+  name: text('name').primaryKey(),
+  kind: text('kind').$type<OwnerKind | 'ignore'>().notNull(),
+  employeeId: text('employee_id').references(() => employees.id, { onDelete: 'cascade' }),
+  department: text('department').notNull().default(''),
+  label: text('label').notNull().default(''),
+});

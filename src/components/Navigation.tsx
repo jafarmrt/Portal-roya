@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { usePortal } from '../context/PortalContext';
+import { useMeetingsSummary } from './meetings/meetingsStore';
 import { ActiveTab } from '../types';
 import { Avatar } from './common/Avatar';
 import { currentJalaliYear, toPersianDigits, todayJalali } from '../lib/jalali';
@@ -27,6 +28,7 @@ import {
   Library,
   MessageSquareText,
   NotebookPen,
+  ScrollText,
   ClipboardList,
   Sparkles,
   Ellipsis,
@@ -298,6 +300,19 @@ export const Navigation: React.FC<NavigationProps> = ({ isMobileNavOpen, onClose
         badgeColor: 'bg-amber-400 text-amber-950',
         compact: true
       }];
+  // «صورت‌جلسات»: the actions this person answers, and minutes waiting for their approval.
+  const meetingsSummary = useMeetingsSummary();
+  const meetingsWaiting = meetingsSummary ? meetingsSummary.dueToday + meetingsSummary.late + meetingsSummary.toApprove + meetingsSummary.extensionsToDecide : 0;
+  const meetingsItem: NavItem[] = isGuest
+    ? []
+    : [{
+        id: 'meetings',
+        label: 'صورت‌جلسات',
+        icon: <ScrollText className="w-4 h-4" />,
+        badge: meetingsWaiting > 0 ? `${toPersianDigits(meetingsWaiting)} منتظر` : undefined,
+        badgeColor: meetingsSummary && meetingsSummary.late > 0 ? 'bg-red-400 text-red-950' : 'bg-amber-400 text-amber-950',
+        compact: true
+      }];
   // «جذب و استخدام»: only for managers and the people of a request; what waits on them shows as a number.
   // Once «اداری و منابع انسانی» is on it is a tab there, so it has no entry of its own.
   const section = useHrSection();
@@ -424,6 +439,7 @@ export const Navigation: React.FC<NavigationProps> = ({ isMobileNavOpen, onClose
     { kind: 'item', item: calendar },
     ...shown(todosItem).map((item): NavEntry => ({ kind: 'item', item })),
     ...shown(tasksItem).map((item): NavEntry => ({ kind: 'item', item })),
+    ...shown(meetingsItem).map((item): NavEntry => ({ kind: 'item', item })),
     ...shown(thanksItem).map((item): NavEntry => ({ kind: 'item', item })),
     ...shown(suggestions).map((item): NavEntry => ({ kind: 'item', item })),
     ...shown(eventFirst ? [] : eventItem).map((item): NavEntry => ({ kind: 'item', item })),
@@ -454,7 +470,7 @@ export const Navigation: React.FC<NavigationProps> = ({ isMobileNavOpen, onClose
 
   // The phone drawer has room for everything, with management pages under their own heading.
   const mobileSections: { title?: string; items: NavItem[] }[] = [
-    { items: shown([dashboard, ...(eventFirst ? eventItem : []), systems, newsItem, pollsItem, documents, guides, ...colleagueItems, training, calendar, ...hrItem, ...todosItem, ...tasksItem, ...thanksItem, ...suggestions, ...(eventFirst ? [] : eventItem)]) },
+    { items: shown([dashboard, ...(eventFirst ? eventItem : []), systems, newsItem, pollsItem, documents, guides, ...colleagueItems, training, calendar, ...hrItem, ...todosItem, ...tasksItem, ...meetingsItem, ...thanksItem, ...suggestions, ...(eventFirst ? [] : eventItem)]) },
     ...(adminItems.length > 0 ? [{ title: 'مدیریت', items: adminItems }] : []),
   ];
 

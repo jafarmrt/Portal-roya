@@ -50,6 +50,7 @@ const TodosPage = named(() => import('./components/todos/TodosPage'), 'TodosPage
 const TasksPage = named(() => import('./components/tasks/TasksPage'), 'TasksPage');
 const RecruitmentPage = named(() => import('./components/recruitment/RecruitmentPage'), 'RecruitmentPage');
 const HrPage = named(() => import('./components/hr/HrPage'), 'HrPage');
+const MeetingsPage = named(() => import('./components/meetings/MeetingsPage'), 'MeetingsPage');
 const EventPage = named(() => import('./components/event/EventPage'), 'EventPage');
 const ThanksPage = named(() => import('./components/thanks/ThanksPage'), 'ThanksPage');
 const ProgrammePage = named(() => import('./components/thanks/ProgrammePage'), 'ProgrammePage');
@@ -187,6 +188,8 @@ const MainContent: React.FC = () => {
                   (isGuest ? <LoginRequired message="برای دیدن بخش جذب و استخدام وارد حساب کاربری شوید." /> : <RecruitmentPage />)}
                 {activeTab === 'hr' &&
                   (isGuest ? <LoginRequired message="برای فرستادن درخواست مساعده یا مأموریت وارد حساب کاربری شوید." /> : <HrPage />)}
+                {activeTab === 'meetings' &&
+                  (isGuest ? <LoginRequired message="برای دیدن صورت‌جلسات و اقدام‌های خود وارد حساب کاربری شوید." /> : <MeetingsPage />)}
                 {activeTab === 'thanks' &&
                   (isGuest ? <LoginRequired message="برای دیدن قدردانی‌های خود وارد حساب کاربری شوید." /> : <ThanksPage />)}
                 {activeTab === 'systems' && <SystemsModule />}
