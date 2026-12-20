@@ -13,11 +13,13 @@ import { Couplet, useScheduleNow } from './NightSection';
 import { QuizOptions, useQuizLeft } from './QuizSection';
 import { toPersianDigits } from '../../lib/jalali';
 import type { EventCompetition, EventEntry, EventView } from './types';
+import { MeetingScreen, isMeetingAnswer, type MeetingScreenAnswer } from '../meetings/MeetingScreen';
 
 // The big screen in the hall (an Android touch TV). It has no account: it shows a 4-digit code until an
 // organizer types it on their phone, then only follows what the remote picks. Everything is read here.
 
-type ScreenAnswer = { paired: false; code: string; expiresAt: string } | ({ paired: true; screen: ScreenState } & EventView);
+// (The TV of a meeting room pairs the same way and then shows a meeting of «صورت‌جلسات» instead.)
+type ScreenAnswer = { paired: false; code: string; expiresAt: string; uses?: { event: boolean; meetings: boolean } } | ({ paired: true; screen: ScreenState } & EventView);
 
 /** Pictures come through the screen's own address (it has no session for /uploads). */
 const fileUrl = (url: string) => (url.startsWith('/uploads/') ? `/api/event_screen/file/${url.slice('/uploads/'.length)}` : url);
@@ -1072,6 +1074,7 @@ const WordsReveal: React.FC<{ words: RevealedWord[] }> = ({ words }) => {
 /** The whole screen: the code until it is paired, then the scene the remote picked. */
 export const EventScreen: React.FC = () => {
   const [answer, setAnswer] = useState<ScreenAnswer | null>(null);
+  const [meeting, setMeeting] = useState<MeetingScreenAnswer | null>(null);
   const [offline, setOffline] = useState(false);
   const [started, setStarted] = useState(false);
   const [offset, setOffset] = useState(0);
@@ -1080,20 +1083,30 @@ export const EventScreen: React.FC = () => {
 
   const poll = useCallback(async () => {
     try {
-      let res = await call<ScreenAnswer>('GET', '/api/event_screen/state');
+      let res = await call<ScreenAnswer | MeetingScreenAnswer>('GET', '/api/event_screen/state');
       if (res.status === 401) {
         await call('POST', '/api/event_screen/hello');
-        res = await call<ScreenAnswer>('GET', '/api/event_screen/state');
+        res = await call<ScreenAnswer | MeetingScreenAnswer>('GET', '/api/event_screen/state');
       }
       if (res.status === 404) {
         setAnswer(null);
+        setMeeting(null);
         setOffline(true);
         return;
       }
-      if (res.data && res.status === 200) {
-        setAnswer(res.data);
+      if (res.data && res.status === 200 && isMeetingAnswer(res.data)) {
+        setMeeting(res.data);
+        setAnswer(null);
         setOffline(false);
-        if (res.data.paired) setOffset(new Date(res.data.serverNow).getTime() - Date.now());
+        setOffset(new Date(res.data.serverNow).getTime() - Date.now());
+        return;
+      }
+      if (res.data && res.status === 200) {
+        const data = res.data as ScreenAnswer;
+        setMeeting(null);
+        setAnswer(data);
+        setOffline(false);
+        if (data.paired) setOffset(new Date(data.serverNow).getTime() - Date.now());
       }
     } catch {
       setOffline(true);
@@ -1106,10 +1119,11 @@ export const EventScreen: React.FC = () => {
   }, [poll]);
 
   const paired = answer?.paired ?? false;
+  const onMeeting = Boolean(meeting);
   useEffect(() => {
-    const t = window.setInterval(() => void poll(), paired ? 1000 : 2500);
+    const t = window.setInterval(() => void poll(), paired ? 1000 : onMeeting ? 2000 : 2500);
     return () => window.clearInterval(t);
-  }, [poll, paired]);
+  }, [poll, paired, onMeeting]);
 
   // A soft chime when the remote switches the scene (once sound is allowed by a first tap).
   const version = answer?.paired ? answer.screen.version : null;
@@ -1148,6 +1162,24 @@ export const EventScreen: React.FC = () => {
   const screen = answer?.paired ? answer.screen : null;
   const timer = useTimer(screen, offset);
 
+  if (meeting) {
+    return (
+      <>
+        <MeetingScreen answer={meeting} offset={offset} />
+        {!started && (
+          <button
+            type="button"
+            onClick={() => void start()}
+            className="fixed z-40 bottom-[4vw] left-[2vw] flex items-center gap-2 rounded-full bg-white/15 hover:bg-white/25 text-white px-[2vw] py-[1vw] text-[1.6vw] font-bold"
+          >
+            <Maximize className="w-[2vw] h-[2vw]" /> یک بار لمس کنید: تمام‌صفحه
+          </button>
+        )}
+        {offline && <span className="fixed z-40 bottom-[4vw] right-[2vw] text-[1.2vw] text-amber-300">ارتباط قطع شد؛ در حال وصل شدن دوباره…</span>}
+      </>
+    );
+  }
+
   return (
     <div className="fixed inset-0 text-white flex flex-col select-none overflow-hidden" style={stageStyle} dir="rtl">
      <StageFx effects={effects} sound={started}>
@@ -1160,9 +1192,16 @@ export const EventScreen: React.FC = () => {
       ) : !answer.paired ? (
         <Big>
           <p className="text-[2.6vw] font-bold opacity-85">برای وصل کردن این صفحه، در پرتال روی گوشی بروید به</p>
-          <p className="text-[2.6vw] font-black" style={{ color: YALDA.gold }}>
-            رویداد ویژه ← ریموت صفحهٔ بزرگ ← وصل کردن صفحهٔ بزرگ
-          </p>
+          {answer.uses?.event !== false && (
+            <p className="text-[2.6vw] font-black" style={{ color: YALDA.gold }}>
+              رویداد ویژه ← ریموت صفحهٔ بزرگ ← وصل کردن صفحهٔ بزرگ
+            </p>
+          )}
+          {answer.uses?.meetings && (
+            <p className="text-[2.2vw] font-black" style={{ color: YALDA.gold }}>
+              {answer.uses.event ? 'یا برای جلسه: ' : ''}صورت‌جلسات ← جلسه ← صفحهٔ بزرگ
+            </p>
+          )}
           <p className="text-[2.6vw] font-bold opacity-85">و این کد را وارد کنید:</p>
           <p className="text-[16vw] font-black leading-none tracking-[0.2em] tabular-nums" dir="ltr">
             {toPersianDigits(answer.code)}

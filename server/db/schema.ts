@@ -39,7 +39,7 @@ import type {
 import type { RecognitionTutorial } from '../../shared/recognitionTutorial.js';
 import type { BatchStatus, Delegation, HrAction, HrFormId, HrSettings, HrStatus, HrStep, StoredOrgStructure } from '../../shared/hrServices.js';
 import type { CaseFormId, CaseRoles, CaseSignature, CaseStatus, CaseValues } from '../../shared/hrCases.js';
-import type { ActionStatus, Approval, Attendance, MeetingKind, MeetingRole, MeetingSettings, MeetingStatus, OwnerKind } from '../../shared/meetings.js';
+import type { ActionStatus, Approval, Attendance, MeetingKind, MeetingRole, MeetingScreenState, MeetingSettings, MeetingStatus, OwnerKind } from '../../shared/meetings.js';
 import type { MonthlySummary } from '../../shared/reports.js';
 import type { EntryKind, EventEffects, EventLimits, EventOverall, EventPhase, EventStatus, EventTheme, Format, IdeaKind, QuizState, RankBy, ScheduleItem, Scoring, ScreenState, StagePolicy, TieRule, WishStatus } from '../../shared/specialEvents.js';
 import type { SuggestionBoxNames } from '../../shared/suggestions.js';
@@ -1320,6 +1320,8 @@ export const eventScreens = pgTable('event_screens', {
   tokenHash: text('token_hash').notNull().unique(),
   code: text('code').notNull(),
   eventId: text('event_id').references(() => specialEvents.id, { onDelete: 'cascade' }),
+  // Or a meeting (the TV of the meeting room, «صورت‌جلسات»): the screen shows its agenda and open actions.
+  meetingId: text('meeting_id').references((): AnyPgColumn => meetings.id, { onDelete: 'cascade' }),
   pairedById: text('paired_by_id'),
   pairedAt: timestamp('paired_at', { withTimezone: true }),
   expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
@@ -2340,6 +2342,8 @@ export const meetings = pgTable(
     importId: text('import_id').references(() => meetingImports.id, { onDelete: 'set null' }),
     // The previous versions of final minutes that were corrected, with the reason (newest last).
     revisions: jsonb('revisions').$type<{ at: string; byId: string; reason: string; snapshot: unknown }[]>().notNull().default([]),
+    // What the meeting room's big screen shows now (shared/meetings.ts); null until a screen is first used.
+    screen: jsonb('screen').$type<MeetingScreenState>(),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
   },

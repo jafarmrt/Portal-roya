@@ -6,11 +6,13 @@ import { SCREEN_SESSION_HOURS } from '../../shared/specialEvents.js';
 import { config } from '../config.js';
 import { featureConfig } from '../features.js';
 import { HttpError, route } from '../http.js';
+import { meetingScreenView } from '../meetingScreen.js';
 import { createScreen, SCREEN_COOKIE, screenOf, screenView } from './specialEvents.js';
 
 // The big screen in the hall opens the portal without an account: it shows a 4-digit code, an organizer
 // types it on their phone, and from then on the screen only reads the event it was paired with. It can
-// change nothing, and the cookie it holds is good for this screen alone.
+// change nothing, and the cookie it holds is good for this screen alone. The TV of a meeting room pairs the
+// same way from a meeting of «صورت‌جلسات», and then shows that meeting instead.
 
 export const eventScreenRouter = Router();
 
@@ -22,8 +24,16 @@ const helloLimiter = rateLimit({
   message: { error: 'درخواست‌ها زیاد است. چند دقیقه دیگر دوباره امتحان کنید.' },
 });
 
+/** What a screen can be paired with now: the special event, the meetings, or both. */
+async function screenUses() {
+  const config = await featureConfig();
+  return { event: featureState(config, 'specialEvents') !== 'off', meetings: featureState(config, 'meetings') !== 'off' };
+}
+
 async function requireOn() {
-  if (featureState(await featureConfig(), 'specialEvents') === 'off') throw new HttpError(404, 'مسیر یافت نشد.');
+  const uses = await screenUses();
+  if (!uses.event && !uses.meetings) throw new HttpError(404, 'مسیر یافت نشد.');
+  return uses;
 }
 
 const tokenOf = (req: { cookies?: Record<string, string> }) => req.cookies?.[SCREEN_COOKIE];
@@ -33,10 +43,10 @@ eventScreenRouter.post(
   '/event_screen/hello',
   helloLimiter,
   route(async (req, res) => {
-    await requireOn();
+    const uses = await requireOn();
     const screen = await screenOf(tokenOf(req));
     if (screen && screen.expiresAt.getTime() > Date.now()) {
-      res.json(screen.pairedAt ? { paired: true } : { paired: false, code: screen.code, expiresAt: screen.expiresAt.toISOString() });
+      res.json(screen.pairedAt ? { paired: true } : { paired: false, code: screen.code, expiresAt: screen.expiresAt.toISOString(), uses });
       return;
     }
     const created = await createScreen();
@@ -47,7 +57,7 @@ eventScreenRouter.post(
       maxAge: SCREEN_SESSION_HOURS * 3600_000,
       path: '/api/event_screen',
     });
-    res.json({ paired: false, code: created.code, expiresAt: created.expiresAt.toISOString() });
+    res.json({ paired: false, code: created.code, expiresAt: created.expiresAt.toISOString(), uses });
   }),
 );
 
@@ -55,17 +65,25 @@ eventScreenRouter.post(
 eventScreenRouter.get(
   '/event_screen/state',
   route(async (req, res) => {
-    await requireOn();
+    const uses = await requireOn();
     const screen = await screenOf(tokenOf(req));
-    if (!screen || screen.expiresAt.getTime() <= Date.now() || (screen.pairedAt && !screen.eventId)) {
+    // A screen whose event or meeting was deleted, or whose part was switched off, starts over with a new code.
+    const target = screen?.eventId ? (uses.event ? 'event' : null) : screen?.meetingId ? (uses.meetings ? 'meeting' : null) : null;
+    if (!screen || screen.expiresAt.getTime() <= Date.now() || (screen.pairedAt && !target)) {
       throw new HttpError(401, 'این صفحه هنوز به رویدادی وصل نشده است.', 'NO_SCREEN');
     }
-    if (!screen.pairedAt || !screen.eventId) {
-      res.json({ paired: false, code: screen.code, expiresAt: screen.expiresAt.toISOString() });
+    if (!screen.pairedAt) {
+      res.json({ paired: false, code: screen.code, expiresAt: screen.expiresAt.toISOString(), uses });
       return;
     }
     res.setHeader('Cache-Control', 'no-store');
-    res.json({ paired: true, ...(await screenView(screen.eventId)) });
+    if (target === 'meeting') {
+      const view = await meetingScreenView(screen.meetingId!);
+      if (!view) throw new HttpError(401, 'این صفحه هنوز به جلسه‌ای وصل نشده است.', 'NO_SCREEN');
+      res.json({ paired: true, ...view });
+      return;
+    }
+    res.json({ paired: true, ...(await screenView(screen.eventId!)) });
   }),
 );
 
@@ -75,7 +93,7 @@ eventScreenRouter.get(
   route(async (req, res) => {
     await requireOn();
     const screen = await screenOf(tokenOf(req));
-    if (!screen?.pairedAt || screen.expiresAt.getTime() <= Date.now()) throw new HttpError(401, 'این صفحه به رویدادی وصل نیست.');
+    if (!screen?.pairedAt || !screen.eventId || screen.expiresAt.getTime() <= Date.now()) throw new HttpError(401, 'این صفحه به رویدادی وصل نیست.');
     const name = String(req.params.name);
     if (!/^[\w-]+\.(jpe?g|png|webp|gif)$/i.test(name)) throw new HttpError(404, 'فایل پیدا نشد.');
     // `root` keeps the dot-file check to the name itself, so an upload folder under a dot folder still works.

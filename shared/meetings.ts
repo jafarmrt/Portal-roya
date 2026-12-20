@@ -70,6 +70,63 @@ export const ACTION_EVENT_LABELS: Record<string, string> = {
   note: 'یادداشت پیشرفت',
 };
 
+// ── The big screen of the meeting room ──────────────────────────────────────────────────────────────
+// The TV in the meeting room opens the portal at #screen like the special event's big screen: it shows a
+// 4-digit code, the secretary types it in the meeting, and from then on the screen only reads that meeting.
+
+export const MEETING_SCREEN_SCENES = [
+  { id: 'agenda', label: 'دستور جلسه', hint: 'موضوع‌های جلسه؛ موضوعِ در حال بحث پررنگ است.' },
+  { id: 'topic', label: 'موضوع در حال بحث', hint: 'یک موضوع، بزرگ، با مصوبه‌هایش.' },
+  { id: 'actions', label: 'اقدام‌های این جلسه', hint: 'مصوبه‌های نیازمند پیگیری، مسئول و موعد.' },
+  { id: 'followup', label: 'پیگیری جلسه‌های قبل', hint: 'اقدام‌های بازِ جلسه‌های پیشین؛ دیرکردها قرمز.' },
+  { id: 'auto', label: 'خودکار', hint: 'دستور جلسه، اقدام‌ها و پیگیری‌ها به نوبت.' },
+] as const;
+export type MeetingScreenScene = (typeof MEETING_SCREEN_SCENES)[number]['id'];
+
+export interface MeetingScreenState {
+  scene: MeetingScreenScene;
+  /** The topic being discussed now (highlighted on «دستور جلسه», shown on «موضوع در حال بحث»). */
+  itemId: string | null;
+  /** Grows on every change, so the screen knows the remote moved. */
+  version: number;
+}
+export const DEFAULT_MEETING_SCREEN: MeetingScreenState = { scene: 'agenda', itemId: null, version: 0 };
+
+/** Which earlier open actions the screen lists: none, those of earlier meetings of the same series, or every open action of the people present. */
+export const SCREEN_FOLLOW_UPS = [
+  { id: 'none', label: 'هیچ' },
+  { id: 'series', label: 'جلسه‌های قبلیِ هم‌عنوان' },
+  { id: 'attendees', label: 'اقدام‌های بازِ حاضران این جلسه' },
+] as const;
+export type ScreenFollowUp = (typeof SCREEN_FOLLOW_UPS)[number]['id'];
+/** Earlier open actions on one screen at most. */
+export const SCREEN_FOLLOW_UP_MAX = 80;
+
+/**
+ * The title that ties a meeting to its series: «جلسه هفتگی فروش ۱۲» and «جلسهٔ هفتگی فروش - ۱۳» are one
+ * series. Digits, dates, punctuation and «شماره» are dropped; ی/ک, ه/ۀ and half-spaces are one spelling.
+ */
+export function meetingSeriesKey(title: string) {
+  return toLatinDigits(title)
+    .toLowerCase()
+    .replace(/ي/g, 'ی')
+    .replace(/ك/g, 'ک')
+    .replace(/[ۀة]/g, 'ه')
+    .replace(/\s?[\u064B-\u065F\u0670\u0654]/g, '')
+    .replace(/[\u200c\u200e\u200f]/g, ' ')
+    .replace(/\d+/g, ' ')
+    .replace(/[^\p{L}\s]/gu, ' ')
+    .replace(/(^|\s)(شماره|نوبت|ش)(?=\s|$)/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+/** The page a long list is on after `elapsedSec` seconds, when each page stays `rotateSec`. */
+export function screenPage(count: number, perPage: number, elapsedSec: number, rotateSec: number) {
+  const pages = Math.max(1, Math.ceil(count / Math.max(1, perPage)));
+  return { page: Math.floor(Math.max(0, elapsedSec) / Math.max(1, rotateSec)) % pages, pages };
+}
+
 export const MEETING_TITLE_MAX = 200;
 export const MEETING_TEXT_MAX = 5000;
 export const DECISION_MAX = 2000;
@@ -107,6 +164,16 @@ export interface MeetingSettings {
   importUndoDays: number;
   /** Notifications go by email too (when the portal has a mail server). */
   email: boolean;
+  /** The big screen of the meeting room: which earlier open actions it lists under «پیگیری جلسه‌های قبل». */
+  screenFollowUp: ScreenFollowUp;
+  /** Seconds each page (and each scene in «خودکار») stays on the big screen before the next. */
+  screenRotateSeconds: number;
+  /** Rows of actions on one page of the big screen. */
+  screenRowsPerPage: number;
+  /** The big screen shows who is responsible for each action. */
+  screenShowOwners: boolean;
+  /** Hours a paired big screen keeps showing the meeting before it asks for a new code. */
+  screenHours: number;
 }
 
 export const DEFAULT_MEETING_SETTINGS: MeetingSettings = {
@@ -123,6 +190,11 @@ export const DEFAULT_MEETING_SETTINGS: MeetingSettings = {
   externalNumberFormat: '{yyyy}-{n2}',
   importUndoDays: 7,
   email: false,
+  screenFollowUp: 'series',
+  screenRotateSeconds: 20,
+  screenRowsPerPage: 7,
+  screenShowOwners: true,
+  screenHours: 12,
 };
 
 const clampInt = (value: unknown, min: number, max: number, fallback: number) => {
@@ -147,6 +219,11 @@ export function meetingSettings(stored: Partial<MeetingSettings> | null | undefi
     externalNumberFormat: validFormat(s.externalNumberFormat) ? s.externalNumberFormat : DEFAULT_MEETING_SETTINGS.externalNumberFormat,
     importUndoDays: clampInt(s.importUndoDays, 1, 90, 7),
     email: Boolean(s.email),
+    screenFollowUp: SCREEN_FOLLOW_UPS.some((f) => f.id === s.screenFollowUp) ? s.screenFollowUp : DEFAULT_MEETING_SETTINGS.screenFollowUp,
+    screenRotateSeconds: clampInt(s.screenRotateSeconds, 5, 600, 20),
+    screenRowsPerPage: clampInt(s.screenRowsPerPage, 3, 20, 7),
+    screenShowOwners: s.screenShowOwners === undefined ? true : Boolean(s.screenShowOwners),
+    screenHours: clampInt(s.screenHours, 1, 72, 12),
   };
 }
 
