@@ -5,7 +5,7 @@ import { usePortal } from '../../context/PortalContext';
 import { api, errorMessage } from '../../lib/api';
 import { toPersianDigits, todayJalali } from '../../lib/jalali';
 import { addJalaliDays } from '../../../shared/todos';
-import { REASON_MAX } from '../../../shared/meetings';
+import { MEETING_FILES_ENDPOINT, REASON_MAX } from '../../../shared/meetings';
 import { EmptyState, SkeletonRows } from '../common/Placeholder';
 import { FileUpload, DOCUMENT_ACCEPT, IMAGE_ACCEPT } from '../common/FileUpload';
 import { JalaliDateInput } from '../common/JalaliDateInput';
@@ -153,7 +153,7 @@ export const AnswerModal: React.FC<{ row: ActionRow; rules: MeetingsSummary['rul
             <div className="space-y-2">
               <span className={labelClass}>مدرک {rules?.requireEvidence ? '(لازم)' : '(اختیاری)'}</span>
               <FileLinks files={evidence} />
-              <FileUpload accept={`${IMAGE_ACCEPT},${DOCUMENT_ACCEPT}`} label="پیوست فایل یا عکس" onUploaded={(f) => setEvidence((list) => [...list, f])} />
+              <FileUpload endpoint={MEETING_FILES_ENDPOINT} accept={`${IMAGE_ACCEPT},${DOCUMENT_ACCEPT}`} label="پیوست فایل یا عکس" onUploaded={(f) => setEvidence((list) => [...list, f])} />
             </div>
           </div>
         )}

@@ -9,6 +9,7 @@ import { describeRahkaran } from './rahkaran.js';
 import { isMailEnabled } from './mailer.js';
 import { ensureSampleQuestions } from './dayQuestions.js';
 import { ensureRoles } from './roles.js';
+import { moveLegacyMeetingFiles } from './meetingFiles.js';
 import { startScheduler } from './scheduler.js';
 import { startPresenceSweep } from './presence.js';
 
@@ -43,6 +44,12 @@ async function main() {
     for (const r of locations.renamed) console.log(`Location "${r.from}" now written as "${r.to}"`);
   } catch (err) {
     console.error('Could not reconcile locations:', err);
+  }
+  // Files of «صورت‌جلسات» attached while they still sat in the open /uploads folder move to the private one.
+  try {
+    await moveLegacyMeetingFiles();
+  } catch (err) {
+    console.error('Could not move meeting files to the private folder:', err);
   }
   const app = createApp();
 

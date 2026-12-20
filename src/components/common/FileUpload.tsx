@@ -8,10 +8,12 @@ interface FileUploadProps {
   label: string;
   onUploaded: (file: UploadedFile) => void;
   className?: string;
+  /** Where the file goes; the default is the open /uploads folder. */
+  endpoint?: string;
 }
 
 /** Button that uploads one file to the portal server and reports the stored file. */
-export const FileUpload: React.FC<FileUploadProps> = ({ accept, label, onUploaded, className = '' }) => {
+export const FileUpload: React.FC<FileUploadProps> = ({ accept, label, onUploaded, className = '', endpoint }) => {
   const inputRef = useRef<HTMLInputElement>(null);
   const id = useId();
   const [busy, setBusy] = useState(false);
@@ -22,7 +24,7 @@ export const FileUpload: React.FC<FileUploadProps> = ({ accept, label, onUploade
     if (!file) return;
     setBusy(true);
     try {
-      onUploaded(await uploadFile(file));
+      onUploaded(await uploadFile(file, endpoint));
     } catch (err) {
       toast.error(errorMessage(err));
     } finally {

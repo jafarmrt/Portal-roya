@@ -18,7 +18,7 @@ import { managerOf } from '../shared/profile.js';
 import type { SessionUser } from './auth.js';
 import { db } from './db/index.js';
 import { employees, meetingActionOwners, meetingDecisions, meetingItems, meetings, occasionAnnouncements } from './db/schema.js';
-import { canManageMeetings, headsByUnit, loadMeetingSettings, notifyMeeting, type MeetingRow, type OwnerRow } from './meetings.js';
+import { actionName, canManageMeetings, headsByUnit, loadMeetingSettings, notifyMeeting, type MeetingRow, type OwnerRow } from './meetings.js';
 import { idsWithPermission } from './roles.js';
 import { fullName } from './serializers.js';
 import { buildXlsxWorkbook, type Cell, type SheetInput } from './xlsxWriter.js';
@@ -394,7 +394,7 @@ export async function composeDigests(now = new Date(), s?: MeetingSettings): Pro
       .filter((r) => r.owner.status === 'open' && r.owner.dueDate && r.owner.dueDate < today)
       .sort((a, b) => (a.owner.dueDate ?? '').localeCompare(b.owner.dueDate ?? ''))
       .slice(0, 3)
-      .map((r) => `«${shorten(r.decision, 40)}»${withPerson ? ` با ${personOf(r.owner, index).name}` : ''}، ${fa(jalaliDaysBetween(r.owner.dueDate!, today))} روز`)
+      .map((r) => `${actionName(r.meeting, r.decision, 40)}${withPerson ? ` با ${personOf(r.owner, index).name}` : ''}، ${fa(jalaliDaysBetween(r.owner.dueDate!, today))} روز`)
       .join('؛ ');
   const summary = (list: typeof live, who: string, withPerson: boolean) => {
     const open = list.filter((r) => actionOpen(r.owner.status));

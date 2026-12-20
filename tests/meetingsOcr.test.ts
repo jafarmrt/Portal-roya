@@ -3,9 +3,9 @@ import fs from 'fs';
 import path from 'path';
 import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { config } from '../server/config';
 import { db, pool } from '../server/db/index';
 import { meetingFileTexts, settings } from '../server/db/schema';
+import { meetingFilesDir } from '../server/meetingFiles';
 import { fileKind, processMeetingFileTexts } from '../server/meetingsOcr';
 import { toJalali } from '../shared/jalali';
 import { DEFAULT_MEETING_SETTINGS, meetingSettings, validOcrLanguages } from '../shared/meetings';
@@ -25,13 +25,14 @@ const hasTesseract = (() => {
 
 const TODAY = toJalali(new Date());
 
-/** Puts a fixture into the upload folder as an uploaded file would be, and returns its attachment. */
-function upload(fixture: string, name: string, mimeType: string) {
-  fs.mkdirSync(config.uploadDir, { recursive: true });
-  const stored = `ocr-test-${Date.now()}-${Math.random().toString(36).slice(2)}${path.extname(fixture)}`;
-  fs.copyFileSync(path.join(__dirname, 'fixtures', fixture), path.join(config.uploadDir, stored));
-  return { name, url: `/uploads/${stored}`, size: fs.statSync(path.join(config.uploadDir, stored)).size, mimeType };
+type Agent = Awaited<ReturnType<typeof setupAdmin>>;
+type Uploaded = { name: string; url: string; size: number; mimeType: string };
+
+/** Uploads a file of a meeting as the editor does, and returns its attachment. */
+async function uploadBuffer(agent: Agent, buffer: Buffer, name: string, mimeType: string) {
+  return (await agent.post('/api/meetings/files').attach('file', buffer, { filename: name, contentType: mimeType }).expect(201)).body as Uploaded;
 }
+const upload = (agent: Agent, fixture: string, name: string, mimeType: string) => uploadBuffer(agent, fs.readFileSync(path.join(__dirname, 'fixtures', fixture)), name, mimeType);
 
 describe('the settings and kinds of files', () => {
   it('keeps the OCR settings in range', () => {
@@ -58,7 +59,7 @@ describe('the settings and kinds of files', () => {
 });
 
 describe('reading the scans of minutes', () => {
-  let admin: Awaited<ReturnType<typeof setupAdmin>>;
+  let admin: Agent;
   let sec: Awaited<ReturnType<typeof createEmployee>>;
   let ali: Awaited<ReturnType<typeof createEmployee>>;
 
@@ -86,20 +87,14 @@ describe('reading the scans of minutes', () => {
   it('reads a typed document without Tesseract, and skips photos while OCR is off', async () => {
     const stored = await db.select({ meetings: settings.meetings }).from(settings).where(eq(settings.id, 'global'));
     await db.update(settings).set({ meetings: { ...stored[0]?.meetings, ocr: false } }).where(eq(settings.id, 'global'));
-    fs.mkdirSync(config.uploadDir, { recursive: true });
-    const txt = `ocr-test-${Date.now()}.txt`;
-    fs.writeFileSync(path.join(config.uploadDir, txt), 'پیوست: قرارداد پشتیبانی شبکه');
-    const created = (
-      await sec.agent
-        .post('/api/meetings')
-        .send(body([{ name: 'یادداشت.txt', url: `/uploads/${txt}`, size: 10, mimeType: 'text/plain' }, upload('meeting-scan.png', 'عکس.png', 'image/png')]))
-        .expect(201)
-    ).body;
+    const txt = await uploadBuffer(sec.agent, Buffer.from('پیوست: قرارداد پشتیبانی شبکه'), 'یادداشت.txt', 'text/plain');
+    const photo = await upload(sec.agent, 'meeting-scan.png', 'عکس.png', 'image/png');
+    const created = (await sec.agent.post('/api/meetings').send(body([txt, photo])).expect(201)).body;
     expect(created.fileTexts.map((f: { status: string }) => f.status)).toEqual(['pending', 'pending']);
     expect(await processMeetingFileTexts()).toBe(2);
     const seen = (await sec.agent.get(`/api/meetings/${created.id}`).expect(200)).body;
     const states = Object.fromEntries(seen.fileTexts.map((f: { url: string; status: string }) => [f.url, f.status]));
-    expect(states[`/uploads/${txt}`]).toBe('done');
+    expect(states[txt.url]).toBe('done');
     expect(Object.values(states)).toContain('skipped');
     expect((await search('پشتیبانی شبکه')).map((m) => m.id)).toEqual([created.id]);
     // The file's name is searched too.
@@ -110,7 +105,7 @@ describe('reading the scans of minutes', () => {
   });
 
   it.skipIf(!hasTesseract)('reads a scanned PDF and a photo in Persian, so a search finds their words', { timeout: 120_000 }, async () => {
-    const pdf = upload('meeting-scan.pdf', '5032.pdf', 'application/pdf');
+    const pdf = await upload(sec.agent, 'meeting-scan.pdf', '5032.pdf', 'application/pdf');
     const created = (await sec.agent.post('/api/meetings').send(body([pdf])).expect(201)).body;
     expect(await search('چاپگر')).toEqual([]);
     expect(await processMeetingFileTexts()).toBe(1);
@@ -135,7 +130,7 @@ describe('reading the scans of minutes', () => {
     expect(await processMeetingFileTexts()).toBe(1);
 
     // A photo added later is read as well; taking the scan off takes its words out of the search.
-    const photo = upload('meeting-scan.png', 'عکس صورت‌جلسه.png', 'image/png');
+    const photo = await upload(sec.agent, 'meeting-scan.png', 'عکس صورت‌جلسه.png', 'image/png');
     const full = (await sec.agent.get(`/api/meetings/${created.id}`).expect(200)).body;
     await sec.agent.put(`/api/meetings/${created.id}`).send(body([photo], { kind: full.kind })).expect(200);
     expect(await processMeetingFileTexts()).toBe(1);
@@ -152,7 +147,9 @@ describe('reading the scans of minutes', () => {
     expect(res.ocr.engine).toHaveProperty('languages');
     expect(res.ocr.counts).toHaveProperty('done');
     if (!hasTesseract) expect(res.ocr.problem).not.toBe('');
-    const missing = { name: 'گم‌شده.pdf', url: '/uploads/ocr-test-missing.pdf', size: 1, mimeType: 'application/pdf' };
+    // A file whose copy on disk is gone.
+    const missing = await uploadBuffer(sec.agent, Buffer.from('%PDF-1.4'), 'گم‌شده.pdf', 'application/pdf');
+    fs.rmSync(path.join(meetingFilesDir(), missing.url.split('/').pop()!));
     await sec.agent.post('/api/meetings').send(body([missing])).expect(201);
     await processMeetingFileTexts();
     expect((await db.select().from(meetingFileTexts).where(eq(meetingFileTexts.fileUrl, missing.url)))[0].status).toBe('failed');

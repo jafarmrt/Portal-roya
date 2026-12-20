@@ -99,4 +99,59 @@ test.describe('meeting minutes', () => {
     await context.close();
     await admin.context.close();
   });
+
+  // A signed scan goes to the private folder, and a correction of final minutes that takes an answered action
+  // off them asks first and keeps the action with its answer.
+  test('a scan is attached privately and a removed action keeps its answer', async ({ browser }) => {
+    const admin = await asRole(browser, 'admin');
+    const people = (await (await admin.page.request.get('/api/employees')).json()) as { id: string; username: string }[];
+    const sara = people.find((p) => p.username === 'sara')!;
+    const me = people.find((p) => p.username === 'admin')!;
+    expect((await admin.page.request.put('/api/settings/pilot', { data: { roles: [], userIds: [sara.id] } })).ok()).toBe(true);
+    const created = await admin.page.request.post('/api/meetings', {
+      data: {
+        kind: 'internal',
+        title: 'جلسهٔ خرید تجهیزات',
+        date: day(0),
+        people: [{ employeeId: me.id }],
+        // The administrator answers it too, so Sara's own list (in the test above) stays as it is.
+        items: [{ title: 'خرید', decisions: [{ text: 'پیش‌فاکتور چاپگر گرفته شود', followUp: true, owners: [{ kind: 'person', employeeId: me.id, dueDate: day(3) }] }] }],
+      },
+    });
+    const meeting = (await created.json()) as { id: string };
+    expect((await admin.page.request.post(`/api/meetings/${meeting.id}/finalize`)).ok()).toBe(true);
+    const mine = (await (await admin.page.request.get('/api/meetings/actions/mine')).json()) as { id: string; meeting: { id: string } }[];
+    const action = mine.find((a) => a.meeting.id === meeting.id)!;
+    expect((await admin.page.request.post(`/api/meetings/actions/${action.id}/answer`, { data: { done: true, note: 'پیش‌فاکتور رسید' } })).ok()).toBe(true);
+
+    await admin.page.goto(`/#meetings/${meeting.id}`);
+    const detail = admin.page.getByRole('dialog', { name: /صورت‌جلسهٔ/ });
+    await detail.getByRole('button', { name: 'اصلاح' }).click();
+    const editor = admin.page.getByRole('dialog', { name: /اصلاح صورت‌جلسهٔ/ });
+    await editor.locator('input[type=file]').setInputFiles({ name: 'اسکن امضاشده.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.4 signed minutes') });
+    await expect(editor.getByRole('link', { name: 'اسکن امضاشده.pdf' })).toBeVisible();
+    await editor.getByRole('button', { name: 'حذف مصوبه' }).click();
+    await editor.getByLabel(/دلیل اصلاح صورت‌جلسهٔ نهایی/).fill('خرید به جلسهٔ بعد رفت');
+    const asked = new Promise<string>((resolve) => {
+      admin.page.once('dialog', (dialog) => {
+        resolve(dialog.message());
+        void dialog.accept();
+      });
+    });
+    await editor.getByRole('button', { name: 'ذخیره' }).click();
+    expect(await asked).toContain('پیش‌فاکتور چاپگر');
+    await expect(editor).toBeHidden();
+
+    const removed = detail.getByRole('region', { name: 'اقدام‌های برداشته‌شده' });
+    await expect(removed).toContainText('پیش‌فاکتور چاپگر گرفته شود');
+    await expect(removed).toContainText('پیش‌فاکتور رسید');
+    const href = await detail.getByRole('link', { name: 'اسکن امضاشده.pdf' }).getAttribute('href');
+    expect(href).toMatch(/^\/api\/meetings\/files\//);
+    expect((await admin.page.request.get(href!)).status()).toBe(200);
+    // Sara is not in this meeting, so its files are not hers to open.
+    const { context, page } = await asRole(browser, 'employee');
+    expect((await page.request.get(href!)).status()).toBe(404);
+    await context.close();
+    await admin.context.close();
+  });
 });

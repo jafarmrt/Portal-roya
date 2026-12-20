@@ -42,22 +42,36 @@ export interface Involvement {
 }
 
 export async function involvementOf(viewerId: string, meeting: MeetingRow): Promise<Involvement> {
-  const [listed, responder] = await Promise.all([
-    db.select({ id: meetingPeople.id, role: meetingPeople.role }).from(meetingPeople).where(and(eq(meetingPeople.meetingId, meeting.id), eq(meetingPeople.employeeId, viewerId))).limit(1),
-    db
-      .select({ id: meetingActionOwners.id })
-      .from(meetingActionOwners)
-      .where(and(eq(meetingActionOwners.meetingId, meeting.id), or(eq(meetingActionOwners.responderId, viewerId), eq(meetingActionOwners.employeeId, viewerId))))
-      .limit(1),
-  ]);
-  return {
-    secretary: meeting.secretaryId === viewerId,
-    chair: meeting.chairId === viewerId,
-    creator: meeting.createdById === viewerId,
-    listed: listed.length > 0,
-    responder: responder.length > 0,
-    role: listed[0]?.role ?? null,
-  };
+  return (await involvementsOf(viewerId, [meeting])).get(meeting.id)!;
+}
+
+/** What the viewer is in each of several meetings, in two queries. */
+export async function involvementsOf(viewerId: string, rows: Pick<MeetingRow, 'id' | 'secretaryId' | 'chairId' | 'createdById'>[]): Promise<Map<string, Involvement>> {
+  const ids = [...new Set(rows.map((r) => r.id))];
+  const [listed, answering] = ids.length
+    ? await Promise.all([
+        db.select({ meetingId: meetingPeople.meetingId, role: meetingPeople.role }).from(meetingPeople).where(and(inArray(meetingPeople.meetingId, ids), eq(meetingPeople.employeeId, viewerId))),
+        db
+          .selectDistinct({ meetingId: meetingActionOwners.meetingId })
+          .from(meetingActionOwners)
+          .where(and(inArray(meetingActionOwners.meetingId, ids), or(eq(meetingActionOwners.responderId, viewerId), eq(meetingActionOwners.employeeId, viewerId)))),
+      ])
+    : [[], []];
+  const roles = new Map(listed.map((r) => [r.meetingId, r.role]));
+  const responding = new Set(answering.map((r) => r.meetingId));
+  return new Map(
+    rows.map((m) => [
+      m.id,
+      {
+        secretary: m.secretaryId === viewerId,
+        chair: m.chairId === viewerId,
+        creator: m.createdById === viewerId,
+        listed: roles.has(m.id),
+        responder: responding.has(m.id),
+        role: roles.get(m.id) ?? null,
+      },
+    ]),
+  );
 }
 
 export interface MeetingAccess {
@@ -119,6 +133,20 @@ export const signalMeeting = (userIds: (string | null | undefined)[]) => {
   for (const id of new Set(userIds)) if (id) signalUser(id, 'meetings');
 };
 
+// A notification may go out by email too, so of a confidential meeting it says only that something happened
+// and where to look: never the text of a decision, a reason or a comment, nor the meeting's title.
+
+/** How a notification names an action: «its decision», or for a confidential meeting only its meeting. */
+export const actionName = (m: Pick<MeetingRow, 'confidential' | 'number'>, decision: string, max = 50) =>
+  m.confidential ? `اقدامی از جلسهٔ محرمانهٔ ${m.number}` : `«${shorten(decision, max)}»`;
+
+/** The free text (a reason, a comment, a note) a notification carries, held back for a confidential meeting. */
+export const noteOf = (m: Pick<MeetingRow, 'confidential'>, text: string, max = 300) => (m.confidential ? 'جزئیات را در پرتال ببینید.' : shorten(text, max));
+
+/** How a notification names a meeting: «its title», or for a confidential one its number. */
+export const meetingName = (m: Pick<MeetingRow, 'confidential' | 'number' | 'title'>, max = 60) =>
+  m.confidential ? `جلسهٔ محرمانهٔ ${m.number}` : `جلسهٔ «${shorten(m.title, max)}»`;
+
 /** Whole days from one Jalali date to another (negative when `to` is earlier). */
 export function daysBetween(from: string, to: string) {
   const a = jalaliToDate(from);
@@ -174,7 +202,7 @@ type ReminderKind = 'before' | 'due' | 'late' | 'manager';
 
 interface Due {
   owner: OwnerRow;
-  meeting: Pick<MeetingRow, 'id' | 'number' | 'title' | 'secretaryId'>;
+  meeting: Pick<MeetingRow, 'id' | 'number' | 'title' | 'secretaryId' | 'confidential'>;
   decision: string;
 }
 
@@ -191,7 +219,8 @@ export function remindersOwed(due: string, today: string, s: MeetingSettings, se
   return owed.filter((o) => !sent.includes(o.key));
 }
 
-const actionLine = (d: Due) => `${shorten(d.decision, 70)} (جلسهٔ ${d.meeting.number || d.meeting.title})`;
+const actionLine = (d: Due) => (d.meeting.confidential ? actionName(d.meeting, d.decision) : `${shorten(d.decision, 70)} (جلسهٔ ${d.meeting.number || d.meeting.title})`);
+const actionShort = (d: Due) => (d.meeting.confidential ? actionName(d.meeting, d.decision) : shorten(d.decision, 50));
 
 /**
  * Before the due date, on it and after it: the person who answers an open action is reminded, and when it
@@ -203,7 +232,7 @@ export async function processMeetingReminders(now = new Date()) {
   if (now.getHours() < s.remindHour) return 0;
   const today = toJalali(now);
   const rows = await db
-    .select({ owner: meetingActionOwners, meeting: { id: meetings.id, number: meetings.number, title: meetings.title, secretaryId: meetings.secretaryId }, decision: meetingDecisions.text })
+    .select({ owner: meetingActionOwners, meeting: { id: meetings.id, number: meetings.number, title: meetings.title, secretaryId: meetings.secretaryId, confidential: meetings.confidential }, decision: meetingDecisions.text })
     .from(meetingActionOwners)
     .innerJoin(meetings, eq(meetings.id, meetingActionOwners.meetingId))
     .innerJoin(meetingDecisions, eq(meetingDecisions.id, meetingActionOwners.decisionId))
@@ -249,12 +278,12 @@ export async function processMeetingReminders(now = new Date()) {
       const count = toPersianDigits(list.length);
       const title =
         kind === 'before'
-          ? one ? `موعد اقدام نزدیک است: ${shorten(one.decision, 50)}` : `موعد ${count} اقدام صورت‌جلسه نزدیک است`
+          ? one ? `موعد اقدام نزدیک است: ${actionShort(one)}` : `موعد ${count} اقدام صورت‌جلسه نزدیک است`
           : kind === 'due'
-            ? one ? `امروز موعد اقدام است: ${shorten(one.decision, 50)}` : `امروز موعد ${count} اقدام صورت‌جلسه است`
+            ? one ? `امروز موعد اقدام است: ${actionShort(one)}` : `امروز موعد ${count} اقدام صورت‌جلسه است`
             : kind === 'late'
               ? mine
-                ? one ? `موعد اقدام گذشت: ${shorten(one.decision, 50)}` : `موعد ${count} اقدام صورت‌جلسه گذشت`
+                ? one ? `موعد اقدام گذشت: ${actionShort(one)}` : `موعد ${count} اقدام صورت‌جلسه گذشت`
                 : `${count} اقدام از جلسه‌های شما بی‌پاسخ مانده است`
               : `${count} اقدام عقب‌افتادهٔ همکارانتان`;
       const ask = 'بگویید انجام شد یا نه؛ اگر انجام نشده، دلیل و تاریخ تازه را بنویسید.';
@@ -346,7 +375,7 @@ export async function processMeetingInviteReminders(now = new Date()) {
       .from(meetingPeople)
       .where(and(eq(meetingPeople.meetingId, m.id), eq(meetingPeople.role, 'attendee'), ne(meetingPeople.rsvp, 'no')));
     await notifyMeeting([...people.map((p) => p.id), m.secretaryId, m.chairId], {
-      title: s.meetingReminderDays === 1 ? `یادآوری: جلسهٔ «${shorten(m.title, 50)}» فرداست` : `یادآوری جلسهٔ «${shorten(m.title, 50)}»`,
+      title: s.meetingReminderDays === 1 ? `یادآوری: ${meetingName(m, 50)} فرداست` : `یادآوری ${meetingName(m, 50)}`,
       message: meetingWhen(m),
       linkId: m.id,
     }, s);

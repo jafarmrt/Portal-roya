@@ -27,8 +27,11 @@ services:
     environment:
       DATABASE_URL: postgresql://portal:${POSTGRES_PASSWORD}@db:5432/portal
       UPLOAD_DIR: /data/uploads
+      PRIVATE_DIR: /data/private
     volumes:
       - uploads:/data/uploads
+      # Files that are never served directly (candidates' resumes, the files of «صورت‌جلسات»).
+      - private:/data/private
     ports:
       # Behind nginx on the same server, set PORTAL_BIND=127.0.0.1 so only nginx can reach the portal.
       - "${PORTAL_BIND:-0.0.0.0}:${PORTAL_PORT:-3000}:3000"
@@ -36,3 +39,4 @@ services:
 volumes:
   pgdata:
   uploads:
+  private:

@@ -342,15 +342,23 @@ describe('«صورت‌جلسات»: minutes, approval and the follow-up of acti
   });
 
   it('attaches scans to the meeting whose number is in the file name', async () => {
+    const upload = async (name: string) =>
+      (await admin.post('/api/meetings/files').attach('file', Buffer.from('%PDF-1.4 scan'), { filename: name, contentType: 'application/pdf' }).expect(201)).body;
+    const scan = await upload(`${String(year).slice(-1)}001.pdf`);
+    const other = await upload('9999.pdf');
     const res = (
       await admin
         .post('/api/meetings/scans')
-        .send({ files: [{ name: `${String(year).slice(-1)}001.pdf`, url: '/uploads/a.pdf', size: 10, mimeType: 'application/pdf' }, { name: '9999.pdf', url: '/uploads/b.pdf', size: 10, mimeType: 'application/pdf' }] })
+        .send({ files: [scan, other, { name: '5001.pdf', url: '/uploads/a.pdf', size: 10, mimeType: 'application/pdf' }] })
         .expect(200)
     ).body;
     expect(res.matched).toHaveLength(1);
-    expect(res.unmatched).toHaveLength(1);
-    expect((await sec.agent.get(`/api/meetings/${meetingId}`).expect(200)).body.files).toHaveLength(1);
+    // No meeting 9999, and an address that is not a file uploaded here.
+    expect(res.unmatched).toHaveLength(2);
+    const files = (await sec.agent.get(`/api/meetings/${meetingId}`).expect(200)).body.files;
+    expect(files).toEqual([expect.objectContaining({ url: scan.url, mimeType: 'application/pdf' })]);
+    expect((await sec.agent.get(scan.url).expect(200)).headers['content-disposition']).toContain('attachment');
+    await outsider.agent.get(scan.url).expect(404);
   });
 
   it('keeps the settings with the person in charge, in range', async () => {

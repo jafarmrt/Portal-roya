@@ -1,5 +1,4 @@
 import fs from 'fs/promises';
-import path from 'path';
 import { and, asc, eq, inArray, sql } from 'drizzle-orm';
 import type { FileTextSource, FileTextStatus, MeetingSettings } from '../shared/meetings.js';
 import { config } from './config.js';
@@ -7,6 +6,7 @@ import { db } from './db/index.js';
 import { type MeetingFile, meetingFileTexts, meetings } from './db/schema.js';
 import { loadMeetingSettings, refreshSearchText, signalMeeting } from './meetings.js';
 import { newId } from './http.js';
+import { meetingFilePath } from './meetingFiles.js';
 import { engineProblem, ocrEngine, ocrErrorMessage, ocrImage, ocrPdf } from './ocr.js';
 import { extractText } from './textExtract.js';
 
@@ -60,8 +60,8 @@ export async function readMeetingFile(
 ): Promise<Reading> {
   const kind = fileKind(f);
   if (kind === 'other') return { status: 'skipped', source: '', text: '', pages: 0, error: 'این نوع فایل خواندنی نیست.' };
-  if (!f.url.startsWith('/uploads/')) return { status: 'skipped', source: '', text: '', pages: 0, error: 'فایل روی این سرور نیست.' };
-  const filePath = path.join(config.uploadDir, path.basename(f.url));
+  const filePath = meetingFilePath(f.url);
+  if (!filePath) return { status: 'skipped', source: '', text: '', pages: 0, error: 'فایل روی این سرور نیست.' };
   const buffer = await fs.readFile(filePath);
   const pageTimeoutMs = s.ocrPageTimeout * 1000;
 

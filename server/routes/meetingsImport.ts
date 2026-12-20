@@ -1,4 +1,4 @@
-import { and, desc, eq, inArray } from 'drizzle-orm';
+import { and, desc, eq, inArray, isNull } from 'drizzle-orm';
 import { Router, type NextFunction, type Request, type Response } from 'express';
 import multer from 'multer';
 import { z } from 'zod';
@@ -12,6 +12,7 @@ import {
   meetingActionEvents,
   meetingActionOwners,
   meetingDecisions,
+  meetingFiles,
   meetingImports,
   meetingItems,
   meetingNameMap,
@@ -20,6 +21,7 @@ import {
 } from '../db/schema.js';
 import { HttpError, currentUser, newId, parse, route } from '../http.js';
 import { canManageMeetings, headsByUnit, loadMeetingSettings, meetingPeopleIds, namesOf, refreshSearchText, signalMeeting } from '../meetings.js';
+import { claimMeetingFiles, storedNameOf } from '../meetingFiles.js';
 import { collectNames, parseWorkbooks, suggestName, type Directory, type ImportPreview, type NameSuggestion } from '../meetingsImport.js';
 import { readWorkbook, SpreadsheetError } from '../spreadsheet.js';
 
@@ -349,8 +351,9 @@ meetingsImportRouter.delete(
 const scanFile = z.object({ name: z.string().max(300), url: z.string().max(500).startsWith('/'), size: z.number().int().min(0), mimeType: z.string().max(200) });
 
 /**
- * Scans of old minutes, already uploaded: each goes to the meeting whose number is in its file name
- * (5032.pdf, 1405-01.jpg). `year` and `location` settle a number used in more than one year or branch.
+ * Scans of old minutes, already uploaded (to /api/meetings/files): each goes to the meeting whose number is in
+ * its file name (5032.pdf, 1405-01.jpg). `year` and `location` settle a number used in more than one year or
+ * branch. A confidential meeting takes scans only from those who run it, like any other change to it.
  */
 meetingsImportRouter.post(
   '/meetings/scans',
@@ -358,12 +361,27 @@ meetingsImportRouter.post(
     const viewer = onlyManager(req);
     const input = parse(z.object({ files: z.array(scanFile).min(1).max(500), year: z.number().int().min(1300).max(1500).optional(), location: z.string().max(200).optional() }), req.body);
     const tokens = (name: string) => [...toLatinDigits(name).matchAll(/\d{4}-\d{1,3}|\d{2,6}/g)].map((m) => m[0]);
-    const all = await db.select({ id: meetings.id, number: meetings.number, year: meetings.year, location: meetings.location, files: meetings.files, title: meetings.title }).from(meetings);
+    const all = await db
+      .select({ id: meetings.id, number: meetings.number, year: meetings.year, location: meetings.location, files: meetings.files, title: meetings.title, confidential: meetings.confidential, secretaryId: meetings.secretaryId, chairId: meetings.chairId, createdById: meetings.createdById })
+      .from(meetings);
+    const reachable = all.filter((m) => !m.confidential || m.secretaryId === viewer.id || m.chairId === viewer.id || m.createdById === viewer.id);
+    // Only files this person uploaded and that are not attached anywhere yet.
+    const names = input.files.map((f) => storedNameOf(f.url)).filter((n): n is string => Boolean(n));
+    const mine = new Set(
+      names.length
+        ? (await db.select({ name: meetingFiles.name }).from(meetingFiles).where(and(inArray(meetingFiles.name, names), eq(meetingFiles.uploadedById, viewer.id), isNull(meetingFiles.meetingId)))).map((r) => r.name)
+        : [],
+    );
     const matched: { file: string; meeting: string; number: string }[] = [];
     const unmatched: { file: string; reason: string }[] = [];
     const additions = new Map<string, MeetingFile[]>();
     for (const f of input.files) {
-      const candidates = all.filter(
+      const stored = storedNameOf(f.url);
+      if (!stored || !mine.has(stored)) {
+        unmatched.push({ file: f.name, reason: 'این فایل پیدا نشد یا پیش‌تر به جلسه‌ای پیوست شده است؛ آن را دوباره بارگذاری کنید.' });
+        continue;
+      }
+      const candidates = reachable.filter(
         (m) => m.number && tokens(f.name).includes(m.number) && (!input.year || m.year === input.year) && (!input.location || m.location === input.location),
       );
       if (candidates.length !== 1) {
@@ -376,17 +394,20 @@ meetingsImportRouter.post(
         unmatched.push({ file: f.name, reason: `جلسهٔ ${toPersianDigits(m.number)} بیش از ${toPersianDigits(MEETING_FILES_MAX)} پیوست نمی‌گیرد.` });
         continue;
       }
-      if (m.files.some((x) => x.url === f.url)) continue;
+      if (m.files.some((x) => x.url === f.url) || list.some((x) => x.url === f.url)) continue;
       list.push(f);
       additions.set(m.id, list);
       matched.push({ file: f.name, meeting: m.id, number: m.number });
     }
-    for (const [meetingId, list] of additions) {
-      const m = all.find((x) => x.id === meetingId)!;
-      await db.update(meetings).set({ files: [...m.files, ...list], updatedAt: new Date() }).where(eq(meetings.id, meetingId));
-      // Queues the scans to be read, so their words can be searched.
-      await refreshSearchText(meetingId);
-    }
+    await db.transaction(async (tx) => {
+      for (const [meetingId, list] of additions) {
+        const m = all.find((x) => x.id === meetingId)!;
+        const files = await claimMeetingFiles([...m.files, ...list], { viewerId: viewer.id, meetingId, kept: m.files, tx });
+        await tx.update(meetings).set({ files, updatedAt: new Date() }).where(eq(meetings.id, meetingId));
+      }
+    });
+    // Queues the scans to be read, so their words can be searched.
+    for (const meetingId of additions.keys()) await refreshSearchText(meetingId);
     if (matched.length) await audit(viewer, { action: 'update', entity: 'meeting', title: `پیوست اسکن صورت‌جلسات: ${toPersianDigits(matched.length)} فایل` });
     signalMeeting([viewer.id]);
     res.json({ matched, unmatched });
