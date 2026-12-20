@@ -4,6 +4,14 @@ import type { Employee } from './auth.js';
 import { db } from './db/index.js';
 import { employees } from './db/schema.js';
 
+/** JSON columns that hold colleagues' ids (table, column). */
+const JSON_ID_COLUMNS: [string, string][] = [
+  ['meeting_series', 'members'],
+  ['meetings', 'revisions'],
+  ['meetings', 'files'],
+  ['meeting_action_owners', 'evidence'],
+];
+
 /** Same rules as department names: ي/ی, ك/ک, half-spaces and spaces do not make a different name. */
 const nameKey = (firstName: string, lastName: string) => departmentKey(`${firstName}${lastName}`);
 
@@ -59,6 +67,10 @@ export async function claimPhoneBookEntry(account: Employee, person: Employee, p
       .where(eq(employees.id, person.id))
       .returning();
 
+    // A meeting that lists both keeps the entry's own row (a colleague is on a meeting's list once).
+    await tx.execute(
+      sql`delete from meeting_people a using meeting_people b where a.employee_id = ${account.id} and b.employee_id = ${person.id} and a.meeting_id = b.meeting_id`,
+    );
     // Every column that points at a colleague, found from the schema so new tables are covered too.
     const { rows } = await tx.execute<{ tbl: string; col: string }>(sql`
       select c.conrelid::regclass::text as tbl, a.attname as col
@@ -83,6 +95,15 @@ export async function claimPhoneBookEntry(account: Employee, person: Employee, p
     for (const { tbl } of lists) {
       await tx.execute(
         sql`update ${sql.identifier(tbl)} set target_user_ids = array_replace(target_user_ids, ${account.id}, ${person.id}) where ${account.id} = any(target_user_ids)`,
+      );
+    }
+    // Ids kept inside JSON: the members of meeting series, earlier versions of minutes, files and evidence.
+    // Ids are random and quoted in JSON, so replacing the quoted id touches nothing else.
+    const from = JSON.stringify(account.id);
+    const to = JSON.stringify(person.id);
+    for (const [tbl, col] of JSON_ID_COLUMNS) {
+      await tx.execute(
+        sql`update ${sql.identifier(tbl)} set ${sql.identifier(col)} = replace(${sql.identifier(col)}::text, ${from}, ${to})::jsonb where strpos(${sql.identifier(col)}::text, ${from}) > 0`,
       );
     }
     await tx.delete(employees).where(eq(employees.id, account.id));

@@ -1,5 +1,5 @@
 import fs from 'fs/promises';
-import { and, asc, eq, inArray, sql } from 'drizzle-orm';
+import { and, asc, eq, inArray, lt, sql } from 'drizzle-orm';
 import type { FileTextSource, FileTextStatus, MeetingSettings } from '../shared/meetings.js';
 import { config } from './config.js';
 import { db } from './db/index.js';
@@ -227,8 +227,30 @@ export async function meetingFileTextCounts() {
  * At start: a reading cut off by a restart starts again, and files attached before this part existed
  * (or while the portal was down) get their row.
  */
+/**
+ * A reading cut off (a restart, a crash) goes back to the queue once nobody has touched it for longer than a
+ * whole file may take; with two servers, the other one's reading in progress is left alone.
+ */
+export async function requeueStaleReadings(now = new Date()) {
+  const s = await loadMeetingSettings();
+  const stale = new Date(now.getTime() - (s.ocrPageTimeout * s.ocrMaxPages + 120) * 1000);
+  const rows = await db
+    .update(meetingFileTexts)
+    .set({ status: 'pending', updatedAt: now })
+    .where(and(eq(meetingFileTexts.status, 'running'), lt(meetingFileTexts.updatedAt, stale)))
+    .returning({ id: meetingFileTexts.id });
+  return rows.length;
+}
+
+const STALE_CHECK_MS = 10 * 60 * 1000;
+
 export async function startMeetingFileTexts() {
-  await db.update(meetingFileTexts).set({ status: 'pending' }).where(eq(meetingFileTexts.status, 'running'));
+  await requeueStaleReadings();
+  setInterval(() => {
+    requeueStaleReadings()
+      .then((n) => n > 0 && kickMeetingFileTexts())
+      .catch((err) => console.error('Meeting file text error:', err));
+  }, STALE_CHECK_MS).unref();
   const all = await db.select({ id: meetings.id, files: meetings.files }).from(meetings).where(sql`jsonb_array_length(${meetings.files}) > 0`);
   for (const m of all) await syncMeetingFileTexts(m.id, m.files);
   kickMeetingFileTexts();

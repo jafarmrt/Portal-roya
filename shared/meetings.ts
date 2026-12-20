@@ -200,6 +200,8 @@ export interface MeetingSettings {
   numberPerBranch: boolean;
   /** Days an import can be taken back with one button. */
   importUndoDays: number;
+  /** No reminders on a Friday or holiday: they go out on the next working day. */
+  skipHolidays: boolean;
   /** Notifications go by email too (when the portal has a mail server). */
   email: boolean;
   /** Scans and photos attached to a meeting are read on the server (Tesseract) so search finds their words. */
@@ -258,6 +260,7 @@ export const DEFAULT_MEETING_SETTINGS: MeetingSettings = {
   externalNumberFormat: '{yyyy}-{n2}',
   numberPerBranch: false,
   importUndoDays: 7,
+  skipHolidays: true,
   email: false,
   ocr: true,
   // Persian alone reads Persian minutes best: with «eng» added, some Persian words come out as Latin letters.
@@ -307,6 +310,7 @@ export function meetingSettings(stored: Partial<MeetingSettings> | null | undefi
     externalNumberFormat: validFormat(s.externalNumberFormat) ? s.externalNumberFormat : DEFAULT_MEETING_SETTINGS.externalNumberFormat,
     numberPerBranch: Boolean(s.numberPerBranch),
     importUndoDays: clampInt(s.importUndoDays, 1, 90, 7),
+    skipHolidays: s.skipHolidays === undefined ? DEFAULT_MEETING_SETTINGS.skipHolidays : Boolean(s.skipHolidays),
     email: Boolean(s.email),
     ocr: s.ocr === undefined ? DEFAULT_MEETING_SETTINGS.ocr : Boolean(s.ocr),
     ocrLanguages: validOcrLanguages(s.ocrLanguages) ? s.ocrLanguages : DEFAULT_MEETING_SETTINGS.ocrLanguages,

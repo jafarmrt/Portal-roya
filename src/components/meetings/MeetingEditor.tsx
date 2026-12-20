@@ -24,7 +24,7 @@ import { JalaliDateInput } from '../common/JalaliDateInput';
 import { TimeInput } from '../common/TimeInput';
 import { Modal, inputClass, labelClass, primaryButtonClass, secondaryButtonClass } from '../common/Modal';
 import { SearchableSelect } from '../common/SearchableSelect';
-import { FileLinks, meetingNo } from './parts';
+import { FileLinks, HolidayHint, meetingNo } from './parts';
 import { refreshMeetings, useMeetingsLive, type MeetingDetail, type MeetingFileView, type SeriesView } from './meetingsStore';
 
 interface OwnerForm {
@@ -153,7 +153,7 @@ function fromSeries(f: Form, s: SeriesView, me: string | undefined): Form {
 }
 
 /** Writing or correcting the minutes: the meeting, who was there, its topics and what was decided, by whom and by when. */
-export const MeetingEditor: React.FC<{ meeting: MeetingDetail | null; series?: SeriesView | null; onClose: () => void; onSaved: (id: string) => void }> = ({ meeting, series, onClose, onSaved }) => {
+export const MeetingEditor: React.FC<{ meeting: MeetingDetail | null; series?: SeriesView | null; date?: string; onClose: () => void; onSaved: (id: string) => void }> = ({ meeting, series, date, onClose, onSaved }) => {
   const { employees, currentUser, appSettings } = usePortal();
   const { data: seriesList } = useMeetingsLive(true, () => api.get<SeriesView[]>('/api/meetings/series'));
   const [form, setForm] = useState<Form>(() => {
@@ -161,7 +161,7 @@ export const MeetingEditor: React.FC<{ meeting: MeetingDetail | null; series?: S
     const blank: Form = {
           kind: 'internal',
           title: '',
-          date: todayJalali(),
+          date: date || todayJalali(),
           startTime: '',
           endTime: '',
           location: currentUser?.location ?? '',
@@ -526,6 +526,7 @@ export const MeetingEditor: React.FC<{ meeting: MeetingDetail | null; series?: S
                           )}
                           <JalaliDateInput value={o.dueDate} onChange={(v) => patchOwner(i, di, oi, { dueDate: v })} placeholder="موعد" />
                           <button type="button" className={iconButton} aria-label="حذف مسئول" onClick={() => patchDecision(i, di, { owners: d.owners.filter((_, j) => j !== oi) })}><X className="w-4 h-4" /></button>
+                          <HolidayHint date={o.dueDate} className="sm:col-span-5" />
                         </div>
                       ))}
                       <button type="button" className="text-xs font-bold text-sky-800 hover:underline flex items-center gap-1" onClick={() => patchDecision(i, di, { owners: [...d.owners, newOwner(d.owners.at(-1)?.dueDate || defaultDue)] })}>

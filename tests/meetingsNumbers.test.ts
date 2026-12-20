@@ -5,7 +5,7 @@ import { departmentPages, eventScreens, meetingActionEvents, meetingActionOwners
 import { processMeetingReminders } from '../server/meetings';
 import { isValidJalaliDate, toJalali } from '../shared/jalali';
 import { parseCellDate } from '../shared/meetings';
-import { createEmployee, resetDatabase, setupAdmin } from './helpers';
+import { createEmployee, resetDatabase, setupAdmin, remindOnHolidays } from './helpers';
 import { buildWorkbook } from './xlsxFile';
 
 type Agent = Awaited<ReturnType<typeof setupAdmin>>;
@@ -53,6 +53,7 @@ describe('«صورت‌جلسات»: numbers, cancelling, unit heads and the Exc
   beforeAll(async () => {
     await resetDatabase();
     admin = await setupAdmin();
+    await remindOnHolidays(admin);
     sec = await createEmployee(admin, { username: 'nm.sec' });
     ali = await createEmployee(admin, { username: 'nm.ali' });
     sara = await createEmployee(admin, { username: 'nm.sara' });

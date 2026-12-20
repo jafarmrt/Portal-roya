@@ -9,31 +9,56 @@ import {
   FileSearch
 } from 'lucide-react';
 import { PageHeader } from '../common/PageHeader';
+import { actionStatus } from '../../../shared/meetings';
 
 interface FileHit {
   id: string;
   snippet: string;
 }
 
-/** Words inside document files are searched on the server, a moment after typing stops. */
-function useFileHits(query: string) {
-  const [hits, setHits] = useState<{ query: string; documents: FileHit[] } | null>(null);
+interface MeetingHit {
+  id: string;
+  number: string;
+  title: string;
+  date: string | null;
+  snippet: string;
+}
+
+interface ActionHit {
+  id: string;
+  decision: string;
+  status: string;
+  dueDate: string | null;
+  meeting: string;
+}
+
+interface ServerHits {
+  documents: FileHit[];
+  meetings?: MeetingHit[];
+  actions?: ActionHit[];
+}
+
+const NO_HITS: ServerHits = { documents: [], meetings: [], actions: [] };
+
+/** Words inside document files, and the minutes of meetings, are searched on the server, a moment after typing stops. */
+function useServerHits(query: string) {
+  const [hits, setHits] = useState<{ query: string; found: ServerHits } | null>(null);
   useEffect(() => {
     const q = query.trim();
     if (q.length < 2) return;
     let cancelled = false;
     const timer = setTimeout(() => {
       api
-        .get<{ documents: FileHit[] }>(`/api/search?q=${encodeURIComponent(q)}`)
-        .then((result) => !cancelled && setHits({ query: q, documents: result.documents }))
-        .catch(() => !cancelled && setHits({ query: q, documents: [] }));
+        .get<ServerHits>(`/api/search?q=${encodeURIComponent(q)}`)
+        .then((result) => !cancelled && setHits({ query: q, found: result }))
+        .catch(() => !cancelled && setHits({ query: q, found: NO_HITS }));
     }, 300);
     return () => {
       cancelled = true;
       clearTimeout(timer);
     };
   }, [query]);
-  return hits?.query === query.trim() ? hits.documents : null;
+  return hits?.query === query.trim() ? hits.found : null;
 }
 
 export const GlobalSearchModule: React.FC = () => {
@@ -47,7 +72,8 @@ export const GlobalSearchModule: React.FC = () => {
   } = usePortal();
 
   const [categoryFilter, setCategoryFilter] = useState<string>('all');
-  const fileHits = useFileHits(globalSearchQuery);
+  const serverHits = useServerHits(globalSearchQuery);
+  const fileHits = serverHits?.documents ?? null;
 
   const results = getGlobalSearchResults(globalSearchQuery);
   for (const hit of fileHits ?? []) {
@@ -67,6 +93,31 @@ export const GlobalSearchModule: React.FC = () => {
       targetTab: 'documents',
       targetId: doc.id,
       badgeColor: 'bg-stone-100 text-stone-800 border-stone-300',
+    });
+  }
+
+  for (const m of serverHits?.meetings ?? []) {
+    results.push({
+      id: `res-meeting-${m.id}`,
+      type: 'صورت‌جلسه',
+      title: `${m.number ? `جلسهٔ ${toPersianDigits(m.number)}: ` : ''}${m.title}`,
+      subtitle: ['جلسه', m.date ? toPersianDigits(m.date) : ''].filter(Boolean).join(' | '),
+      snippet: toPersianDigits(m.snippet),
+      targetTab: 'meetings',
+      targetId: m.id,
+      badgeColor: 'bg-sky-50 text-sky-900 border-sky-300',
+    });
+  }
+  for (const a of serverHits?.actions ?? []) {
+    results.push({
+      id: `res-action-${a.id}`,
+      type: 'صورت‌جلسه',
+      title: a.decision,
+      subtitle: ['اقدام شما', a.meeting ? `جلسهٔ ${toPersianDigits(a.meeting)}` : '', a.dueDate ? `موعد ${toPersianDigits(a.dueDate)}` : '', actionStatus(a.status).label].filter(Boolean).join(' | '),
+      snippet: '',
+      targetTab: 'meetings',
+      targetId: `action:${a.id}`,
+      badgeColor: 'bg-sky-50 text-sky-900 border-sky-300',
     });
   }
 
@@ -99,6 +150,7 @@ export const GlobalSearchModule: React.FC = () => {
     { id: 'نظرسنجی', label: 'نظرسنجی‌ها', count: countOf('نظرسنجی'), active: 'bg-indigo-600' },
     { id: 'آموزش', label: 'دوره‌های آموزشی', count: countOf('آموزش'), active: 'bg-blue-600' },
     { id: 'تقویم', label: 'تقویم', count: countOf('تقویم'), active: 'bg-purple-600' },
+    { id: 'صورت‌جلسه', label: 'صورت‌جلسات', count: countOf('صورت‌جلسه'), active: 'bg-sky-700' },
   ];
 
   return (

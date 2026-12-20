@@ -22,6 +22,9 @@ export interface MeetingFilters {
   person: string;
 }
 
+/** Meetings listed at a time. */
+const PAGE = 50;
+
 export const NO_FILTERS: MeetingFilters = { q: '', kind: '', status: '', location: '', year: '', from: '', to: '', person: '' };
 
 /** «جلسات»: search through everything written in the minutes, with filters. */
@@ -32,8 +35,14 @@ export const MeetingsList: React.FC<{ filters: MeetingFilters; onFilters: (f: Me
     const t = setTimeout(() => q !== filters.q && onFilters({ ...filters, q }), 300);
     return () => clearTimeout(t);
   }, [q, filters, onFilters]);
-  const query = new URLSearchParams(Object.entries(filters).filter(([, v]) => v) as [string, string][]).toString();
-  const { data, error } = useMeetingsLive(true, () => api.get<MeetingListItem[]>(`/api/meetings?${query}`), query);
+  const filterKey = new URLSearchParams(Object.entries(filters).filter(([, v]) => v) as [string, string][]).toString();
+  // A page at a time: one row more than shown says whether there are more.
+  const [shown, setShown] = useState(PAGE);
+  useEffect(() => setShown(PAGE), [filterKey]);
+  const query = `${filterKey}${filterKey ? '&' : ''}limit=${shown + 1}`;
+  const { data: fetched, error } = useMeetingsLive(true, () => api.get<MeetingListItem[]>(`/api/meetings?${query}`), query);
+  const more = Boolean(fetched && fetched.length > shown);
+  const data = useMemo(() => (fetched ? fetched.slice(0, shown) : null), [fetched, shown]);
   // Every year seen so far stays in the list: picking one year does not take the others away.
   const [seenYears, setSeenYears] = useState<number[]>(() => {
     const now = Number(todayJalali().slice(0, 4));
@@ -98,7 +107,7 @@ export const MeetingsList: React.FC<{ filters: MeetingFilters; onFilters: (f: Me
       )}
       {data && data.length > 0 && (
         <>
-          <p className="text-xs text-muted">{toPersianDigits(data.length)} جلسه{data.length >= 500 ? ' (۵۰۰ تای اول؛ جستجو را دقیق‌تر کنید)' : ''}</p>
+          <p className="text-xs text-muted">{more ? `${toPersianDigits(data.length)} جلسهٔ نخست` : `${toPersianDigits(data.length)} جلسه`}</p>
           <ul className="space-y-2">
             {data.map((m) => (
               <li key={m.id} className={`${card} hover:border-brand-deep transition-colors`}>
@@ -145,6 +154,13 @@ export const MeetingsList: React.FC<{ filters: MeetingFilters; onFilters: (f: Me
               </li>
             ))}
           </ul>
+          {more && (
+            <div className="text-center">
+              <button type="button" className="text-sm font-bold text-brand-deep hover:underline px-4 py-2" onClick={() => setShown((n) => n + PAGE)}>
+                جلسه‌های بیشتر
+              </button>
+            </div>
+          )}
         </>
       )}
     </div>

@@ -94,6 +94,10 @@ export const SettingsView: React.FC = () => {
           <NumberField id="sec-days" label="چند روز پس از موعد، دبیر باخبر شود" value={s.secretaryAfterDays} min={0} max={60} onChange={(n) => set({ secretaryAfterDays: n })} />
           <NumberField id="mgr-days" label="چند روز پس از موعد، مدیرِ مسئول باخبر شود" hint="صفر: مدیر باخبر نمی‌شود." value={s.managerAfterDays} min={0} max={90} onChange={(n) => set({ managerAfterDays: n })} />
           <NumberField id="late-window" label="تا چند روز پس از موعد یادآوری ادامه یابد" hint="پس از آن یادآوری خودکار نمی‌رود؛ اقدام در «پیگیری» عقب‌افتاده می‌ماند." value={s.lateWindowDays} min={1} max={365} onChange={(n) => set({ lateWindowDays: n })} />
+          <label className="flex items-center gap-2 text-xs font-bold text-ink-soft cursor-pointer">
+            <input type="checkbox" className="accent-red-700" checked={s.skipHolidays} onChange={(e) => set({ skipHolidays: e.target.checked })} />
+            جمعه و روز تعطیل یادآوری نرود؛ روز کاری بعد فرستاده شود
+          </label>
           <NumberField id="late-finalize" label="موعدِ گذشته هنگام نهایی شدن: امروز + چند روز" hint="اقدامی که موعدش پیش از نهایی شدن صورت‌جلسه گذشته، این مهلت را می‌گیرد؛ موعد اول در سابقه می‌ماند." value={s.lateFinalizeDays} min={1} max={60} onChange={(n) => set({ lateFinalizeDays: n })} />
         </div>
       </div>

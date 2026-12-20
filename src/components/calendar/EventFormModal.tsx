@@ -11,7 +11,7 @@ import { AudiencePicker } from '../news/AudiencePicker';
 
 /** Adds an event to the calendar, or edits one: when and where, for whom, and what the audience is told. */
 export const EventFormModal: React.FC<{ event?: CalendarEvent; date?: string; onClose: () => void }> = ({ event, date, onClose }) => {
-  const { addCalendarEvent, updateCalendarEvent, currentUser } = usePortal();
+  const { addCalendarEvent, updateCalendarEvent, currentUser, featureOn, setActiveTab } = usePortal();
   const [title, setTitle] = useState(event?.title ?? '');
   const [dateStr, setDateStr] = useState(event?.date ?? date ?? todayJalali());
   const [type, setType] = useState<CalendarEvent['type']>(event?.type ?? 'meeting');
@@ -86,6 +86,21 @@ export const EventFormModal: React.FC<{ event?: CalendarEvent; date?: string; on
             </SearchableSelect>
           </div>
         </div>
+        {type === 'meeting' && !event && featureOn('meetings') && (
+          <div className="flex flex-wrap items-center gap-2 p-3 rounded-xl bg-sky-50 border border-sky-200 text-xs text-sky-950">
+            <span className="flex-1 min-w-48">جلسه‌ای که صورت‌جلسه و مصوبه دارد را در «صورت‌جلسات» بسازید: دعوت حاضران به تقویمشان می‌رود و مصوبه‌ها پیگیری می‌شوند.</span>
+            <button
+              type="button"
+              className="px-3 py-1.5 rounded-lg bg-white border border-sky-300 font-bold text-sky-900 hover:bg-sky-100"
+              onClick={() => {
+                onClose();
+                setActiveTab('meetings', `new:${dateStr.replace(/\//g, '-')}`);
+              }}
+            >
+              ساخت در صورت‌جلسات
+            </button>
+          </div>
+        )}
         <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
           <div>
             <label htmlFor="event-time" className={labelClass}>ساعت شروع</label>

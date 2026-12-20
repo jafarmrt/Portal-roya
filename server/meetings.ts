@@ -1,4 +1,4 @@
-import { and, eq, inArray, isNotNull, isNull, ne, or } from 'drizzle-orm';
+import { and, eq, getTableColumns, gte, inArray, isNotNull, isNull, lte, ne, or, sql } from 'drizzle-orm';
 import { addJalaliDays } from '../shared/todos.js';
 import { jalaliToDate, toJalali, toPersianDigits } from '../shared/jalali.js';
 import { type MeetingSettings, meetingSettings, shorten } from '../shared/meetings.js';
@@ -9,6 +9,7 @@ import type { SessionUser } from './auth.js';
 import { can } from './auth.js';
 import { db } from './db/index.js';
 import { departmentPages, employees, meetingActionEvents, meetingActionOwners, meetingDecisions, meetingItems, meetingPeople, meetings, settings } from './db/schema.js';
+import { isDayOff } from './dayWeek.js';
 import { signalUser } from './events.js';
 import { newId } from './http.js';
 import { featureConfig } from './features.js';
@@ -21,6 +22,12 @@ import { fullName } from './serializers.js';
 
 export type MeetingRow = typeof meetings.$inferSelect;
 export type OwnerRow = typeof meetingActionOwners.$inferSelect;
+
+/** A meeting without the columns that grow large (stored versions, search text, big-screen state). */
+export type MeetingLight = Omit<MeetingRow, 'revisions' | 'searchText' | 'screen'>;
+const { revisions: _revisions, searchText: _searchText, screen: _screen, ...lightColumns } = getTableColumns(meetings);
+/** The columns of MeetingLight, for a select that reads many meetings (lists, reports, the digest). */
+export const MEETING_LIGHT = lightColumns;
 
 export async function loadMeetingSettings(): Promise<MeetingSettings> {
   const [row] = await db.select({ meetings: settings.meetings }).from(settings).where(eq(settings.id, 'global'));
@@ -108,13 +115,17 @@ export function accessOf(viewer: SessionUser, meeting: MeetingRow, inv: Involvem
   };
 }
 
-/** Active colleagues with an account who see «صورت‌جلسات» (while it is in preview, only the pilot group). */
-export async function meetingPeopleIds() {
+/**
+ * Active colleagues with an account who see «صورت‌جلسات» (while it is in preview, only the pilot group).
+ * Given `among`, only those ids are looked up (one notification need not read the whole staff).
+ */
+export async function meetingPeopleIds(among?: readonly string[]) {
+  if (among && among.length === 0) return new Set<string>();
   const config = await featureConfig();
   const people = await db
     .select({ id: employees.id, role: employees.role })
     .from(employees)
-    .where(and(eq(employees.isActive, true), eq(employees.hasAccount, true)));
+    .where(and(eq(employees.isActive, true), eq(employees.hasAccount, true), among ? inArray(employees.id, [...new Set(among)]) : undefined));
   return new Set(people.filter((p) => featureVisible(config, 'meetings', p)).map((p) => p.id));
 }
 
@@ -122,7 +133,7 @@ export async function meetingPeopleIds() {
 export async function notifyMeeting(userIds: (string | null | undefined)[], input: Omit<NotificationInput, 'type' | 'linkTab'> & { linkId?: string }, s?: MeetingSettings) {
   const ids = [...new Set(userIds.filter((id): id is string => Boolean(id)))];
   if (ids.length === 0) return;
-  const visible = await meetingPeopleIds();
+  const visible = await meetingPeopleIds(ids);
   const to = ids.filter((id) => visible.has(id));
   if (to.length === 0) return;
   const settingsNow = s ?? (await loadMeetingSettings());
@@ -212,6 +223,11 @@ export async function refreshSearchText(meetingId: string) {
 
 type ReminderKind = 'before' | 'due' | 'late' | 'manager' | 'extension' | 'extensionChair';
 
+/** Days back a run of Fridays and holidays may hold reminders (Nowruz is the longest). */
+const HOLIDAY_CATCH_UP = 7;
+/** Reminders claimed in one statement. */
+const CLAIM_BATCH = 500;
+
 interface Due {
   owner: OwnerRow;
   meeting: Pick<MeetingRow, 'id' | 'number' | 'title' | 'secretaryId' | 'chairId' | 'confidential'>;
@@ -243,12 +259,26 @@ export async function processMeetingReminders(now = new Date()) {
   const s = await loadMeetingSettings();
   if (now.getHours() < s.remindHour) return 0;
   const today = toJalali(now);
+  // Only the actions that can owe something today: due within the reminder window (with the days a holiday
+  // held back), waiting for a new date, or following a unit's head.
+  const earliest = addJalaliDays(today, -(s.lateWindowDays + HOLIDAY_CATCH_UP));
+  const latest = addJalaliDays(today, Math.max(0, ...s.remindBeforeDays));
   const rows = await db
     .select({ owner: meetingActionOwners, meeting: { id: meetings.id, number: meetings.number, title: meetings.title, secretaryId: meetings.secretaryId, chairId: meetings.chairId, confidential: meetings.confidential }, decision: meetingDecisions.text })
     .from(meetingActionOwners)
     .innerJoin(meetings, eq(meetings.id, meetingActionOwners.meetingId))
     .innerJoin(meetingDecisions, eq(meetingDecisions.id, meetingActionOwners.decisionId))
-    .where(and(eq(meetings.status, 'final'), inArray(meetingActionOwners.status, ['open', 'extension'])));
+    .where(
+      and(
+        eq(meetings.status, 'final'),
+        inArray(meetingActionOwners.status, ['open', 'extension']),
+        or(
+          eq(meetingActionOwners.status, 'extension'),
+          and(eq(meetingActionOwners.kind, 'unit'), eq(meetingActionOwners.responderAuto, true)),
+          and(gte(meetingActionOwners.dueDate, earliest), lte(meetingActionOwners.dueDate, latest)),
+        ),
+      ),
+    );
   const owed = new Map<ReminderKind, Map<string, Due[]>>();
   const add = (kind: ReminderKind, userId: string | null | undefined, d: Due) => {
     if (!userId) return;
@@ -263,27 +293,61 @@ export async function processMeetingReminders(now = new Date()) {
     heads = await headsByUnit();
     await followUnitHeads(following, heads, s);
   }
+  // A Friday or holiday sends nothing; the next working day sends what those days held back too.
+  if (s.skipHolidays && (await isDayOff(now))) return 0;
+  const days = [today];
+  if (s.skipHolidays) {
+    for (let i = 1; i <= HOLIDAY_CATCH_UP; i++) {
+      const day = addJalaliDays(today, -i);
+      const at = jalaliToDate(day);
+      if (!at || !(await isDayOff(new Date(at.getTime() + 12 * 3600_000)))) break;
+      days.push(day);
+    }
+  }
   const waiting = rows.filter((r) => r.owner.status === 'extension');
   if (waiting.length) await extensionRemindersOwed(waiting, today, s, add);
+  const claims: { row: Due; keys: { key: string; kind: ReminderKind }[] }[] = [];
   for (const row of rows) {
     if (row.owner.status !== 'open') continue;
     const due = row.owner.dueDate;
     if (!due || !row.owner.responderId) continue;
-    const keys = remindersOwed(due, today, s, row.owner.reminded);
-    if (keys.length === 0) continue;
-    // Claimed first, so a second tick or a restart does not remind twice.
-    const [claimed] = await db
-      .update(meetingActionOwners)
-      .set({ reminded: [...row.owner.reminded, ...keys.map((k) => k.key)], updatedAt: new Date() })
-      .where(and(eq(meetingActionOwners.id, row.owner.id), eq(meetingActionOwners.updatedAt, row.owner.updatedAt), eq(meetingActionOwners.status, 'open')))
-      .returning({ id: meetingActionOwners.id });
-    if (!claimed) continue;
+    const keys = new Map<string, { key: string; kind: ReminderKind }>();
+    for (const day of days) for (const k of remindersOwed(due, day, s, row.owner.reminded)) keys.set(k.key, k);
+    if (keys.size) claims.push({ row, keys: [...keys.values()] });
+  }
+  // Claimed together in one statement, so a second tick or a restart does not remind twice: a row is claimed
+  // only while it is open and has none of today's keys yet.
+  const claimed = new Set<string>();
+  for (let i = 0; i < claims.length; i += CLAIM_BATCH) {
+    const part = claims.slice(i, i + CLAIM_BATCH);
+    const payload = JSON.stringify(part.map((c) => ({ id: c.row.owner.id, keys: c.keys.map((k) => k.key) })));
+    const { rows: done } = await db.execute<{ id: string }>(sql`
+      update meeting_action_owners o
+      set reminded = o.reminded || array(select jsonb_array_elements_text(v.keys)), updated_at = now()
+      from jsonb_to_recordset(${payload}::jsonb) as v(id text, keys jsonb)
+      where o.id = v.id and o.status = 'open' and not (o.reminded && array(select jsonb_array_elements_text(v.keys)))
+      returning o.id`);
+    for (const r of done) claimed.add(r.id);
+  }
+  const managed = claims.filter((c) => claimed.has(c.row.owner.id) && c.keys.some((k) => k.kind === 'manager'));
+  const people = managed.length
+    ? await db
+        .select({ id: employees.id, directManagerId: employees.directManagerId, department: employees.department })
+        .from(employees)
+        .where(inArray(employees.id, [...new Set(managed.map((c) => c.row.owner.responderId!))]))
+    : [];
+  if (managed.length) heads ??= await headsByUnit();
+  for (const { row, keys } of claims) {
+    if (!claimed.has(row.owner.id)) continue;
     const d: Due = row;
-    for (const { kind } of keys) {
+    // Reminders a holiday held back come as one: a later step stands for the earlier ones.
+    const kinds = new Set(keys.map((k) => k.kind));
+    if (kinds.has('due') || kinds.has('late')) kinds.delete('before');
+    if (kinds.has('late')) kinds.delete('due');
+    for (const kind of kinds) {
       if (kind === 'manager') {
-        heads ??= await headsByUnit();
-        const [person] = await db.select({ id: employees.id, directManagerId: employees.directManagerId, department: employees.department }).from(employees).where(eq(employees.id, row.owner.responderId));
-        const manager = person ? managerOf(person, heads) : null;
+        const person = people.find((p) => p.id === row.owner.responderId);
+        const manager = person && heads ? managerOf(person, heads) : null;
         if (manager && manager.id !== row.meeting.secretaryId) add('manager', manager.id, d);
       } else {
         add(kind, row.owner.responderId, d);

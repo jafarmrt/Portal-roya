@@ -703,7 +703,7 @@ export type ActiveTab =
 
 export interface SearchResultItem {
   id: string;
-  type: 'همکاران' | 'اخبار' | 'اطلاعیه' | 'نظرسنجی' | 'آموزش' | 'تقویم' | 'اسناد' | 'راهنما' | 'واحد';
+  type: 'همکاران' | 'اخبار' | 'اطلاعیه' | 'نظرسنجی' | 'آموزش' | 'تقویم' | 'اسناد' | 'راهنما' | 'واحد' | 'صورت‌جلسه';
   title: string;
   subtitle: string;
   snippet: string;

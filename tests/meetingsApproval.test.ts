@@ -5,7 +5,7 @@ import { employees, meetingActionEvents, meetingActionOwners, notifications } fr
 import { processMeetingReminders } from '../server/meetings';
 import { addJalaliDays } from '../shared/todos';
 import { toJalali } from '../shared/jalali';
-import { createEmployee, resetDatabase, setupAdmin } from './helpers';
+import { createEmployee, resetDatabase, setupAdmin, remindOnHolidays } from './helpers';
 
 type Agent = Awaited<ReturnType<typeof setupAdmin>>;
 type Person = Awaited<ReturnType<typeof createEmployee>>;
@@ -32,6 +32,7 @@ describe('«صورت‌جلسات»: approval after a correction, dates at final
   beforeAll(async () => {
     await resetDatabase();
     admin = await setupAdmin();
+    await remindOnHolidays(admin);
     sec = await createEmployee(admin, { username: 'ap.sec' });
     chair = await createEmployee(admin, { username: 'ap.chair' });
     ali = await createEmployee(admin, { username: 'ap.ali' });

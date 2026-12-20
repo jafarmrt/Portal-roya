@@ -13,6 +13,7 @@ import type { AssignedTask, TaskPerson } from '../../types';
 import { ThanksButton } from '../thanks/ThanksButton';
 import { TaskFormModal } from './TaskFormModal';
 import { useAnswerTask } from './useAnswerTask';
+import { MeetingActionsStrip } from '../meetings/MeetingActionsStrip';
 
 type View = 'mine' | 'given';
 
@@ -144,6 +145,7 @@ export const TasksPage: React.FC = () => {
         </p>
       )}
 
+      {view === 'mine' && <MeetingActionsStrip wide />}
       {view === 'mine' ? <MineView /> : <GivenView onAssign={() => setWriting(true)} />}
 
       {writing && <TaskFormModal onClose={() => setWriting(false)} />}
