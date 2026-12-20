@@ -23,7 +23,7 @@ import { JalaliDateInput } from '../common/JalaliDateInput';
 import { Modal, inputClass, labelClass, primaryButtonClass, secondaryButtonClass } from '../common/Modal';
 import { SearchableSelect } from '../common/SearchableSelect';
 import { FileLinks, meetingNo } from './parts';
-import { refreshMeetings, type MeetingDetail, type MeetingFileView } from './meetingsStore';
+import { refreshMeetings, useMeetingsLive, type MeetingDetail, type MeetingFileView, type SeriesView } from './meetingsStore';
 
 interface OwnerForm {
   id?: string;
@@ -72,6 +72,7 @@ interface Form {
   people: PersonForm[];
   items: ItemForm[];
   files: MeetingFileView[];
+  seriesId: string;
   reason: string;
 }
 
@@ -112,17 +113,47 @@ function fromDetail(m: MeetingDetail): Form {
       })),
     })),
     files: m.files,
+    seriesId: m.series?.id ?? '',
     reason: '',
   };
 }
 
+/** A new meeting of a series starts from its usual members, secretary, chair, place, time and agenda. */
+function fromSeries(f: Form, s: SeriesView, me: string | undefined): Form {
+  const people: PersonForm[] = [];
+  const add = (employeeId: string | undefined | null, role: MeetingRole) => {
+    if (employeeId && !people.some((p) => p.employeeId === employeeId)) people.push({ employeeId, guestName: '', role, attendance: role === 'informed' ? 'absent' : 'present' });
+  };
+  add(s.secretary?.id ?? me, 'attendee');
+  add(s.chair?.id, 'attendee');
+  for (const m of s.members) add(m.employeeId, m.role);
+  return {
+    ...f,
+    seriesId: s.id,
+    kind: s.kind,
+    title: f.title || s.title,
+    date: s.nextDate && s.nextDate >= todayJalali() ? s.nextDate : f.date,
+    startTime: s.startTime ?? f.startTime,
+    endTime: s.endTime ?? f.endTime,
+    location: s.location || f.location,
+    place: s.place || f.place,
+    hostDepartment: s.hostDepartment || f.hostDepartment,
+    party: s.party,
+    agenda: s.agendaTemplate || f.agenda,
+    secretaryId: s.secretary?.id ?? f.secretaryId,
+    chairId: s.chair?.id ?? '',
+    confidential: s.confidential,
+    people,
+  };
+}
+
 /** Writing or correcting the minutes: the meeting, who was there, its topics and what was decided, by whom and by when. */
-export const MeetingEditor: React.FC<{ meeting: MeetingDetail | null; onClose: () => void; onSaved: (id: string) => void }> = ({ meeting, onClose, onSaved }) => {
+export const MeetingEditor: React.FC<{ meeting: MeetingDetail | null; series?: SeriesView | null; onClose: () => void; onSaved: (id: string) => void }> = ({ meeting, series, onClose, onSaved }) => {
   const { employees, currentUser, appSettings } = usePortal();
-  const [form, setForm] = useState<Form>(() =>
-    meeting
-      ? fromDetail(meeting)
-      : {
+  const { data: seriesList } = useMeetingsLive(true, () => api.get<SeriesView[]>('/api/meetings/series'));
+  const [form, setForm] = useState<Form>(() => {
+    if (meeting) return fromDetail(meeting);
+    const blank: Form = {
           kind: 'internal',
           title: '',
           date: todayJalali(),
@@ -139,9 +170,11 @@ export const MeetingEditor: React.FC<{ meeting: MeetingDetail | null; onClose: (
           people: currentUser ? [{ employeeId: currentUser.id, guestName: '', role: 'attendee', attendance: 'present' }] : [],
           items: [newItem()],
           files: [],
+          seriesId: '',
           reason: '',
-        },
-  );
+        };
+    return series ? fromSeries(blank, series, currentUser?.id) : blank;
+  });
   const [guest, setGuest] = useState('');
   const [busy, setBusy] = useState(false);
   const final = meeting?.status === 'final';
@@ -180,6 +213,7 @@ export const MeetingEditor: React.FC<{ meeting: MeetingDetail | null; onClose: (
       endTime: form.endTime || null,
       secretaryId: form.secretaryId || null,
       chairId: form.chairId || null,
+      seriesId: form.seriesId || null,
       party: form.kind === 'external' ? form.party : '',
       reason: final ? form.reason : undefined,
       people: form.people.map((p) => ({ employeeId: p.employeeId || null, guestName: p.guestName, role: p.role, attendance: p.attendance })),
@@ -265,6 +299,28 @@ export const MeetingEditor: React.FC<{ meeting: MeetingDetail | null; onClose: (
               </button>
             ))}
           </div>
+          {(seriesList?.some((x) => x.active) || form.seriesId) && (
+            <div className="sm:col-span-2">
+              <label className={labelClass} htmlFor="m-series">سری جلسه (کمیته)</label>
+              <select
+                id="m-series"
+                className={inputClass}
+                value={form.seriesId}
+                onChange={(e) => {
+                  const picked = seriesList?.find((x) => x.id === e.target.value);
+                  // A new meeting takes the series' members and defaults; written minutes only change the series.
+                  if (picked && !meeting) setForm((f) => fromSeries({ ...f, title: '' }, picked, currentUser?.id));
+                  else patch({ seriesId: e.target.value });
+                }}
+              >
+                <option value="">جلسهٔ تک‌باره (بدون سری)</option>
+                {(seriesList ?? [])
+                  .filter((x) => x.active || x.id === form.seriesId)
+                  .map((x) => <option key={x.id} value={x.id}>{x.title}</option>)}
+              </select>
+              {form.seriesId && <p className="text-xs text-muted mt-1">اقدام‌های باز جلسه‌های قبلی این سری در صورت‌جلسه زیر «پیگیری مصوبات جلسات قبل» می‌آید.</p>}
+            </div>
+          )}
           <div className="sm:col-span-2">
             <label className={labelClass} htmlFor="m-title">عنوان جلسه</label>
             <input id="m-title" className={inputClass} maxLength={MEETING_TITLE_MAX} value={form.title} onChange={(e) => patch({ title: e.target.value })} />

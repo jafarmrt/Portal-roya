@@ -14,6 +14,7 @@ import { broadcastChange } from '../events.js';
 import { hiddenFeatures } from '../features.js';
 import { HttpError, currentUser, newId, parse, route, viewerOf } from '../http.js';
 import { eventToIcs } from '../ics.js';
+import { calendarMeetingsFor } from '../meetings.js';
 import { audienceIdsFor, createNotifications } from '../notify.js';
 import { fullName } from '../serializers.js';
 import { jalaliDate, optionalText, requiredText, timeOfDay } from '../validation.js';
@@ -92,8 +93,12 @@ calendarRouter.get(
     const viewer = viewerOf(req);
     const rows = await db.select().from(calendarEvents).where(visibleTo(viewer)).orderBy(calendarEvents.date);
     // A course's sessions stay off the calendar while the training part is hidden from this person.
-    const trainingHidden = (await hiddenFeatures(viewer)).has('training');
-    res.json(await serializeEvents(trainingHidden ? rows.filter((e) => !e.trainingId) : rows, viewer));
+    const hidden = await hiddenFeatures(viewer);
+    const trainingHidden = hidden.has('training');
+    const events = await serializeEvents(trainingHidden ? rows.filter((e) => !e.trainingId) : rows, viewer);
+    // «صورت‌جلسات»: the person's own meetings sit on their calendar too.
+    const own = viewer && !hidden.has('meetings') ? await calendarMeetingsFor(viewer.id) : [];
+    res.json([...events, ...own].sort((a, b) => a.date.localeCompare(b.date)));
   }),
 );
 

@@ -1,9 +1,9 @@
 import React, { useState } from 'react';
 import toast from 'react-hot-toast';
-import { Ban, CheckCircle2, ClipboardCheck, Lock, MessageSquareWarning, Pencil, Printer, Send, ShieldCheck, Trash2 } from 'lucide-react';
+import { Ban, CalendarPlus, Check, CheckCircle2, ClipboardCheck, Eye, History, Lock, MailPlus, MessageSquareWarning, Pencil, Printer, Repeat, Send, ShieldCheck, Trash2, X } from 'lucide-react';
 import { api, errorMessage } from '../../lib/api';
 import { formatDateTime, toPersianDigits } from '../../lib/jalali';
-import { attendanceLabel, meetingKindLabel, REASON_MAX } from '../../../shared/meetings';
+import { actionStatus, attendanceLabel, meetingKindLabel, REASON_MAX } from '../../../shared/meetings';
 import { Modal, inputClass, labelClass, primaryButtonClass, secondaryButtonClass } from '../common/Modal';
 import { Letterhead, PrintPortal } from '../common/PrintSheet';
 import { SkeletonRows } from '../common/Placeholder';
@@ -18,6 +18,14 @@ const approvalBadge: Record<string, { label: string; tone: string }> = {
 };
 
 const personName = (p: Detail['people'][number]) => p.person?.name ?? p.guestName;
+
+const rsvpBadge: Record<string, { label: string; tone: string }> = {
+  yes: { label: 'می‌آید', tone: 'bg-emerald-100 text-emerald-900' },
+  no: { label: 'نمی‌آید', tone: 'bg-red-100 text-red-800' },
+  none: { label: 'پاسخ نداده', tone: 'bg-stone-100 text-stone-600' },
+};
+
+const ownerName = (o: ActionOwnerView) => (o.kind === 'person' ? o.responder?.name ?? o.label : o.label);
 
 /** The printed minutes, on the company letterhead, with a place for each attendee's signature. */
 export const MeetingSheet: React.FC<{ m: Detail }> = ({ m }) => {
@@ -104,6 +112,31 @@ export const MeetingSheet: React.FC<{ m: Detail }> = ({ m }) => {
           ])}
         </tbody>
       </table>
+      {m.carryOver.length > 0 && (
+        <table className="minutes-decisions">
+          <thead>
+            <tr>
+              <th colSpan={4}>پیگیری مصوبات جلسات قبل</th>
+            </tr>
+            <tr>
+              <th>جلسه</th>
+              <th>مصوبه</th>
+              <th>مسئول اجرا</th>
+              <th>وضعیت</th>
+            </tr>
+          </thead>
+          <tbody>
+            {m.carryOver.map((r) => (
+              <tr key={r.id}>
+                <td>{meetingNo(r.meeting.number)}</td>
+                <td>{r.decision}</td>
+                <td>{ownerName(r)}</td>
+                <td>{actionStatus(r.status).label}{r.status === 'open' && r.dueDate ? ` · موعد ${toPersianDigits(r.dueDate)}` : ''}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
       <section className="minutes-signatures">
         {present.map((p) => (
           <div key={p.id}>
@@ -134,7 +167,13 @@ const OwnerRowView: React.FC<{ o: ActionOwnerView; onAnswer: (o: ActionOwnerView
 );
 
 /** One meeting: its minutes, who approved them, its actions and the buttons of the stage it is in. */
-export const MeetingDetailModal: React.FC<{ id: string; summary: MeetingsSummary | null; onClose: () => void; onEdit: (m: Detail) => void }> = ({ id, summary, onClose, onEdit }) => {
+export const MeetingDetailModal: React.FC<{ id: string; summary: MeetingsSummary | null; onClose: () => void; onEdit: (m: Detail) => void; onNextInSeries: (seriesId: string) => void }> = ({
+  id,
+  summary,
+  onClose,
+  onEdit,
+  onNextInSeries,
+}) => {
   const { data: m, error } = useMeetingsLive(true, () => api.get<Detail>(`/api/meetings/${encodeURIComponent(id)}`), id);
   const [busy, setBusy] = useState(false);
   const [comment, setComment] = useState('');
@@ -178,9 +217,24 @@ export const MeetingDetailModal: React.FC<{ id: string; summary: MeetingsSummary
 
   const footer = (
     <>
-      <button type="button" onClick={() => window.print()} className={secondaryButtonClass} disabled={m.mineOnly}>
+      <button type="button" onClick={() => window.print()} className={secondaryButtonClass} disabled={m.mineOnly || m.invitation}>
         <Printer className="w-4 h-4" /> چاپ
       </button>
+      {m.date && m.status !== 'cancelled' && (
+        <a href={`/api/meetings/${encodeURIComponent(m.id)}/ics`} download className={secondaryButtonClass}>
+          <CalendarPlus className="w-4 h-4" /> افزودن به Outlook
+        </a>
+      )}
+      {m.can.nextInSeries && m.series && (
+        <button type="button" onClick={() => onNextInSeries(m.series!.id)} className={secondaryButtonClass}>
+          <Repeat className="w-4 h-4" /> جلسهٔ بعدی سری
+        </button>
+      )}
+      {m.can.invite && (
+        <button type="button" disabled={busy} onClick={() => run(() => api.post(`/api/meetings/${m.id}/invite`), m.invitedAt ? 'دعوت دوباره فرستاده شد.' : 'دعوت برای شرکت‌کنندگان فرستاده شد و جلسه به تقویمشان رفت.')} className={secondaryButtonClass}>
+          <MailPlus className="w-4 h-4" /> {m.invitedAt ? 'فرستادن دوبارهٔ دعوت' : 'فرستادن دعوت'}
+        </button>
+      )}
       {m.can.remove && (
         <button type="button" disabled={busy} onClick={() => run(() => api.delete(`/api/meetings/${m.id}`), 'پیش‌نویس پاک شد.', true)} className={secondaryButtonClass}>
           <Trash2 className="w-4 h-4" /> پاک کردن
@@ -229,6 +283,46 @@ export const MeetingDetailModal: React.FC<{ id: string; summary: MeetingsSummary
           <p className="flex items-center gap-1.5 text-xs bg-surface rounded-xl px-3 py-2 text-muted">
             <Lock className="w-4 h-4" /> فقط اقدام‌هایی که به شما سپرده شده نشان داده می‌شود.
           </p>
+        )}
+
+        {m.series && (
+          <p className="flex items-center gap-1.5 text-xs text-muted">
+            <Repeat className="w-4 h-4" /> از سری «{m.series.title}»
+            {m.nextDate && <span>· جلسهٔ بعدی پیشنهادی: {toPersianDigits(m.nextDate)}</span>}
+          </p>
+        )}
+
+        {(m.invitation || m.can.rsvp) && (
+          <div className="rounded-2xl border border-sky-200 bg-sky-50 p-3 space-y-2">
+            <p className="text-xs font-bold text-sky-950">
+              به این جلسه دعوت شده‌اید
+              {m.invitation ? '؛ صورت‌جلسه پس از برگزاری اینجا می‌آید.' : '.'}
+            </p>
+            {m.can.rsvp && (
+              <div className="flex flex-wrap gap-2">
+                <button type="button" aria-pressed={m.myRsvp === 'yes'} disabled={busy} onClick={() => run(() => api.post(`/api/meetings/${m.id}/rsvp`, { attending: true }), 'پاسخ شما ثبت شد.')} className={m.myRsvp === 'yes' ? primaryButtonClass : secondaryButtonClass}>
+                  <Check className="w-4 h-4" /> شرکت می‌کنم
+                </button>
+                <button type="button" aria-pressed={m.myRsvp === 'no'} disabled={busy} onClick={() => run(() => api.post(`/api/meetings/${m.id}/rsvp`, { attending: false }), 'پاسخ شما ثبت شد و دبیر باخبر شد.')} className={m.myRsvp === 'no' ? primaryButtonClass : secondaryButtonClass}>
+                  <X className="w-4 h-4" /> شرکت نمی‌کنم
+                </button>
+              </div>
+            )}
+          </div>
+        )}
+
+        {m.can.read && (
+          <div className="rounded-2xl border border-violet-200 bg-violet-50 p-3 flex flex-wrap items-center gap-2">
+            <p className="text-xs font-bold text-violet-950 flex-1 min-w-48">
+              رونوشت این صورت‌جلسه برای مطالعهٔ شما فرستاده شده است.
+              {m.myReadAt && <span className="font-normal"> {formatDateTime(m.myReadAt)} خوانده‌اید.</span>}
+            </p>
+            {!m.myReadAt && (
+              <button type="button" disabled={busy} onClick={() => run(() => api.post(`/api/meetings/${m.id}/read`), 'ثبت شد که صورت‌جلسه را خوانده‌اید.')} className={primaryButtonClass}>
+                <Eye className="w-4 h-4" /> خواندم
+              </button>
+            )}
+          </div>
         )}
 
         {m.status === 'review' && (
@@ -293,6 +387,10 @@ export const MeetingDetailModal: React.FC<{ id: string; summary: MeetingsSummary
                   {personName(p)}
                   <span className="text-faint">{p.role === 'informed' ? 'رونوشت' : attendanceLabel(p.attendance)}</span>
                   {approvalBadge[p.approval] && <span className={`${pill} ${approvalBadge[p.approval].tone}`}>{approvalBadge[p.approval].label}</span>}
+                  {m.invitedAt && m.status === 'draft' && p.role === 'attendee' && p.employeeId && p.employeeId !== m.secretary?.id && <span className={`${pill} ${rsvpBadge[p.rsvp].tone}`}>{rsvpBadge[p.rsvp].label}</span>}
+                  {m.status === 'final' && p.role === 'informed' && p.employeeId && (
+                    <span className={`${pill} ${p.readAt ? 'bg-emerald-100 text-emerald-900' : 'bg-stone-100 text-stone-600'}`}>{p.readAt ? 'خواند' : 'نخوانده'}</span>
+                  )}
                 </span>
               ))}
             </div>
@@ -306,6 +404,30 @@ export const MeetingDetailModal: React.FC<{ id: string; summary: MeetingsSummary
           </section>
         )}
 
+        {m.carryOver.length > 0 && (
+          <section className="space-y-2" aria-label="پیگیری مصوبات جلسات قبل">
+            <h3 className="text-sm font-black text-ink flex items-center gap-1.5">
+              <History className="w-4 h-4" /> پیگیری مصوبات جلسات قبل
+            </h3>
+            <p className="text-xs text-muted">اقدام‌های باز جلسه‌های قبلی این سری، و آن‌هایی که از جلسهٔ قبل تا حالا انجام شده‌اند.</p>
+            <ol className="space-y-2">
+              {m.carryOver.map((r) => (
+                <li key={r.id} className="border border-line rounded-2xl p-3 space-y-2">
+                  <div className="flex flex-wrap items-start gap-2">
+                    <p className="flex-1 min-w-0 font-bold text-ink leading-relaxed">{r.decision}</p>
+                    <span className="text-xs text-muted whitespace-nowrap">
+                      جلسهٔ {meetingNo(r.meeting.number)}
+                      {r.meeting.date ? ` · ${toPersianDigits(r.meeting.date)}` : ''}
+                    </span>
+                  </div>
+                  <OwnerRowView o={r} onAnswer={() => setAnswering(r)} />
+                </li>
+              ))}
+            </ol>
+          </section>
+        )}
+
+        {!m.invitation && (
         <section className="space-y-4">
           {m.items.map((item, i) => (
             <div key={item.id} className="space-y-2">
@@ -327,6 +449,7 @@ export const MeetingDetailModal: React.FC<{ id: string; summary: MeetingsSummary
           ))}
           {m.items.length === 0 && <p className="text-muted text-xs">مصوبه‌ای ثبت نشده است.</p>}
         </section>
+        )}
 
         {m.files.length > 0 && (
           <section className="space-y-1.5">
@@ -347,7 +470,7 @@ export const MeetingDetailModal: React.FC<{ id: string; summary: MeetingsSummary
         )}
       </div>
       {answering && <AnswerModal row={answering} rules={summary?.rules ?? null} onClose={() => setAnswering(null)} />}
-      {!m.mineOnly && (
+      {!m.mineOnly && !m.invitation && (
         <PrintPortal>
           <MeetingSheet m={m} />
         </PrintPortal>

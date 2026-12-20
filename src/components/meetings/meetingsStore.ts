@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { MEETINGS_EVENT, usePortal } from '../../context/PortalContext';
 import { api } from '../../lib/api';
-import type { ActionStatus, Approval, Attendance, MeetingKind, MeetingRole, MeetingSettings, MeetingStatus, OwnerKind } from '../../../shared/meetings';
+import type { ActionStatus, Approval, Attendance, MeetingKind, MeetingRole, MeetingSettings, MeetingStatus, OwnerKind, Rsvp, SeriesRecurrence } from '../../../shared/meetings';
 
 // The lists of «صورت‌جلسات», loaded again whenever the server says something changed for this person.
 
@@ -39,6 +39,12 @@ export interface MeetingListItem {
   actions: { total: number; open: number; done: number; late: number };
   snippet: string;
   myApproval: Approval;
+  startTime: string | null;
+  invited: boolean;
+  myRole: MeetingRole | null;
+  myRsvp: Rsvp;
+  /** «رونوشت» of final minutes this person has not confirmed reading. */
+  toRead: boolean;
 }
 
 export interface ActionEventView {
@@ -79,7 +85,7 @@ export interface ActionRow extends ActionOwnerView {
   meeting: { id: string; number: string; title: string; date: string | null; kind: MeetingKind; secretary: MeetingPerson | null };
 }
 
-export interface MeetingDetail extends Omit<MeetingListItem, 'actions' | 'snippet' | 'myApproval'> {
+export interface MeetingDetail extends Omit<MeetingListItem, 'actions' | 'snippet' | 'myApproval' | 'startTime' | 'invited' | 'toRead'> {
   agenda: string;
   place: string;
   startTime: string | null;
@@ -97,6 +103,8 @@ export interface MeetingDetail extends Omit<MeetingListItem, 'actions' | 'snippe
     attendance: Attendance;
     approval: Approval;
     comment: string;
+    rsvp: Rsvp;
+    readAt: string | null;
   }[];
   items: {
     id: string;
@@ -105,8 +113,40 @@ export interface MeetingDetail extends Omit<MeetingListItem, 'actions' | 'snippe
     decisions: { id: string; text: string; followUp: boolean; tags: string[]; owners: ActionOwnerView[] }[];
   }[];
   mineOnly: boolean;
-  can: { edit: boolean; finalize: boolean; send: boolean; approve: boolean; cancel: boolean; remove: boolean };
+  can: { edit: boolean; finalize: boolean; send: boolean; approve: boolean; cancel: boolean; remove: boolean; invite: boolean; rsvp: boolean; read: boolean; nextInSeries: boolean };
   myApproval: Approval;
+  invitedAt: string | null;
+  series: { id: string; title: string; recurrence: SeriesRecurrence } | null;
+  /** The suggested date of the series' next meeting. */
+  nextDate: string | null;
+  /** «پیگیری مصوبات جلسات قبل»: open actions of the series' earlier meetings, and those done since the last one. */
+  carryOver: ActionRow[];
+  /** Seen as an invitation (when, where, agenda) before the minutes are written. */
+  invitation: boolean;
+  myReadAt: string | null;
+}
+
+export interface SeriesView {
+  id: string;
+  title: string;
+  kind: MeetingKind;
+  hostDepartment: string;
+  location: string;
+  place: string;
+  party: string;
+  startTime: string | null;
+  endTime: string | null;
+  recurrence: SeriesRecurrence;
+  secretary: MeetingPerson | null;
+  chair: MeetingPerson | null;
+  confidential: boolean;
+  members: { employeeId: string; role: MeetingRole }[];
+  agendaTemplate: string;
+  active: boolean;
+  meetingCount: number;
+  lastDate: string | null;
+  nextDate: string | null;
+  canEdit: boolean;
 }
 
 export interface MeetingsSummary {
@@ -116,6 +156,8 @@ export interface MeetingsSummary {
   late: number;
   toApprove: number;
   extensionsToDecide: number;
+  toRead: number;
+  invitations: number;
   rules: { freeExtensions: number; requireEvidence: boolean; approvalDays: number };
   hidden?: boolean;
 }

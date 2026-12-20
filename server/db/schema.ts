@@ -39,7 +39,7 @@ import type {
 import type { RecognitionTutorial } from '../../shared/recognitionTutorial.js';
 import type { BatchStatus, Delegation, HrAction, HrFormId, HrSettings, HrStatus, HrStep, StoredOrgStructure } from '../../shared/hrServices.js';
 import type { CaseFormId, CaseRoles, CaseSignature, CaseStatus, CaseValues } from '../../shared/hrCases.js';
-import type { ActionStatus, Approval, Attendance, MeetingKind, MeetingRole, MeetingSettings, MeetingStatus, OwnerKind } from '../../shared/meetings.js';
+import type { ActionStatus, Approval, Attendance, MeetingKind, MeetingRole, MeetingSettings, MeetingStatus, OwnerKind, Rsvp, SeriesRecurrence } from '../../shared/meetings.js';
 import type { MonthlySummary } from '../../shared/reports.js';
 import type { EntryKind, EventEffects, EventLimits, EventOverall, EventPhase, EventStatus, EventTheme, Format, IdeaKind, QuizState, RankBy, ScheduleItem, Scoring, ScreenState, StagePolicy, TieRule, WishStatus } from '../../shared/specialEvents.js';
 import type { SuggestionBoxNames } from '../../shared/suggestions.js';
@@ -2300,6 +2300,34 @@ export const meetingImports = pgTable('meeting_imports', {
 });
 
 /**
+ * A series of meetings («کمیته»): a meeting held again and again with the same members, secretary and chair.
+ * A new meeting of the series starts from these; its open actions come up again in the next one.
+ */
+export const meetingSeries = pgTable('meeting_series', {
+  id: text('id').primaryKey(),
+  title: text('title').notNull(),
+  kind: text('kind').$type<MeetingKind>().notNull().default('internal'),
+  hostDepartment: text('host_department').notNull().default(''),
+  location: text('location').notNull().default(''),
+  place: text('place').notNull().default(''),
+  party: text('party').notNull().default(''),
+  startTime: text('start_time'),
+  endTime: text('end_time'),
+  recurrence: text('recurrence').$type<SeriesRecurrence>().notNull().default('none'),
+  secretaryId: text('secretary_id').references(() => employees.id, { onDelete: 'set null' }),
+  chairId: text('chair_id').references(() => employees.id, { onDelete: 'set null' }),
+  confidential: boolean('confidential').notNull().default(false),
+  // The usual members: attendees and those who receive the minutes («رونوشت»).
+  members: jsonb('members').$type<{ employeeId: string; role: MeetingRole }[]>().notNull().default([]),
+  // The agenda every meeting of the series starts with.
+  agendaTemplate: text('agenda_template').notNull().default(''),
+  active: boolean('active').notNull().default(true),
+  createdById: text('created_by_id').references(() => employees.id, { onDelete: 'set null' }),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+});
+
+/**
  * «صورت‌جلسات»: one meeting and its minutes. Internal and external meetings are numbered apart (`seq` runs
  * per kind and Jalali year; `number` is what is shown, e.g. 5001 or 1405-01).
  */
@@ -2338,6 +2366,11 @@ export const meetings = pgTable(
     // Everything a search looks through, normalized (shared/search.ts).
     searchText: text('search_text').notNull().default(''),
     importId: text('import_id').references(() => meetingImports.id, { onDelete: 'set null' }),
+    seriesId: text('series_id').references(() => meetingSeries.id, { onDelete: 'set null' }),
+    /** The attendees were invited (the meeting is on their calendars); null for minutes of a meeting held without one. */
+    invitedAt: timestamp('invited_at', { withTimezone: true }),
+    /** The date the attendees were last reminded of the meeting for, so a new date reminds afresh. */
+    remindedFor: text('reminded_for'),
     // The previous versions of final minutes that were corrected, with the reason (newest last).
     revisions: jsonb('revisions').$type<{ at: string; byId: string; reason: string; snapshot: unknown }[]>().notNull().default([]),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
@@ -2347,6 +2380,7 @@ export const meetings = pgTable(
     index('meetings_kind_year_idx').on(t.kind, t.year),
     index('meetings_status_idx').on(t.status),
     index('meetings_import_idx').on(t.importId),
+    index('meetings_series_idx').on(t.seriesId, t.date),
   ],
 );
 
@@ -2364,6 +2398,10 @@ export const meetingPeople = pgTable(
     approval: text('approval').$type<Approval>().notNull().default('none'),
     comment: text('comment').notNull().default(''),
     answeredAt: timestamp('answered_at', { withTimezone: true }),
+    /** The answer to the invitation. */
+    rsvp: text('rsvp').$type<Rsvp>().notNull().default('none'),
+    /** «رونوشت»: when they confirmed they read the final minutes. */
+    readAt: timestamp('read_at', { withTimezone: true }),
     order: integer('order').notNull().default(0),
   },
   (t) => [index('meeting_people_meeting_idx').on(t.meetingId), index('meeting_people_employee_idx').on(t.employeeId)],

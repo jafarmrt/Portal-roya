@@ -100,6 +100,13 @@ export const SettingsView: React.FC = () => {
         </div>
       </div>
       <div className={`${card} p-4 space-y-4`}>
+        <h3 className="text-sm font-black text-ink">دعوت و سری جلسات</h3>
+        <div className="grid sm:grid-cols-2 gap-4">
+          <NumberField id="meeting-remind" label="چند روز پیش از جلسه، دعوت‌شدگان یادآوری شوند" hint="صفر: یادآوری نمی‌شود. ساعتش همان ساعت یادآوری‌هاست." value={s.meetingReminderDays} min={0} max={14} onChange={(n) => set({ meetingReminderDays: n })} />
+          <NumberField id="carry-over" label="اقدام‌های باز چند جلسهٔ قبلی سری به جلسهٔ تازه بیاید" hint="صفر: همهٔ جلسه‌های قبلی سری." value={s.carryOverMeetings} min={0} max={50} onChange={(n) => set({ carryOverMeetings: n })} />
+        </div>
+      </div>
+      <div className={`${card} p-4 space-y-4`}>
         <h3 className="text-sm font-black text-ink">شماره‌گذاری و ورود سوابق</h3>
         <p className="text-xs text-muted">{'{yyyy}'} سال کامل، {'{yy}'} دو رقم آخر سال، {'{y1}'} رقم آخر سال؛ {'{n}'} {'{n2}'} {'{n3}'} شمارهٔ پیاپی با صفر پیش از آن.</p>
         <div className="grid sm:grid-cols-2 gap-4">
