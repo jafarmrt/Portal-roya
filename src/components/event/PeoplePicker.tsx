@@ -13,6 +13,8 @@ interface PeoplePickerProps {
   max: number;
   /** People who cannot be picked, with the reason shown next to their name. */
   unavailable?: Map<string, string>;
+  /** People who may be picked, with a word of warning shown beside them (an organizer's exception). */
+  cautions?: Map<string, string>;
   /** Only colleagues who can sign in (organizers, jurors); otherwise phone-book-only colleagues too. */
   accountsOnly?: boolean;
   hint?: string;
@@ -21,7 +23,7 @@ interface PeoplePickerProps {
 }
 
 /** Picks a few colleagues by typing part of a name, unit or job. */
-export const PeoplePicker: React.FC<PeoplePickerProps> = ({ label, value, onChange, max, unavailable, accountsOnly, hint, fixed = [] }) => {
+export const PeoplePicker: React.FC<PeoplePickerProps> = ({ label, value, onChange, max, unavailable, cautions, accountsOnly, hint, fixed = [] }) => {
   const { employees } = usePortal();
   const id = useId();
   const [query, setQuery] = useState('');
@@ -53,6 +55,7 @@ export const PeoplePicker: React.FC<PeoplePickerProps> = ({ label, value, onChan
               <li key={pid} className="flex items-center gap-1.5 ps-1 pe-2 py-1 rounded-full bg-surface border border-line text-xs">
                 <Avatar src={p?.avatar} firstName={p?.firstName ?? '؟'} lastName={p?.lastName ?? ''} className="w-6 h-6 rounded-full" />
                 <span className="font-bold">{p ? `${p.firstName} ${p.lastName}` : 'همکار'}</span>
+                {cautions?.has(pid) && <span className="text-[10px] text-amber-800">({cautions.get(pid)})</span>}
                 {!locked && (
                   <button type="button" onClick={() => onChange(value.filter((v) => v !== pid))} className="p-0.5 rounded-full hover:bg-line" aria-label={`برداشتن ${p?.firstName ?? ''}`}>
                     <X className="w-3.5 h-3.5" />
@@ -80,6 +83,7 @@ export const PeoplePicker: React.FC<PeoplePickerProps> = ({ label, value, onChan
         <ul className="mt-1 border border-line rounded-xl divide-y divide-line bg-white overflow-hidden" role="listbox" aria-label="همکاران پیدا شده">
           {matches.map((e) => {
             const reason = unavailable?.get(e.id);
+            const caution = reason ? undefined : cautions?.get(e.id);
             return (
               <li key={e.id}>
                 <button
@@ -96,7 +100,7 @@ export const PeoplePicker: React.FC<PeoplePickerProps> = ({ label, value, onChan
                     <span className="block text-xs font-bold text-ink truncate">
                       {e.firstName} {e.lastName}
                     </span>
-                    <span className="block text-[11px] text-muted truncate">{reason ?? `${e.position} · ${e.department}`}</span>
+                    <span className={`block text-[11px] truncate ${caution ? 'text-amber-800' : 'text-muted'}`}>{reason ?? caution ?? `${e.position} · ${e.department}`}</span>
                   </span>
                 </button>
               </li>

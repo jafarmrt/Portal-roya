@@ -17,39 +17,54 @@ interface TeamModalProps {
   entry?: EventEntry;
   /** An organizer signing up others (a team they are not in, or a colleague alone). */
   forOthers?: boolean;
+  /**
+   * An organizer changing any entry, at any stage: the whole team (or the one player) can change, and the
+   * entry keeps its place in the bracket and its results.
+   */
+  asOrganizer?: boolean;
   onClose: () => void;
 }
 
 /** Signs up a team (name, picture, teammates), changes one, or lets an organizer sign up someone else. */
-export const TeamModal: React.FC<TeamModalProps> = ({ view, competition, entry, forOthers = false, onClose }) => {
-  const { currentUser } = usePortal();
+export const TeamModal: React.FC<TeamModalProps> = ({ view, competition, entry, forOthers = false, asOrganizer = false, onClose }) => {
+  const { currentUser, employees } = usePortal();
   const run = useEventAction();
   const formId = useId();
   const team = competition.kind === 'team';
-  const captain = entry?.captainId ?? (forOthers ? null : currentUser?.id ?? null);
+  // An organizer editing an entry has nobody fixed: the first person listed leads the team.
+  const organizerEdit = Boolean(entry && asOrganizer);
+  const organizerMode = organizerEdit || forOthers;
+  const captain = organizerEdit ? null : (entry?.captainId ?? (forOthers ? null : (currentUser?.id ?? null)));
   const [name, setName] = useState(entry?.name ?? '');
   const [image, setImage] = useState(entry?.image || `${BADGE_PREFIX}${TEAM_BADGES[0]}`);
-  const [memberIds, setMemberIds] = useState<string[]>(entry ? entry.members.filter((id) => id !== captain) : []);
+  const [memberIds, setMemberIds] = useState<string[]>(() => {
+    if (!entry) return [];
+    if (organizerEdit) return [entry.captainId, ...entry.members.filter((id) => id !== entry.captainId)];
+    return entry.members.filter((id) => id !== captain);
+  });
   const [saving, setSaving] = useState(false);
 
   // Jurors take part in nothing; nobody is in two entries of one competition, or in more competitions
   // than the event allows (those already in this team stay).
-  const unavailable = useMemo(() => {
+  // An organizer may still pick those over «مسابقهٔ هر نفر», after a warning (an exception on the day).
+  const { unavailable, overLimit } = useMemo(() => {
     const map = new Map<string, string>();
+    const over = new Map<string, string>();
     const limit = view.event.limits.competitionsPerPerson;
     const others = view.competitions.filter((c) => c.id !== competition.id);
     for (const id of new Set(others.flatMap((c) => c.entries.flatMap((e) => e.members)))) {
       if (entry?.members.includes(id)) continue;
       const joined = competitionsOf(others, id);
-      if (joined.length >= limit) map.set(id, `در «${joined[0].title}» ثبت‌نام کرده`);
+      if (joined.length >= limit) (organizerMode ? over : map).set(id, `در «${joined[0].title}» ثبت‌نام کرده`);
     }
     for (const id of view.event.juryIds) map.set(id, 'داور رویداد است');
     for (const e of competition.entries) {
       if (e.id === entry?.id) continue;
-      for (const id of e.members) map.set(id, `در ${team ? `تیم «${entryName(e, view.people)}»` : 'این مسابقه'} ثبت‌نام کرده`);
+      for (const id of e.members) map.set(id, `در ${team ? `تیم «${entryName(e, view.people)}»` : 'این مسابقه'} ${e.status === 'waitlist' ? 'در فهرست انتظار است' : 'ثبت‌نام کرده'}`);
     }
-    return map;
-  }, [view, competition, entry, team]);
+    for (const id of map.keys()) over.delete(id);
+    return { unavailable: map, overLimit: over };
+  }, [view, competition, entry, team, organizerMode]);
 
   // A group that already plays another competition of this event signs up again with one tap.
   const myTeams = useMemo(() => {
@@ -68,15 +83,28 @@ export const TeamModal: React.FC<TeamModalProps> = ({ view, competition, entry, 
   const total = memberIds.length + fixed.length;
   const short = team && total < competition.teamMin;
   const ready = team ? name.trim().length > 0 && total >= 1 : memberIds.length === 1;
+  const drawn = Boolean(competition.drawnAt && entry);
+  const leader = organizerEdit && team ? memberIds[0] : null;
+  const nameOf = (id: string) => {
+    const p = employees.find((x) => x.id === id);
+    return p ? `${p.firstName} ${p.lastName}` : (view.people[id]?.name ?? 'همکار');
+  };
+  const makeLeader = (id: string) => setMemberIds((ids) => [id, ...ids.filter((x) => x !== id)]);
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!ready || saving) return;
+    const exceptions = memberIds.filter((id) => overLimit.has(id));
+    if (exceptions.length > 0) {
+      const names = exceptions.map((id) => `${nameOf(id)} (${overLimit.get(id)})`).join('، ');
+      if (!window.confirm(`${names}. هر نفر ${toPersianDigits(view.event.limits.competitionsPerPerson)} مسابقه می‌تواند بیاید؛ با این حال، به‌عنوان استثنا اضافه شود؟`)) return;
+    }
     setSaving(true);
-    const body = team ? { name: name.trim(), image, memberIds, ...(forOthers ? { forOthers: true } : {}) } : { memberIds };
+    const extra = { ...(organizerMode && team ? { forOthers: true } : {}), ...(exceptions.length > 0 ? { overLimit: true } : {}) };
+    const body = team ? { name: name.trim(), image, memberIds, ...extra } : { memberIds, ...extra };
     let result: unknown;
     if (entry) {
-      result = await run(() => api.patch(`/api/event_entries/${entry.id}`, body), 'تیم به‌روز شد.');
+      result = await run(() => api.patch(`/api/event_entries/${entry.id}`, body), team ? 'تیم به‌روز شد.' : 'شرکت‌کننده جایگزین شد.');
     } else {
       const answer = await run(() => api.post<{ status: string }>(`/api/event_competitions/${competition.id}/entries`, body));
       if (answer) toast.success(answer.status === 'waitlist' ? 'ظرفیت پر بود؛ در فهرست انتظار ثبت شد.' : team ? 'تیم ثبت‌نام شد.' : 'ثبت‌نام انجام شد.');
@@ -88,7 +116,7 @@ export const TeamModal: React.FC<TeamModalProps> = ({ view, competition, entry, 
 
   return (
     <Modal
-      title={entry ? `تیم «${entry.name}»` : team ? `ساختن تیم برای «${competition.title}»` : `ثبت‌نام همکار در «${competition.title}»`}
+      title={entry ? (team ? `تیم «${entry.name}»` : `جایگزینی شرکت‌کننده در «${competition.title}»`) : team ? `ساختن تیم برای «${competition.title}»` : `ثبت‌نام همکار در «${competition.title}»`}
       subtitle={team ? `هر تیم ${toPersianDigits(competition.teamMin)} تا ${toPersianDigits(competition.teamMax)} نفر` : undefined}
       icon={<Users className="w-5 h-5" />}
       onClose={onClose}
@@ -156,15 +184,35 @@ export const TeamModal: React.FC<TeamModalProps> = ({ view, competition, entry, 
             </fieldset>
           </>
         )}
+        {drawn && (
+          <p className="text-xs text-ink-soft bg-surface rounded-xl p-2.5 leading-relaxed">
+            قرعهٔ این مسابقه کشیده شده. {team ? 'تیم' : 'شرکت‌کننده'} جای خودش را در جدول نگه می‌دارد و بازی‌ها و نتیجه‌هایش می‌ماند؛ هر کس می‌آید یا می‌رود اعلان می‌گیرد.
+          </p>
+        )}
         <PeoplePicker
-          label={team ? (captain ? 'هم‌تیمی‌ها (شما سرپرست تیم هستید)' : 'اعضای تیم (نفر اول سرپرست است)') : 'همکار'}
+          label={team ? (captain ? 'هم‌تیمی‌ها (شما سرپرست تیم هستید)' : 'اعضای تیم (نفر اول سرپرست است)') : organizerEdit ? 'شرکت‌کننده (برای جایگزینی، نفر فعلی را بردارید و همکار دیگری را انتخاب کنید)' : 'همکار'}
           value={memberIds}
           onChange={setMemberIds}
           max={team ? competition.teamMax : 1}
           fixed={fixed}
           unavailable={unavailable}
+          cautions={overLimit}
           hint={team ? 'همکارانی که حساب پرتال ندارند (فقط در دفترچه تلفن) هم قابل افزودن هستند. هر عضو اعلان می‌گیرد و اگر نخواهد می‌تواند خارج شود.' : undefined}
         />
+        {leader && memberIds.length > 1 && (
+          <div>
+            <label htmlFor={`${formId}-leader`} className={labelClass}>
+              سرپرست تیم
+            </label>
+            <select id={`${formId}-leader`} value={leader} onChange={(e) => makeLeader(e.target.value)} className={inputClass}>
+              {memberIds.map((id) => (
+                <option key={id} value={id}>
+                  {nameOf(id)}
+                </option>
+              ))}
+            </select>
+          </div>
+        )}
         {short && (
           <p className="text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded-xl p-2.5">
             تیم هنوز {toPersianDigits(competition.teamMin - total)} نفر کم دارد. می‌توانید الان ثبت‌نام کنید و تا پایان ثبت‌نام کاملش کنید.
