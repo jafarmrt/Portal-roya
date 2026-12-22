@@ -227,34 +227,6 @@ export function orgStructure(stored: StoredOrgStructure | null | undefined, recr
   };
 }
 
-/** The deputyship a unit is under, if it has someone in it. */
-export const deputyshipFor = (org: Pick<OrgStructure, 'deputies'>, department: string) =>
-  org.deputies.find((d) => d.personId && d.departments.includes(department));
-
-/**
- * The steps a request goes through. A mission passes its unit's head (when the unit has one), its deputy
- * (only for units under a deputyship), HR, and then finance, the payment and the colleague's receipt; an
- * advance passes HR and then goes to finance in the list; supplementary insurance (no money) passes HR only.
- */
-export function hrChain(form: HrFormId, org: Pick<OrgStructure, 'deputies'>, department: string, unitHasHead: boolean): HrStep[] {
-  if (form === 'advance' || form === 'insurance') return ['hr'];
-  const head = unitHasHead ? (['unitHead'] as const) : [];
-  return [
-    ...head,
-    ...(deputyshipFor(org, department) ? (['deputy'] as const) : []),
-    'hr',
-    'finance',
-    'payment',
-    'receipt',
-    // F-HR-009, page 2: «تأیید مدیر واحد» and «تصویب مدیر منابع انسانی»; the CEO's «در صورت نیاز» is left out,
-    // as the CEO signs no mission in practice.
-    'report',
-    ...(unitHasHead ? (['reportHead'] as const) : []),
-    'reportHr',
-    'settle',
-  ];
-}
-
 // ——— Delegation («جانشین») ———
 
 /**

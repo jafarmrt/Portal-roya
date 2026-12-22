@@ -2,10 +2,10 @@ import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { db, pool } from '../server/db/index';
 import { hrRatings, hrRequests } from '../server/db/schema';
-import { hrChain, hrSettings, orgStructure } from '../shared/hrServices';
+import { hrSettings, orgStructure } from '../shared/hrServices';
 import { isValidNationalId, isValidSheba, normalizeSheba } from '../shared/hrInsurance';
 import { ratingOpen, tallyRatings } from '../shared/hrRating';
-import { createEmployee, resetDatabase, setupAdmin } from './helpers';
+import { createEmployee, pathFor, resetDatabase, setupAdmin } from './helpers';
 
 type Agent = Awaited<ReturnType<typeof setupAdmin>>;
 type Person = Awaited<ReturnType<typeof createEmployee>>;
@@ -50,7 +50,7 @@ describe('بیمهٔ تکمیلی و امتیاز رضایت: the rules (shared)
     expect(normalizeSheba('ir06 2960 0000 0010 0324 2000 01')).toBe(SHEBA);
   });
   it('sends insurance to HR only, and keeps the plans HR sets', () => {
-    expect(hrChain('insurance', orgStructure({}), 'فروش', true)).toEqual(['hr']);
+    expect(pathFor('insurance', orgStructure({ hrManagerIds: ['h'] }), 'فروش', { 'فروش': 'head' })).toEqual(['hr']);
     expect(hrSettings({}).insurancePlans).toEqual([]);
     expect(hrSettings({ insurancePlans: [' طرح ۱ ', 'طرح ۱', '', 'طرح ۲'] }).insurancePlans).toEqual(['طرح ۱', 'طرح ۲']);
   });

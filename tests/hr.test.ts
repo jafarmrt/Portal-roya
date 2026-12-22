@@ -4,8 +4,8 @@ import { db, pool } from '../server/db/index';
 import { employees, hrEvents, hrRequests, notifications } from '../server/db/schema';
 import { processHrReminders } from '../server/routes/hr';
 import { toJalali } from '../shared/jalali';
-import { hrChain, hrSettings, inProbation, isListDay, missionTotal, nextListDay, numberToWords, orgStructure, rialWords } from '../shared/hrServices';
-import { createEmployee, resetDatabase, setupAdmin } from './helpers';
+import { hrSettings, inProbation, isListDay, missionTotal, nextListDay, numberToWords, orgStructure, rialWords } from '../shared/hrServices';
+import { createEmployee, pathFor, resetDatabase, setupAdmin } from './helpers';
 
 type Agent = Awaited<ReturnType<typeof setupAdmin>>;
 type Person = Awaited<ReturnType<typeof createEmployee>>;
@@ -56,10 +56,11 @@ describe('«اداری و منابع انسانی»: the rules (shared)', () => 
     expect(inProbation('1405/09/01', '1405/09/02', 0)).toBe(false);
   });
   it('builds the chains: the unit head only when there is one, the deputy only under a deputyship', () => {
-    const org = orgStructure({ deputies: [{ id: 's', title: 'معاونت فروش', personId: 'p', departments: [SALES] }] });
-    expect(hrChain('advance', org, SALES, true)).toEqual(['hr']);
-    expect(hrChain('mission', org, SALES, true)).toEqual(['unitHead', 'deputy', 'hr', 'finance', 'payment', 'receipt', 'report', 'reportHead', 'reportHr', 'settle']);
-    expect(hrChain('mission', org, DESIGN, false)).toEqual(['hr', 'finance', 'payment', 'receipt', 'report', 'reportHr', 'settle']);
+    const org = orgStructure({ deputies: [{ id: 's', title: 'معاونت فروش', personId: 'p', departments: [SALES] }], hrManagerIds: ['h'], financeManagerIds: ['h'], paymentIds: ['h'] });
+    const chain = (form: 'advance' | 'mission', department: string) => pathFor(form, org, department, { [SALES]: 'head' });
+    expect(chain('advance', SALES)).toEqual(['hr']);
+    expect(chain('mission', SALES)).toEqual(['unitHead', 'deputy', 'hr', 'finance', 'payment', 'receipt', 'report', 'reportHead', 'reportHr', 'settle']);
+    expect(chain('mission', DESIGN)).toEqual(['hr', 'finance', 'payment', 'receipt', 'report', 'reportHr', 'settle']);
     expect(missionTotal([{ amount: 5 }, { amount: 7 }])).toBe(12);
   });
   it('takes the structure from the recruitment settings until it is saved here, and fills in defaults', () => {

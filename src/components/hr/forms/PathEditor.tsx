@@ -187,7 +187,7 @@ export const PathEditor: React.FC<{ def: CaseFormDef; roles: FormRole[]; problem
                   {s.fields && <span className="block text-xs text-muted">پر می‌کند: {groupFields(s.fields).map((f) => f.label || 'بی‌نام').join('، ') || 'هنوز فیلدی ندارد'}</span>}
                   {s.when && (
                     <span className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-sky-50 text-sky-900 text-xs font-bold">
-                      <GitBranch className="w-3.5 h-3.5 shrink-0" /> {conditionText(s.when, fields)}
+                      <GitBranch className="w-3.5 h-3.5 shrink-0" /> {s.when.field === 'balance' ? 'فقط اگر هزینه‌ها با مساعده برابر نباشد' : conditionText(s.when, fields)}
                     </span>
                   )}
                 </button>

@@ -83,4 +83,17 @@ test.describe('the form builder', () => {
     await page.getByRole('dialog').getByRole('button').last().click();
     await expect(page.getByText('پیش‌نویس کنار گذاشته شد.')).toBeVisible();
   });
+
+  test('a mission’s payment and settlement stay where they are', async ({ page }) => {
+    await page.goto('/#hr/forms-mission');
+    const path = page.getByRole('region', { name: 'مسیر تأیید' });
+    await expect(path.getByText('کار خود پرتال')).toHaveCount(4);
+    await expect(path.getByText('فقط اگر هزینه‌ها با مساعده برابر نباشد')).toBeVisible();
+    await path.getByRole('button', { name: 'ویرایش مرحلهٔ «تأیید مدیر اداری و منابع انسانی»' }).click();
+    await expect(path.getByLabel('مبلغ را هم می‌تواند عوض کند')).toBeChecked();
+    await path.getByLabel('این مرحله برای کدام درخواست‌هاست؟').selectOption({ label: 'فقط اگر «تعداد روز مأموریت»…' });
+    await path.getByRole('button', { name: 'حذف مرحلهٔ «تأیید مدیر اداری و منابع انسانی»' }).click();
+    await page.getByRole('button', { name: 'انتشار…' }).click();
+    await expect(page.getByRole('dialog', { name: /انتشار نسخهٔ/ }).getByText('دست‌کم یک مرحلهٔ تأیید')).toBeVisible();
+  });
 });
