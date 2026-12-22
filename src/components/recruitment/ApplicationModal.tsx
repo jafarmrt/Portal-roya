@@ -3,6 +3,7 @@ import toast from 'react-hot-toast';
 import { Check, Download, Eye, FileText, History, Pencil, ShieldCheck, Trash2, Upload, UserRound, X } from 'lucide-react';
 import { Modal, inputClass, labelClass, primaryButtonClass, secondaryButtonClass } from '../common/Modal';
 import { api, errorMessage } from '../../lib/api';
+import { showFieldErrors } from '../../lib/fieldErrors';
 import { formatDateTime, toPersianDigits } from '../../lib/jalali';
 import {
   APPLICATION_ACTION_LABELS,
@@ -48,14 +49,11 @@ const ScreenBox: React.FC<{ detail: ApplicationDetail }> = ({ detail }) => {
   const [reason, setReason] = useState('');
   const [busy, setBusy] = useState(false);
   const screen = async (decision: 'accepted' | 'rejected') => {
-    if (!grade) {
-      toast.error('گرید رزومه (A تا E) را انتخاب کنید.');
-      return;
-    }
-    if (decision === 'rejected' && !reason.trim()) {
-      toast.error('علت رد رزومه را بنویسید؛ در ممیزی لازم است.');
-      return;
-    }
+    const wrong = showFieldErrors({
+      [`${id}-grade`]: !grade && 'گرید رزومه (A تا E) را انتخاب کنید.',
+      [`${id}-reason`]: decision === 'rejected' && !reason.trim() && 'علت رد رزومه را بنویسید؛ در ممیزی لازم است.',
+    });
+    if (wrong) return;
     setBusy(true);
     await act(`/api/recruitment/applications/${detail.id}/screen`, { decision, grade, reason: reason.trim() }, decision === 'accepted' ? 'رزومه قبول شد.' : 'رزومه رد شد.');
     setBusy(false);
@@ -63,7 +61,7 @@ const ScreenBox: React.FC<{ detail: ApplicationDetail }> = ({ detail }) => {
   return (
     <section className="p-4 rounded-2xl border-2 border-sky-200 bg-sky-50/60 space-y-3" aria-label="گریدبندی رزومه">
       <h3 className="text-sm font-black text-ink">گریدبندی رزومه</h3>
-      <fieldset>
+      <fieldset id={`${id}-grade`}>
         <legend className={labelClass}>گرید <span className="font-normal text-faint">(طبق معیارهای F-HR-011)</span></legend>
         <div className="flex flex-wrap gap-3 text-sm">
           {RESUME_GRADES.map((g) => (
@@ -96,10 +94,7 @@ const ReviewBox: React.FC<{ detail: ApplicationDetail }> = ({ detail }) => {
   const [comment, setComment] = useState('');
   const [busy, setBusy] = useState(false);
   const review = async (decision: 'approve' | 'reject') => {
-    if (decision === 'reject' && !comment.trim()) {
-      toast.error('علت رد را بنویسید.');
-      return;
-    }
+    if (showFieldErrors({ [`${id}-comment`]: decision === 'reject' && !comment.trim() && 'علت رد را بنویسید.' })) return;
     setBusy(true);
     await act(`/api/recruitment/applications/${detail.id}/review`, { decision, comment: comment.trim() }, decision === 'approve' ? 'تأیید شما ثبت شد.' : 'رزومه رد شد.');
     setBusy(false);
@@ -135,10 +130,7 @@ const ProgressBox: React.FC<{ detail: ApplicationDetail }> = ({ detail }) => {
     setBusy(false);
   };
   const setStatus = (status: ApplicationStatus) => {
-    if ((status === 'rejected' || status === 'withdrawn') && !comment.trim()) {
-      toast.error('علت را در کادر توضیح بنویسید.');
-      return;
-    }
+    if (showFieldErrors({ [`${id}-comment`]: (status === 'rejected' || status === 'withdrawn') && !comment.trim() && 'علت را بنویسید.' })) return;
     void run(`/api/recruitment/applications/${detail.id}/status`, { status }, `وضعیت: ${APPLICATION_STATUS_LABELS[status]}`);
   };
   return (

@@ -2,7 +2,7 @@ import { and, asc, eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { db, pool } from '../server/db/index';
 import { hrCases, hrEvents, notifications } from '../server/db/schema';
-import { checkValues, CASE_FORMS, formFields, salaryTotal, scoreTotal } from '../shared/hrCases';
+import { checkValues, CASE_FORMS, formFields, salaryTotal, scoreTotal, valueProblems } from '../shared/hrCases';
 import { createEmployee, resetDatabase, setupAdmin } from './helpers';
 
 type Agent = Awaited<ReturnType<typeof setupAdmin>>;
@@ -22,6 +22,18 @@ const lastNote = async (userId: string) =>
 const ctx = { departments: [SALES, DESIGN], hasPerson: (id: string) => id === 'p1' };
 
 describe('«ویژهٔ مدیران»: the form descriptions (shared)', () => {
+  it('lists every problem with the path of its field, by the rows as they are on the page', () => {
+    const ctx = { departments: ['فروش'], hasPerson: () => true };
+    const fields = formFields('training');
+    const paths = (data: Record<string, unknown>) => valueProblems(fields, data, ctx).map((p) => p.path);
+    expect(paths({})).toEqual(expect.arrayContaining(['department', 'items']));
+    // The empty first row is dropped when saving, but the second one keeps its own place.
+    expect(paths({ department: 'فروش', items: [{}, { title: 'اکسل' }] })).toEqual(['items.1.reason']);
+    const good = { department: 'فروش', items: [{ title: 'اکسل', reason: 'نیاز' }] };
+    expect(paths(good)).toEqual([]);
+    expect(checkValues(fields, good, ctx)).toHaveProperty('values');
+  });
+
   it('checks the fields: required ones, rows, scores, units and people', () => {
     const training = formFields('training');
     expect(checkValues(training, { department: SALES, items: [] }, ctx)).toEqual({ error: 'دست‌کم یک ردیف در «آموزش‌ها» بنویسید.' });

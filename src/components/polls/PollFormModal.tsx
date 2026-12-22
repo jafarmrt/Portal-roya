@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { SearchableSelect } from '../common/SearchableSelect';
 import { ArrowDown, ArrowUp, CheckCircle2, Lock, Pencil, Plus, Trash2, Vote, X } from 'lucide-react';
-import toast from 'react-hot-toast';
+import { showFieldErrors } from '../../lib/fieldErrors';
 import { usePortal } from '../../context/PortalContext';
 import { readDraft, useDraft } from '../../lib/drafts';
 import { toPersianDigits } from '../../lib/jalali';
@@ -91,6 +91,7 @@ const QuestionEditor: React.FC<{
       </div>
 
       <input
+        id={`poll-q-${draft.key}`}
         aria-label={`متن سؤال ${n}`}
         value={draft.text}
         maxLength={500}
@@ -107,6 +108,7 @@ const QuestionEditor: React.FC<{
               <div key={o.id ?? `new-${i}`} className="flex items-center gap-2">
                 <span className={`w-4 h-4 shrink-0 border-2 border-line-strong ${draft.type === 'single' ? 'rounded-full' : 'rounded'}`} aria-hidden="true" />
                 <input
+                  id={`poll-q-${draft.key}-o${i}`}
                   aria-label={`گزینهٔ ${toPersianDigits(i + 1)} سؤال ${n}`}
                   value={o.text}
                   maxLength={200}
@@ -234,16 +236,19 @@ export const PollFormModal: React.FC<{ poll?: Poll; onClose: () => void }> = ({ 
       // Empty new options are dropped; existing ones must keep some text.
       options: q.options.map((o) => ({ ...o, text: o.text.trim() })).filter((o) => o.id || o.text),
     }));
-    const problem = cleaned.findIndex((q) => !q.text || (isChoice(q.type) && (q.options.length < 2 || q.options.some((o) => !o.text))));
-    if (!title.trim()) {
-      toast.error('عنوان نظرسنجی را بنویسید.');
-      return;
-    }
-    if (problem >= 0) {
-      const q = cleaned[problem];
-      toast.error(`سؤال ${toPersianDigits(problem + 1)}: ${!q.text ? 'متن سؤال را بنویسید.' : 'دست‌کم دو گزینه بنویسید.'}`);
-      return;
-    }
+    const problems: Record<string, string | false> = { 'poll-title': !title.trim() && 'عنوان نظرسنجی را بنویسید.' };
+    cleaned.forEach((q, i) => {
+      const { key, options } = questions[i];
+      problems[`poll-q-${key}`] = !q.text && 'متن سؤال را بنویسید.';
+      if (!isChoice(q.type)) return;
+      // Under the first empty option, where the missing text goes.
+      const enough = q.options.length >= 2 && q.options.every((o) => o.text);
+      const empty = options.findIndex((o) => !o.text.trim() && (o.id || q.options.length < 2));
+      options.forEach((_, j) => {
+        problems[`poll-q-${key}-o${j}`] = !enough && j === empty && 'دست‌کم دو گزینه بنویسید و گزینه‌ای را خالی نگذارید.';
+      });
+    });
+    if (showFieldErrors(problems)) return;
     const input: PollInput = {
       title: title.trim(),
       description: description.trim(),

@@ -4,6 +4,7 @@ import { Ban, CalendarClock, Check, Gavel, Lock, Pencil, Send, UserCheck } from 
 import { inputClass, labelClass, primaryButtonClass, secondaryButtonClass } from '../common/Modal';
 import { JalaliDateInput } from '../common/JalaliDateInput';
 import { api, errorMessage } from '../../lib/api';
+import { showFieldErrors } from '../../lib/fieldErrors';
 import { toPersianDigits } from '../../lib/jalali';
 import {
   DURATION_MAX,
@@ -57,10 +58,7 @@ const InterviewForm: React.FC<{ applicationId: string; interview?: InterviewView
   const [busy, setBusy] = useState(false);
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (form.interviewerIds.length === 0) {
-      toast.error('دست‌کم یک مصاحبه‌کننده انتخاب کنید.');
-      return;
-    }
+    if (showFieldErrors({ [`${id}-people`]: form.interviewerIds.length === 0 && 'دست‌کم یک مصاحبه‌کننده انتخاب کنید.' })) return;
     setBusy(true);
     const ok = interview
       ? await send('put', `/api/recruitment/interviews/${interview.id}`, form, 'زمان مصاحبه عوض شد و به مصاحبه‌کننده‌ها خبر داده شد.')
@@ -115,7 +113,7 @@ const InterviewForm: React.FC<{ applicationId: string; interview?: InterviewView
       </div>
       <div className="sm:col-span-2">
         <span className={labelClass}>مصاحبه‌کننده‌ها <span className="font-normal text-faint">(تا {toPersianDigits(INTERVIEWERS_MAX)} نفر؛ مشاور بیرونی هم با حساب پرتال خودش)</span></span>
-        <PeoplePicker value={form.interviewerIds} onChange={(interviewerIds) => setForm({ ...form, interviewerIds })} max={INTERVIEWERS_MAX} label="مصاحبه‌کننده‌ها" />
+        <PeoplePicker id={`${id}-people`} value={form.interviewerIds} onChange={(interviewerIds) => setForm({ ...form, interviewerIds })} max={INTERVIEWERS_MAX} label="مصاحبه‌کننده‌ها" />
       </div>
       <div className="sm:col-span-2 flex gap-2">
         <button type="submit" disabled={busy} className={primaryButtonClass}>
@@ -246,10 +244,7 @@ const DecideBox: React.FC<{ applicationId: string; data: ApplicationInterviews }
   const [comment, setComment] = useState('');
   const [busy, setBusy] = useState(false);
   const decide = async (decision: Verdict) => {
-    if (decision === 'reject' && !comment.trim()) {
-      toast.error('علت را بنویسید.');
-      return;
-    }
+    if (showFieldErrors({ [`${id}-comment`]: decision === 'reject' && !comment.trim() && 'علت را بنویسید.' })) return;
     setBusy(true);
     await send('post', `/api/recruitment/applications/${applicationId}/decide`, { decision, comment: comment.trim() }, `تصمیم شما ثبت شد: ${verdictLabel(decision)}`);
     setBusy(false);

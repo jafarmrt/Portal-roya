@@ -1,4 +1,4 @@
-import React, { useId } from 'react';
+import React from 'react';
 import { Plus, Trash2 } from 'lucide-react';
 import { usePortal } from '../../../context/PortalContext';
 import { inputClass, labelClass, secondaryButtonClass } from '../../common/Modal';
@@ -37,14 +37,14 @@ const NumberInput: React.FC<{ id: string; value: unknown; onChange: (v: number |
 );
 
 /** One field, as the form fills it in. */
-const FieldInput: React.FC<{ field: CaseField; value: unknown; onChange: (v: unknown) => void; options: FieldOptions; label?: boolean }> = ({
+const FieldInput: React.FC<{ id: string; field: CaseField; value: unknown; onChange: (v: unknown) => void; options: FieldOptions; label?: boolean }> = ({
+  id,
   field: f,
   value,
   onChange,
   options,
   label = true,
 }) => {
-  const id = useId();
   const { employees } = usePortal();
   const caption = label ? (
     <label htmlFor={id} className={labelClass}>
@@ -118,7 +118,7 @@ const FieldInput: React.FC<{ field: CaseField; value: unknown; onChange: (v: unk
       break;
     }
     case 'rows':
-      return <RowsInput field={f} value={Array.isArray(value) ? (value as CaseRow[]) : []} onChange={onChange} options={options} />;
+      return <RowsInput id={id} field={f} value={Array.isArray(value) ? (value as CaseRow[]) : []} onChange={onChange} options={options} />;
     default:
       input = <input id={id} value={String(value ?? '')} maxLength={f.max ?? 200} placeholder={f.placeholder} onChange={(e) => onChange(e.target.value)} className={inputClass} />;
   }
@@ -132,12 +132,12 @@ const FieldInput: React.FC<{ field: CaseField; value: unknown; onChange: (v: unk
 };
 
 /** The rows of a table on the form (trainings asked for, files handed over): one card a row. */
-const RowsInput: React.FC<{ field: CaseField; value: CaseRow[]; onChange: (v: CaseRow[]) => void; options: FieldOptions }> = ({ field: f, value, onChange, options }) => {
+const RowsInput: React.FC<{ id: string; field: CaseField; value: CaseRow[]; onChange: (v: CaseRow[]) => void; options: FieldOptions }> = ({ id, field: f, value, onChange, options }) => {
   const rows = value.length > 0 ? value : [{}];
   const max = f.maxRows ?? CASE_ROWS_MAX;
   const set = (i: number, key: string, v: unknown) => onChange(rows.map((r, j) => (j === i ? { ...r, [key]: v } : r)));
   return (
-    <div className="space-y-2">
+    <div id={id} className="space-y-2">
       <ol className="space-y-2">
         {rows.map((row, i) => (
           <li key={i} className="p-3 rounded-2xl border border-line bg-surface/60 space-y-2">
@@ -153,7 +153,7 @@ const RowsInput: React.FC<{ field: CaseField; value: CaseRow[]; onChange: (v: Ca
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
               {(f.columns ?? []).map((c) => (
                 <div key={c.key} className={c.type === 'textarea' || c.wide ? 'sm:col-span-2' : undefined}>
-                  <FieldInput field={c} value={row[c.key]} onChange={(v) => set(i, c.key, v)} options={options} />
+                  <FieldInput id={`${id}.${i}.${c.key}`} field={c} value={row[c.key]} onChange={(v) => set(i, c.key, v)} options={options} />
                 </div>
               ))}
             </div>
@@ -169,8 +169,9 @@ const RowsInput: React.FC<{ field: CaseField; value: CaseRow[]; onChange: (v: Ca
   );
 };
 
-/** The groups of fields of a form, or of a step's signer, filled in. */
-export const CaseFieldsEditor: React.FC<{ groups: CaseFieldGroup[]; values: CaseValues; onChange: (values: CaseValues) => void; options: FieldOptions }> = ({
+/** The groups of fields of a form, or of a step's signer, filled in. A field's id is `idPrefix-` and its path in valueProblems. */
+export const CaseFieldsEditor: React.FC<{ idPrefix: string; groups: CaseFieldGroup[]; values: CaseValues; onChange: (values: CaseValues) => void; options: FieldOptions }> = ({
+  idPrefix,
   groups,
   values,
   onChange,
@@ -188,7 +189,7 @@ export const CaseFieldsEditor: React.FC<{ groups: CaseFieldGroup[]; values: Case
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           {g.fields.map((f) => (
             <div key={f.key} className={f.wide || f.type === 'rows' || f.type === 'textarea' ? 'sm:col-span-2' : undefined}>
-              <FieldInput field={f} value={values[f.key]} onChange={(v) => onChange({ ...values, [f.key]: v })} options={options} />
+              <FieldInput id={`${idPrefix}-${f.key}`} field={f} value={values[f.key]} onChange={(v) => onChange({ ...values, [f.key]: v })} options={options} />
             </div>
           ))}
         </div>

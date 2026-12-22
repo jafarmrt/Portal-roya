@@ -27,11 +27,6 @@ export const Setup: React.FC = () => {
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setLoading(true);
-    if (formData.password.length < 8) {
-      toast.error('رمز عبور باید حداقل ۸ کاراکتر باشد.');
-      setLoading(false);
-      return;
-    }
     try {
       const data = await api.post<{ user: CurrentUser }>('/api/system/setup', formData);
       toast.success('پرتال با موفقیت راه‌اندازی شد.');

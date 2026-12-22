@@ -42,12 +42,14 @@ export function useNameOf() {
 
 /** Picks one or more colleagues: chips of those chosen, and a searchable list to add another. */
 export const PeoplePicker: React.FC<{
+  /** The list's id, for a form that points out a missing person under it. */
+  id?: string;
   value: string[];
   onChange: (ids: string[]) => void;
   max: number;
   label: string;
   disabled?: boolean;
-}> = ({ value, onChange, max, label, disabled }) => {
+}> = ({ id: fieldId, value, onChange, max, label, disabled }) => {
   const people = useAccountHolders();
   const nameOf = useNameOf();
   return (
@@ -67,7 +69,7 @@ export const PeoplePicker: React.FC<{
         </ul>
       )}
       {!disabled && value.length < max && (
-        <SearchableSelect value="" onChange={(e) => e.target.value && onChange([...value, e.target.value])} aria-label={label} className={inputClass} placeholder="افزودن همکار…">
+        <SearchableSelect id={fieldId} value="" onChange={(e) => e.target.value && onChange([...value, e.target.value])} aria-label={label} className={inputClass} placeholder="افزودن همکار…">
           <option value="">افزودن همکار…</option>
           {people
             .filter((p) => !value.includes(p.id))

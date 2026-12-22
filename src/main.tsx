@@ -10,6 +10,7 @@ import '@fontsource/vazirmatn/700.css';
 import '@fontsource/vazirmatn/800.css';
 import '@fontsource/vazirmatn/900.css';
 import './index.css';
+import { setUpFieldErrors } from './lib/fieldErrors';
 import { setUpInstall } from './lib/pwa';
 import { unlockSound } from './lib/sound';
 
@@ -17,6 +18,8 @@ import { unlockSound } from './lib/sound';
 if (import.meta.env.PROD && !window.location.hash.startsWith('#apply/')) setUpInstall();
 // Lets an emoji from a colleague chime later (browsers allow sound only after the first click).
 unlockSound();
+// What is wrong in a form is written under the field itself, in every form.
+setUpFieldErrors();
 
 // The big screen in the hall opens the portal at #screen: no account, no menus, just the event.
 const EventScreen = lazy(() => import('./components/event/EventScreen').then((m) => ({ default: m.EventScreen })));

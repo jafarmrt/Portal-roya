@@ -4,6 +4,7 @@ import { Ban, Check, CheckCircle2, Circle, Clock, FileText, Lock, Pencil, Printe
 import { Modal, inputClass, labelClass, primaryButtonClass, secondaryButtonClass } from '../common/Modal';
 import { PrintPortal } from '../common/PrintSheet';
 import { api, errorMessage } from '../../lib/api';
+import { showFieldErrors } from '../../lib/fieldErrors';
 import { formatDateTime, toPersianDigits } from '../../lib/jalali';
 import {
   ACTION_LABELS,
@@ -107,10 +108,8 @@ const DecisionBox: React.FC<{ detail: StaffingRequestDetail; onDone: () => void 
   const [grade, setGrade] = useState<Grade>(detail.grade ?? detail.proposedGrade);
   const [busy, setBusy] = useState<Decision | null>(null);
   const decide = async (decision: Decision) => {
-    if (decision !== 'approve' && !comment.trim()) {
-      toast.error(decision === 'reject' ? 'علت رد را بنویسید.' : 'بنویسید چه چیزی باید اصلاح شود.');
-      return;
-    }
+    const why = decision === 'reject' ? 'علت رد را بنویسید.' : 'بنویسید چه چیزی باید اصلاح شود.';
+    if (showFieldErrors({ [`${id}-comment`]: decision !== 'approve' && !comment.trim() && why })) return;
     setBusy(decision);
     try {
       await api.post(`/api/recruitment/requests/${detail.id}/decision`, { decision, comment: comment.trim(), ...(detail.can.setGrade ? { grade } : {}) });

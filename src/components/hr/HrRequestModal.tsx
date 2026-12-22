@@ -5,6 +5,7 @@ import { Modal, inputClass, labelClass, primaryButtonClass, secondaryButtonClass
 import { PrintPortal } from '../common/PrintSheet';
 import { usePortal } from '../../context/PortalContext';
 import { api, errorMessage } from '../../lib/api';
+import { showFieldErrors } from '../../lib/fieldErrors';
 import { formatDateTime, toPersianDigits } from '../../lib/jalali';
 import {
   ADVANCE_CAP_HINT,
@@ -278,18 +279,14 @@ const DecisionBox: React.FC<{ detail: HrRequestDetail }> = ({ detail }) => {
   const canChange = settlement ? detail.can.setApproved : detail.can.setAmount;
   const [busy, setBusy] = useState<HrDecision | null>(null);
   const decide = async (decision: HrDecision) => {
-    if (decision !== 'approve' && !comment.trim()) {
-      toast.error(decision === 'reject' ? 'علت رد را بنویسید.' : 'بنویسید چه چیزی باید اصلاح شود.');
-      return;
-    }
-    if (decision === 'approve' && detail.form === 'advance' && amount <= 0) {
-      toast.error('مبلغ مساعده باید بیشتر از صفر باشد. برای نپذیرفتن، درخواست را رد کنید.');
-      return;
-    }
-    if (decision === 'approve' && settlement && amount > settlement.reportedTotal) {
-      toast.error('هزینه‌های تأییدشده از هزینه‌های گزارش‌شده بیشتر نمی‌شود.');
-      return;
-    }
+    const why = decision === 'reject' ? 'علت رد را بنویسید.' : 'بنویسید چه چیزی باید اصلاح شود.';
+    const approving = decision === 'approve';
+    const wrong = showFieldErrors({
+      [`${id}-amount`]: approving && detail.form === 'advance' && amount <= 0 && 'مبلغ مساعده باید بیشتر از صفر باشد. برای نپذیرفتن، درخواست را رد کنید.',
+      [`${id}-approved`]: approving && settlement && amount > settlement.reportedTotal && 'هزینه‌های تأییدشده از هزینه‌های گزارش‌شده بیشتر نمی‌شود.',
+      [`${id}-comment`]: !approving && !comment.trim() && why,
+    });
+    if (wrong) return;
     setBusy(decision);
     try {
       await api.post(`/api/hr/requests/${detail.id}/decision`, { decision, comment: comment.trim(), ...(canChange && amount !== base ? { amount } : {}) });
@@ -437,10 +434,7 @@ const CancelBox: React.FC<{ detail: HrRequestDetail; onDone: () => void }> = ({ 
     );
   }
   const cancel = async () => {
-    if (!comment.trim()) {
-      toast.error('علت لغو را بنویسید.');
-      return;
-    }
+    if (showFieldErrors({ [`${id}-why`]: !comment.trim() && 'علت لغو را بنویسید.' })) return;
     setBusy(true);
     try {
       await api.post(`/api/hr/requests/${detail.id}/cancel`, { comment: comment.trim() });

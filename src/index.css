@@ -232,6 +232,22 @@
   }
 }
 
+/* What is wrong with a field, written under it (src/lib/fieldErrors.ts). */
+.field-error {
+  margin-top: 0.25rem;
+  font-size: 0.75rem;
+  line-height: 1.5;
+  font-weight: 700;
+  text-align: start;
+  color: var(--color-danger-700);
+}
+:where(.dark) .field-error {
+  color: var(--color-danger-300);
+}
+:is(input, select, textarea, button)[aria-invalid="true"] {
+  border-color: var(--color-danger-500);
+}
+
 /* A section reached from the jump list is not hidden under the sticky header. */
 #main section {
   scroll-margin-top: 5rem;

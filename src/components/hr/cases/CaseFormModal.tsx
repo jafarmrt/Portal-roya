@@ -5,8 +5,9 @@ import { usePortal } from '../../../context/PortalContext';
 import { Modal, inputClass, labelClass, primaryButtonClass, secondaryButtonClass } from '../../common/Modal';
 import { SearchableSelect } from '../../common/SearchableSelect';
 import { api, errorMessage } from '../../../lib/api';
+import { showFieldErrors } from '../../../lib/fieldErrors';
 import { toPersianDigits } from '../../../lib/jalali';
-import { CASE_FORMS, type CaseFormId, type CaseValues, checkValues, formFields } from '../../../../shared/hrCases';
+import { CASE_FORMS, type CaseFormId, type CaseValues, formFields, valueProblems } from '../../../../shared/hrCases';
 import { hrChanged } from '../hrStore';
 import type { CasePreview, CaseSummary, CaseView } from './caseStore';
 import { CaseFieldsEditor } from './CaseFields';
@@ -115,16 +116,13 @@ export const CaseFormModal: React.FC<{
 
   const departments = appSettings?.departments ?? [];
   const send = async () => {
-    if (def.subject === 'colleague' && !subjectId) {
-      toast.error(`${def.subjectLabel ?? 'همکار'} را انتخاب کنید.`);
-      return;
-    }
-    // The same checks the server makes, so a missing field is pointed out at once.
-    const checked = checkValues(formFields(form), values, { departments, hasPerson: (pid) => employees.some((e) => e.id === pid) });
-    if ('error' in checked) {
-      toast.error(checked.error);
-      return;
-    }
+    // The same checks the server makes, so what is missing is pointed out at once, each under its field.
+    const problems = valueProblems(formFields(form), values, { departments, hasPerson: (pid) => employees.some((e) => e.id === pid) });
+    const wrong = showFieldErrors({
+      [`${id}-subject`]: def.subject === 'colleague' && !subjectId && `${def.subjectLabel ?? 'همکار'} را انتخاب کنید.`,
+      ...Object.fromEntries(problems.map((p) => [`${id}-f-${p.path}`, p.error])),
+    });
+    if (wrong) return;
     setBusy(true);
     try {
       const body = { form, subjectId: subjectId || undefined, data: values, comment: comment.trim() };
@@ -191,6 +189,7 @@ export const CaseFormModal: React.FC<{
         )}
 
         <CaseFieldsEditor
+          idPrefix={`${id}-f`}
           groups={def.fields}
           values={values}
           onChange={setValues}
