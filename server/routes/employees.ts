@@ -432,7 +432,12 @@ employeesRouter.patch(
     }
 
     const { avatar, isUnitHead, ...rest } = body;
-    const columns = { ...rest, ...(avatar !== undefined ? { avatarUrl: avatar } : {}) };
+    const columns = {
+      ...rest,
+      ...(avatar !== undefined ? { avatarUrl: avatar } : {}),
+      // Someone Rahkaran does not list who is switched on again stays on; the next sync would undo it otherwise.
+      ...(!target.isActive && body.isActive && target.rahkaranMissingSince ? { rahkaranKeepActive: true, rahkaranDeactivatedAt: null } : {}),
+    };
     // Only the unit headship may be changing, which lives on the unit's page.
     const [updated] = Object.keys(columns).length === 0
       ? [target]

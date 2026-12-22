@@ -16,6 +16,7 @@ import {
 import type { AboutMe } from '../../shared/aboutMe.js';
 import type { AuditAction, AuditEntity } from '../../shared/audit.js';
 import type { FeatureLaunch, FeatureState } from '../../shared/features.js';
+import type { RahkaranHold, RahkaranSettings } from '../../shared/rahkaran.js';
 import type { KudosEmoji } from '../../shared/kudos.js';
 import type { RecognitionPreference, RecognitionValue, StoredRecognitionRules } from '../../shared/recognition.js';
 import type { ApprovalStep, EventAction, Grade, RecruitmentSettings, RequestOrigin, RequestStatus } from '../../shared/recruitment.js';
@@ -192,6 +193,12 @@ export const employees = pgTable('employees', {
   employeeCode: text('employee_code').notNull().default(''),
   /** Fields Rahkaran had a value for ('firstName', 'lastName', 'hireDate'), which are then not edited in the portal. */
   rahkaranFields: text('rahkaran_fields').array().notNull().default([]),
+  /** The first sync that no longer found the linked colleague in Rahkaran; null while it lists them. */
+  rahkaranMissingSince: timestamp('rahkaran_missing_since', { withTimezone: true }),
+  /** When the sync deactivated them for that; null once they are active, or listed, again. */
+  rahkaranDeactivatedAt: timestamp('rahkaran_deactivated_at', { withTimezone: true }),
+  /** A manager keeps them active although Rahkaran does not list them (until it lists them again). */
+  rahkaranKeepActive: boolean('rahkaran_keep_active').notNull().default(false),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
 });
 
@@ -836,6 +843,8 @@ export const settings = pgTable('settings', {
   recognitionFlagsSeen: jsonb('recognition_flags_seen').$type<string[]>().notNull().default([]),
   /** «جذب و استخدام»: deputyships and the approvers of each step ({} = the defaults, see shared/recruitment.ts). */
   recruitment: jsonb('recruitment').$type<Partial<RecruitmentSettings>>().notNull().default({}),
+  /** What happens to colleagues Rahkaran no longer lists ({} = the defaults, see shared/rahkaran.ts). */
+  rahkaran: jsonb('rahkaran').$type<Partial<RahkaranSettings>>().notNull().default({}),
   /**
    * Who holds the roles the forms go through: deputyships, HR, the CEO, finance and payment ({} = taken
    * from the recruitment settings, see shared/hrServices.ts `orgStructure`). Recruitment reads them from here.
@@ -1629,6 +1638,8 @@ export const rahkaranSyncs = pgTable('rahkaran_syncs', {
   error: text('error').notNull().default(''),
   /** How many rows the view had, and what the run did (server/rahkaran.ts `SyncCounts`). */
   counts: jsonb('counts').$type<Record<string, number>>().notNull().default({}),
+  /** Set when the list looked incomplete, so nobody was deactivated: 'shorter' or 'many'. */
+  hold: text('hold').$type<RahkaranHold>(),
 });
 
 /**

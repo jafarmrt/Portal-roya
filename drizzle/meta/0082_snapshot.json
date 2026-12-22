@@ -1,5 +1,5 @@
 {
-  "id": "313cbadc-1128-4a4a-9688-00fcaf4bcfde",
+  "id": "1ec972bb-7de4-4095-8f8d-9917bf334c29",
   "prevId": "9c7aa4c1-ebd8-4458-8e0e-8f795dd5a45f",
   "version": "7",
   "dialect": "postgresql",
@@ -2759,6 +2759,25 @@
           "primaryKey": false,
           "notNull": true,
           "default": "'{}'"
+        },
+        "rahkaran_missing_since": {
+          "name": "rahkaran_missing_since",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "rahkaran_deactivated_at": {
+          "name": "rahkaran_deactivated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "rahkaran_keep_active": {
+          "name": "rahkaran_keep_active",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
         },
         "created_at": {
           "name": "created_at",
@@ -7717,12 +7736,6 @@
           "notNull": true,
           "default": 0
         },
-        "quality": {
-          "name": "quality",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": false
-        },
         "error": {
           "name": "error",
           "type": "text",
@@ -8766,12 +8779,6 @@
           "primaryKey": false,
           "notNull": true,
           "default": "''"
-        },
-        "scan_text": {
-          "name": "scan_text",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
         },
         "import_id": {
           "name": "import_id",
@@ -12025,6 +12032,12 @@
           "primaryKey": false,
           "notNull": true,
           "default": "'{}'::jsonb"
+        },
+        "hold": {
+          "name": "hold",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
         }
       },
       "indexes": {},
@@ -13118,6 +13131,13 @@
         },
         "recruitment": {
           "name": "recruitment",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'{}'::jsonb"
+        },
+        "rahkaran": {
+          "name": "rahkaran",
           "type": "jsonb",
           "primaryKey": false,
           "notNull": true,
