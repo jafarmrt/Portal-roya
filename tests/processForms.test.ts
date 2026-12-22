@@ -39,9 +39,9 @@ describe('the versions of the forms', () => {
     // Several pages open at the same moment on a new installation.
     await db.delete(processForms);
     const books = await Promise.all([loadForms(), loadForms(), loadForms()]);
-    for (const book of books) expect(book.all().map((f) => `${f.id}@${f.version}`)).toEqual(CASE_FORM_IDS.map((id) => `${id}@1`));
+    for (const book of books) expect(book.ids().map((id) => `${id}@${book.startable(id, false)?.version}`)).toEqual(CASE_FORM_IDS.map((id) => `${id}@1`));
     expect(await db.select().from(processFormVersions)).toHaveLength(CASE_FORM_IDS.length);
-    expect(books[0].published('exit')?.def).toEqual(CASE_FORMS.exit);
+    expect(books[0].startable('exit', false)?.def).toEqual(CASE_FORMS.exit);
   });
 
   it('a request keeps to the version it started with; new ones start on the newest published one', async () => {

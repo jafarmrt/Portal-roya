@@ -40,6 +40,8 @@ export interface HrSummary {
   canManage: boolean;
   /** HR's managers and the holders of «مدیریت اداری و منابع انسانی»: they close the advance list. */
   canPrepareList: boolean;
+  /** The form builder: the holders of «ساخت و ویرایش فرم‌ها» and the HR manager. */
+  canBuildForms?: boolean;
   /** Whether the advance lists tab shows (HR and finance). */
   seesLists: boolean;
   /** Approvers see the inbox tab even when nothing waits. */

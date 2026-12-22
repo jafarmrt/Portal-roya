@@ -4,7 +4,7 @@ import { usePortal } from '../../context/PortalContext';
 import { tabOn } from '../../lib/features';
 import { toPersianDigits } from '../../lib/jalali';
 import { HR_FORMS, type HrFormId } from '../../../shared/hrServices';
-import { type CaseFormDef, type CaseFormId, isCaseForm } from '../../../shared/hrCases';
+import { type CaseFormDef, type CaseFormId, isCaseForm, startersOf } from '../../../shared/hrCases';
 import type { CaseSummary } from './cases/caseStore';
 import type { HrSummary } from './hrStore';
 
@@ -62,8 +62,12 @@ const icon = (Icon: React.FC<{ className?: string }>) => <Icon className="w-5 h-
 
 const formMeta = (code: string, minutes: number) => (
   <>
-    <span dir="ltr">{code}</span>
-    <span aria-hidden="true">·</span>
+    {code && (
+      <>
+        <span dir="ltr">{code}</span>
+        <span aria-hidden="true">·</span>
+      </>
+    )}
     <span className="flex items-center gap-1">
       <Clock className="w-3 h-3" /> حدود {toPersianDigits(minutes)} دقیقه
     </span>
@@ -190,10 +194,26 @@ export const Catalog: React.FC<{
     onOpen: () => onStart(form),
   });
 
+  const forms = cases.summary?.forms ?? [];
+  const caseEntry = (def: CaseFormDef): Entry => {
+    const look = caseLook(def);
+    return {
+      key: `case-${def.id}`,
+      title: def.label,
+      text: look.text,
+      icon: look.icon,
+      tone: look.tone,
+      meta: formMeta(def.code, def.minutes),
+      keywords: `${def.code} ${look.keywords}`,
+      onOpen: () => cases.onStart(def),
+    };
+  };
+
   const everyone: Entry[] = [
     hrForm('advance', 'بخشی از حقوق همین ماه را زودتر بگیرید؛ تا نصف حقوق ناخالص.', 'مساعده پیش پرداخت حقوق'),
     hrForm('mission', 'مأموریت و مساعدهٔ آن، و تسویه بعد از برگشت؛ همه در یک پرونده.', 'ماموریت سفر شهرستان هزینه تسویه'),
     hrForm('insurance', 'عضویت خودتان و افراد تحت تکفل در بیمهٔ تکمیلی شرکت.', 'بیمه درمان خانواده'),
+    ...forms.filter((def) => startersOf(def).who !== 'managers').map(caseEntry),
     ...(tabOn(appSettings, 'training')
       ? [
           {
@@ -265,19 +285,7 @@ export const Catalog: React.FC<{
           },
         ]
       : []),
-    ...(cases.summary?.canStart ? cases.summary.forms : []).map((def) => {
-      const look = caseLook(def);
-      return {
-        key: `case-${def.id}`,
-        title: def.label,
-        text: look.text,
-        icon: look.icon,
-        tone: look.tone,
-        meta: formMeta(def.code, def.minutes),
-        keywords: `${def.code} ${look.keywords}`,
-        onOpen: () => cases.onStart(def),
-      };
-    }),
+    ...forms.filter((def) => startersOf(def).who === 'managers').map(caseEntry),
   ];
 
   const q = query.trim();

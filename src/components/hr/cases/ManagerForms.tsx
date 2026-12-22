@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { AlertTriangle } from 'lucide-react';
 import { usePortal } from '../../../context/PortalContext';
 import { toPersianDigits } from '../../../lib/jalali';
+import { startersOf } from '../../../../shared/hrCases';
 import { type CaseView, useCases, useCaseSummary } from './caseStore';
 import { CaseProgress, CaseStatusPill, caseTitle, caseWhere } from './CaseModal';
 
@@ -57,7 +58,7 @@ export const CaseList: React.FC<{ cases: CaseView[]; mode: 'inbox' | 'mine' }> =
     <section className="space-y-2" aria-labelledby={`hr-cases-${mode}`}>
       <div className="flex items-center gap-2">
         <h3 id={`hr-cases-${mode}`} className="text-sm font-black text-ink">
-          فرم‌های مدیران
+          {list.every((c) => startersOf(c.def).who === 'managers') ? 'فرم‌های مدیران' : 'فرم‌ها'}
         </h3>
         <span className="flex-1" />
         {list.length > open.length && (

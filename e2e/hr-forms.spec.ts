@@ -1,0 +1,67 @@
+import { expect, test } from '@playwright/test';
+
+// «فرم‌ساز»: a form is made, tried and published in the page, and a colleague then finds and fills it in.
+test.describe('the form builder', () => {
+  test.use({ storageState: 'e2e/.auth/admin.json' });
+
+  test('from a new form to a colleague’s request', async ({ page, browser }) => {
+    const name = `کارت پارکینگ ${Date.now() % 100000}`;
+    await page.goto('/#hr/forms');
+    await expect(page.getByRole('heading', { name: 'فرم‌ساز' })).toBeVisible();
+    // The first draft that comes with the builder.
+    await expect(page.getByText('هزینه‌های بدون فاکتور').first()).toBeVisible();
+    await page.getByRole('button', { name: 'فرم تازه' }).click();
+    const making = page.getByRole('dialog', { name: 'فرم تازه' });
+    await making.getByLabel('نام فرم').fill(name);
+    await making.getByRole('button', { name: 'ساختن' }).click();
+    await expect(page.getByRole('heading', { name, level: 1 })).toBeVisible();
+
+    // A choice, and a field that shows only for one of its answers.
+    const fields = page.getByRole('region', { name: 'فیلدهای فرم' });
+    await fields.getByRole('button', { name: 'انتخاب', exact: true }).click();
+    await fields.getByLabel('عنوان', { exact: true }).fill('خودرو');
+    await fields.getByRole('textbox', { name: 'گزینه‌ها' }).fill('شخصی\nسایر');
+    await fields.getByRole('button', { name: 'متن کوتاه' }).click();
+    await fields.getByLabel('عنوان', { exact: true }).fill('کدام خودرو');
+    await fields.getByLabel('کی نشان داده شود؟').selectOption({ label: 'فقط اگر «خودرو»…' });
+    await fields.getByLabel('پاسخ').selectOption('سایر');
+    const preview = page.getByRole('region', { name: 'همکار این را می‌بیند' });
+    await expect(preview.getByLabel('کدام خودرو')).toBeHidden();
+    await preview.getByLabel('خودرو', { exact: true }).selectOption('سایر');
+    await expect(preview.getByLabel('کدام خودرو')).toBeVisible();
+
+    // A second step nobody was chosen for keeps it from being published, and says so.
+    await page.getByRole('tab', { name: /مسیر تأیید/ }).click();
+    const path = page.getByRole('region', { name: 'مسیر تأیید' });
+    await path.getByRole('button', { name: 'مرحله', exact: true }).click();
+    await path.getByLabel('نام مرحله').fill('صدور کارت');
+    await page.getByRole('button', { name: 'انتشار…' }).click();
+    const publishing = page.getByRole('dialog', { name: /انتشار نسخهٔ/ });
+    await expect(publishing.getByText('بگویید «صدور کارت» با چه کسی است.')).toBeVisible();
+    await publishing.getByRole('button', { name: 'برمی‌گردم و کاملش می‌کنم' }).click();
+    await path.getByRole('button', { name: 'حذف مرحلهٔ «صدور کارت»' }).click();
+
+    await page.getByRole('button', { name: 'ذخیرهٔ پیش‌نویس' }).click();
+    await expect(page.getByText('پیش‌نویس ذخیره شد.')).toBeVisible();
+    await page.getByRole('button', { name: 'اجرای آزمایشی' }).click();
+    const trial = page.getByRole('dialog', { name: 'اجرای آزمایشی' });
+    await expect(trial.getByRole('list', { name: 'مسیر تأیید' }).getByText('تأیید مدیر واحد')).toBeVisible();
+    await page.keyboard.press('Escape');
+
+    await page.getByRole('button', { name: 'انتشار…' }).click();
+    await publishing.getByText('همه', { exact: true }).click();
+    await publishing.getByRole('button', { name: 'منتشر شود' }).click();
+    await expect(page.getByText('نسخهٔ ۱ روشن است')).toBeVisible();
+
+    await page.request.put('/api/settings/features/hrServices', { data: { state: 'on' } });
+    const colleague = await browser.newContext({ storageState: 'e2e/.auth/employee.json' });
+    const theirs = await colleague.newPage();
+    await theirs.goto('/#hr/new');
+    await expect(theirs.getByRole('button', { name: 'فرم‌ساز' })).toBeHidden();
+    await theirs.getByRole('button', { name }).click();
+    const form = theirs.getByRole('dialog', { name });
+    await form.getByRole('button', { name: 'ارسال' }).click();
+    await expect(form.getByText('«شرح درخواست» را پر کنید.')).toBeVisible();
+    await colleague.close();
+  });
+});

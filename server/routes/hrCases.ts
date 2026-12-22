@@ -6,6 +6,7 @@ import { activeDelegations, delegationsOf, type OrgStructure, REMIND_AFTER_WORKD
 import {
   CASE_ROLE_MAX,
   CASE_ROLES,
+  caseAbout,
   type CaseFormDef,
   caseNumber,
   type CaseRoles,
@@ -18,18 +19,24 @@ import {
   checkValues,
   formFields,
   groupFields,
+  startersOf,
+  stepApplies,
   stepDef,
   versionKey,
 } from '../../shared/hrCases.js';
+import { inPilotGroup } from '../../shared/features.js';
 import { audit } from '../audit.js';
 import { can, type SessionUser } from '../auth.js';
+import { checkRoom, fileName, receiveFiles } from '../candidateFiles.js';
 import { isDayOff } from '../dayWeek.js';
 import { db } from '../db/index.js';
 import { departmentPages, employees, hrCases, hrEvents, settings } from '../db/schema.js';
 import { broadcastChange } from '../events.js';
+import { featureConfig } from '../features.js';
 import { HttpError, currentUser, newId, parse, route } from '../http.js';
 import { createNotifications } from '../notify.js';
 import { loadOrgStructure } from '../orgStructure.js';
+import { caseFile, caseFilesDir, claimCaseFiles, storeCaseFile } from '../processFiles.js';
 import { type FormBook, loadForms } from '../processForms.js';
 import { fullName } from '../serializers.js';
 import { ensureSettings } from '../settings.js';
@@ -43,14 +50,14 @@ import { activePeople, type People, person, shorten, workdaysBetween } from './r
 export const hrCasesRouter = Router();
 
 type CaseRow = typeof hrCases.$inferSelect;
-type Shape = Pick<CaseRow, 'form' | 'formVersion' | 'department' | 'subjectId' | 'requesterId' | 'data'>;
+export type Shape = Pick<CaseRow, 'form' | 'formVersion' | 'department' | 'subjectId' | 'requesterId' | 'data'>;
 
 export async function loadCaseRoles(): Promise<CaseRoles> {
   const [row] = await db.select({ roles: settings.hrCaseRoles }).from(settings).where(eq(settings.id, 'global'));
   return caseRoles(row?.roles);
 }
 
-interface Access {
+export interface Access {
   forms: FormBook;
   viewer: SessionUser;
   org: OrgStructure;
@@ -62,6 +69,9 @@ interface Access {
   seesAll: boolean;
   ceo: boolean;
   payer: boolean;
+  finance: boolean;
+  /** In the pilot group: starts on a form's version in pilot. */
+  pilot: boolean;
   headed: string[];
   deputyOf: string[];
   departments: string[];
@@ -79,14 +89,15 @@ async function loadSubstitutes(people: People) {
   return map;
 }
 
-async function accessOf(viewer: SessionUser): Promise<Access> {
-  const [forms, org, roles, people, pages, portal] = await Promise.all([
+export async function accessOf(viewer: SessionUser): Promise<Access> {
+  const [forms, org, roles, people, pages, portal, features] = await Promise.all([
     loadForms(),
     loadOrgStructure(),
     loadCaseRoles(),
     activePeople(),
     db.select({ department: departmentPages.department, headId: departmentPages.headId }).from(departmentPages).where(isNotNull(departmentPages.headId)),
     ensureSettings(),
+    featureConfig(),
   ]);
   const heads = new Map(pages.filter((p) => p.headId && people.has(p.headId)).map((p) => [p.department, p.headId!]));
   const manage = can(viewer, 'hr.manage');
@@ -102,6 +113,8 @@ async function accessOf(viewer: SessionUser): Promise<Access> {
     seesAll: manage || org.hrManagerIds.includes(viewer.id),
     ceo: org.ceoIds.includes(viewer.id),
     payer: org.paymentIds.includes(viewer.id),
+    finance: org.financeManagerIds.includes(viewer.id),
+    pilot: inPilotGroup(features, viewer),
     headed: [...heads.entries()].filter(([, id]) => id === viewer.id).map(([d]) => d),
     deputyOf: org.deputies.filter((d) => d.personId === viewer.id).flatMap((d) => d.departments),
     departments: portal.departments,
@@ -113,34 +126,52 @@ function unitManagers(access: Access, department: string) {
   return [access.heads.get(department), access.org.deputies.find((d) => d.personId && d.departments.includes(department))?.personId];
 }
 
-/** The people one `who` of a step names for this case, if they can still sign in. */
-function idsFor(access: Access, c: Shape, who: CaseWho): string[] {
+/** Today's substitutes for this case: none on a form that has them switched off. */
+const NOBODY = new Map<string, string>();
+const substitutesFor = (access: Access, c: Shape) => (access.forms.of(c).substitutes === false ? NOBODY : access.substitutes);
+
+/** The people one `who` of a step names for this case, as they are in the settings and the form. */
+function namedBy(access: Access, c: Shape, who: CaseWho): (string | null | undefined)[] {
   const { org, roles } = access;
   const data = c.data ?? {};
-  const ids: (string | null | undefined)[] =
-    who === 'head'
-      ? unitManagers(access, c.department)
-      : who === 'unitHead'
-        ? [access.heads.get(c.department)]
-        : who === 'toHead'
-          ? unitManagers(access, String(data.toDepartment ?? ''))
-          : who === 'receiverHead'
-            ? unitManagers(access, String(data.receiverIdDepartment ?? ''))
-            : who === 'subject'
-              ? // A colleague without a portal account cannot sign; HR signs for them.
-                c.subjectId && access.people.has(c.subjectId)
-                ? [c.subjectId]
-                : org.hrManagerIds
-              : who === 'hr'
-                ? org.hrManagerIds
-                : who === 'finance'
-                  ? org.financeManagerIds
-                  : who === 'ceo'
-                    ? org.ceoIds
-                    : roles[who];
-  const named = ids.filter((id): id is string => Boolean(id) && access.people.has(id!));
-  // An approver away on leave is stood in for by their substitute; either may sign.
-  return [...new Set(named.flatMap((id) => [id, access.substitutes.get(id)].filter((x): x is string => Boolean(x))))];
+  const at = who.indexOf(':');
+  if (at > 0) {
+    const ref = who.slice(at + 1);
+    if (who.startsWith('role:')) return access.forms.roles.get(ref)?.personIds ?? [];
+    if (who.startsWith('personIn:')) return [typeof data[ref] === 'string' ? data[ref] : null];
+    // The unit in the field, or the unit the person in it was in when the form was sent.
+    return unitManagers(access, String(data[`${ref}Department`] ?? data[ref] ?? ''));
+  }
+  switch (who) {
+    case 'head':
+      return unitManagers(access, c.department);
+    case 'unitHead':
+      return [access.heads.get(c.department)];
+    case 'toHead':
+      return unitManagers(access, String(data.toDepartment ?? ''));
+    case 'receiverHead':
+      return unitManagers(access, String(data.receiverIdDepartment ?? ''));
+    case 'subject':
+      // A colleague without a portal account cannot sign; HR signs for them.
+      return c.subjectId && access.people.has(c.subjectId) ? [c.subjectId] : org.hrManagerIds;
+    case 'hr':
+      return org.hrManagerIds;
+    case 'finance':
+      return org.financeManagerIds;
+    case 'payment':
+      return org.paymentIds;
+    case 'ceo':
+      return org.ceoIds;
+    default:
+      return roles[who as keyof CaseRoles] ?? [];
+  }
+}
+
+/** Those of them who can still sign in; one away on leave is stood in for by their substitute, and either may sign. */
+function idsFor(access: Access, c: Shape, who: CaseWho): string[] {
+  const named = namedBy(access, c, who).filter((id): id is string => Boolean(id) && access.people.has(id!));
+  const substitutes = substitutesFor(access, c);
+  return [...new Set(named.flatMap((id) => [id, substitutes.get(id)].filter((x): x is string => Boolean(x))))];
 }
 
 /** «به جانشینی از …» when the viewer signs only as someone's substitute. */
@@ -177,7 +208,7 @@ function partsOf(access: Access, c: Shape, def: CaseStepDef): Part[] | null {
     // Each member signs once: the member, or their substitute while they are away.
     const members = approversOf({ ...access, substitutes: new Map() }, c, def.who);
     return members.map((id) => {
-      const ids = [id, access.substitutes.get(id)].filter((x): x is string => Boolean(x));
+      const ids = [id, substitutesFor(access, c).get(id)].filter((x): x is string => Boolean(x));
       return { key: id, label: fullName(access.people.get(id)!), ids, signers: signersAmong(c, def.who, ids) };
     });
   }
@@ -187,11 +218,13 @@ function partsOf(access: Access, c: Shape, def: CaseStepDef): Part[] | null {
 const stepSigners = (access: Access, c: Shape, def: CaseStepDef) => signersAmong(c, def.who, approversOf(access, c, def.who));
 
 /**
- * A step goes by without anyone acting when it is optional and nobody holds its role, when its only
+ * A step goes by without anyone acting when the form's answers do not call for it, when it is optional and
+ * nobody holds its role, when its only
  * signers are the colleague it is about, or when the one who sent the case signs it (their sending is
  * their signature); a step with fields to fill in waits for them even then.
  */
 function passesItself(access: Access, c: Shape, def: CaseStepDef): 'skip' | 'self' | null {
+  if (!stepApplies(access.forms.of(c), def, c.data)) return 'skip';
   if (def.parts || def.everyone) return null;
   const approvers = approversOf(access, c, def.who);
   if (approvers.length === 0) return def.optional ? 'skip' : null;
@@ -231,11 +264,13 @@ function sees(access: Access, c: CaseRow, acted: Set<string>) {
   const reached = c.status === 'done' ? c.steps : c.steps.slice(0, c.stepIndex + 1);
   for (const key of reached) {
     const def = stepDef(access.forms.of(c), key);
-    if (!def) continue;
+    // A step the case did not need gives its people no sight of it.
+    if (!def || !stepApplies(access.forms.of(c), def, c.data)) continue;
     const parts = partsOf(access, c, def);
     if (parts ? parts.some((p) => p.ids.includes(me)) : approversOf(access, c, def.who).includes(me)) return true;
   }
-  return c.status === 'done' && Boolean(access.forms.of(c).notifyDone?.includes('payment')) && access.payer;
+  const told = access.forms.of(c).notifyDone ?? [];
+  return c.status === 'done' && ((told.includes('payment') && access.payer) || (told.includes('finance') && access.finance));
 }
 
 async function actedOn(viewerId: string) {
@@ -281,6 +316,7 @@ function serialize(access: Access, c: CaseRow, now = new Date()) {
         step: key,
         label: s.label,
         signer: s.signer,
+        skipped: !stepApplies(access.forms.of(c), s, c.data),
         state: finished || i < c.stepIndex ? 'done' : current ? 'current' : 'later',
         approvers: named(stepSigners(access, c, s)),
         parts: parts?.map((p) => ({ key: p.key, label: p.label, approvers: named(p.signers), signed: c.signatures[p.key] ?? null })) ?? null,
@@ -316,7 +352,7 @@ async function caseOf(id: string) {
   return row;
 }
 
-async function visibleCase(access: Access, id: string) {
+export async function visibleCase(access: Access, id: string) {
   const c = await caseOf(id);
   if (!c || !sees(access, c, await actedOn(access.viewer.id))) throw new HttpError(404, 'این فرم پیدا نشد.');
   return c;
@@ -337,8 +373,11 @@ async function addEvent(id: string, actor: Pick<SessionUser, 'id' | 'firstName' 
   });
 }
 
-const titleOf = (access: Access, c: Pick<CaseRow, 'form' | 'formVersion' | 'subjectName' | 'department' | 'number'>) =>
-  `${access.forms.of(c).label} ${c.subjectName || c.department} (شمارهٔ ${toPersianDigits(c.number)})`;
+type Named = Pick<CaseRow, 'form' | 'formVersion' | 'subjectName' | 'requesterName' | 'department' | 'number'>;
+/** «آموزش واحدی فروش», «جابه‌جایی علی رضایی». */
+const nameOf = (access: Access, c: Named) => `${access.forms.of(c).label} ${caseAbout(access.forms.of(c), { subject: c.subjectName, requester: c.requesterName, department: c.department })}`;
+const titleOf = (access: Access, c: Named) =>
+  `${nameOf(access, c)} (شمارهٔ ${toPersianDigits(c.number)})`;
 
 async function tell(ids: (string | null | undefined)[], c: CaseRow, title: string, message: string, actorId?: string, email = false) {
   const to = [...new Set(ids.filter((id): id is string => Boolean(id) && id !== actorId))];
@@ -409,7 +448,7 @@ async function enterStep(
 async function announce(access: Access, c: CaseRow, actor: SessionUser) {
   const def = access.forms.of(c);
   if (c.status === 'done') {
-    const extra = (def.notifyDone ?? []).flatMap((r) => (r === 'payment' ? access.org.paymentIds : access.org.hrManagerIds));
+    const extra = (def.notifyDone ?? []).flatMap((r) => (r === 'payment' ? access.org.paymentIds : r === 'finance' ? access.org.financeManagerIds : access.org.hrManagerIds));
     await tell([c.requesterId, ...namedReaders(access, c), ...extra], c, `${def.label} تأیید شد`, `${titleOf(access, c)}: ${def.doneText}`, actor.id);
     return;
   }
@@ -418,7 +457,7 @@ async function announce(access: Access, c: CaseRow, actor: SessionUser) {
   await tell(
     waitingOn(access, c),
     c,
-    `منتظر شما: ${def.label} ${c.subjectName || c.department}`,
+    `منتظر شما: ${nameOf(access, c)}`,
     `${c.requesterName} ${titleOf(access, c)} را فرستاده است و «${step.label}» با شماست. «اداری و منابع انسانی» را باز کنید.`,
     actor.id,
     true,
@@ -429,7 +468,7 @@ async function announce(access: Access, c: CaseRow, actor: SessionUser) {
 function requireApprovers(access: Access, c: Shape & { steps: string[] }) {
   for (const key of c.steps) {
     const def = stepDef(access.forms.of(c), key)!;
-    if (def.optional) continue;
+    if (def.optional || !stepApplies(access.forms.of(c), def, c.data)) continue;
     const parts = def.parts ? partsOf(access, c, def)! : null;
     const missing = parts ? parts.find((p) => p.ids.length === 0)?.label : approversOf(access, c, def.who).length === 0 ? def.signer : null;
     if (missing) throw new HttpError(400, `برای «${missing}» در تنظیمات «اداری و منابع انسانی» کسی تعیین نشده است. لطفاً به منابع انسانی خبر دهید.`);
@@ -443,6 +482,19 @@ function unitsOf(access: Access) {
   if (access.seesAll || access.ceo) return access.departments;
   return [...new Set([...access.headed, ...access.deputyOf])];
 }
+
+/** The units this person may send a given form for: those they manage, and their own where anyone may send it. */
+function unitsFor(access: Access, def: CaseFormDef) {
+  const starters = startersOf(def);
+  const managed = unitsOf(access);
+  if (starters.who === 'managers') return managed;
+  const own = access.viewer.department;
+  if (starters.who === 'everyone') return [...new Set([own, ...managed])];
+  return [...new Set([own, ...managed])].filter((d) => starters.units.includes(d));
+}
+
+/** Whether this person starts this form at all. */
+const mayStart = (access: Access, def: CaseFormDef) => unitsFor(access, def).length > 0;
 
 const formSchema = z.object({
   form: z.string().min(1).max(100),
@@ -462,7 +514,7 @@ interface Built {
 
 /** The version of a form a new case starts on. */
 function startable(access: Access, form: string) {
-  const current = access.forms.published(form);
+  const current = access.forms.startable(form, access.pilot);
   if (!current) throw new HttpError(400, 'این فرم در پرتال نیست.');
   return current;
 }
@@ -470,8 +522,10 @@ function startable(access: Access, form: string) {
 /** Checks a form's fields and whom it is about, and that this person may send it. */
 async function build(access: Access, input: z.infer<typeof formSchema>, { version, def }: { version: number; def: CaseFormDef }): Promise<Built> {
   const form = input.form;
-  const units = unitsOf(access);
-  if (units.length === 0) throw new HttpError(403, 'این فرم را مدیران واحدها و منابع انسانی می‌فرستند.');
+  const units = unitsFor(access, def);
+  if (units.length === 0) {
+    throw new HttpError(403, startersOf(def).who === 'managers' ? 'این فرم را مدیران واحدها و منابع انسانی می‌فرستند.' : 'این فرم برای واحد شما نیست.');
+  }
   const people = await db
     .select({ id: employees.id, department: employees.department, firstName: employees.firstName, lastName: employees.lastName })
     .from(employees)
@@ -488,7 +542,9 @@ async function build(access: Access, input: z.infer<typeof formSchema>, { versio
     data[`${f.key}Department`] = p.department;
   }
   if (def.subject === 'none') {
-    const department = String(data.department ?? '');
+    // Without a field for it, the unit is the sender's own.
+    const asks = formFields(def).some((f) => f.key === 'department');
+    const department = asks ? String(data.department ?? '') : units.includes(access.viewer.department) ? access.viewer.department : units[0];
     if (!units.includes(department)) throw new HttpError(403, 'این فرم را فقط برای واحد خودتان می‌توانید بفرستید.');
     return { form, version, def, subject: null, department, data };
   }
@@ -524,7 +580,7 @@ export async function caseWaitingItems(viewer: SessionUser) {
     .map((c) => ({
       id: `case-${c.id}`,
       kind: 'case' as const,
-      title: `${access.forms.of(c).label} ${c.subjectName || c.department}`,
+      title: nameOf(access, c),
       detail: c.status === 'returned' ? 'برگشت برای اصلاح' : (currentDef(access, c)?.label ?? ''),
       since: c.stepSince.toISOString(),
       returned: c.status === 'returned',
@@ -543,7 +599,10 @@ hrCasesRouter.get(
       canStart: units.length > 0,
       approver: units.length > 0 || roles || access.org.financeManagerIds.includes(access.viewer.id),
       canManage: access.manage,
-      forms: units.length > 0 ? access.forms.all().map((f) => f.def) : [],
+      forms: access.forms.ids().flatMap((id) => {
+        const def = access.forms.startable(id, access.pilot)?.def;
+        return def && mayStart(access, def) ? [{ ...def, units: unitsFor(access, def) }] : [];
+      }),
     });
   }),
 );
@@ -561,42 +620,49 @@ hrCasesRouter.get(
   }),
 );
 
+/** Each step of a form for one sender and these answers, with who would sign it and which steps it passes by. */
+export async function chainOf(
+  access: Access,
+  form: Pick<Shape, 'form' | 'formVersion'>,
+  def: CaseFormDef,
+  requester: { id: string; department: string },
+  input: { subjectId?: string; data: CaseValues },
+) {
+  const asks = formFields(def).some((f) => f.key === 'department');
+  let department = asks || def.subject === 'colleague' ? String(input.data.department ?? '') : requester.department;
+  let subjectId: string | null = null;
+  const data: CaseValues = { ...input.data };
+  const chosen = formFields(def).filter((f) => f.type === 'person' && typeof data[f.key] === 'string' && data[f.key]);
+  const ids = [input.subjectId, ...chosen.map((f) => data[f.key] as string)].filter((id): id is string => Boolean(id));
+  const units = new Map(ids.length ? (await db.select({ id: employees.id, department: employees.department }).from(employees).where(inArray(employees.id, ids))).map((e) => [e.id, e.department]) : []);
+  if (input.subjectId && units.has(input.subjectId)) {
+    department = units.get(input.subjectId)!;
+    subjectId = input.subjectId;
+  }
+  for (const f of chosen) data[`${f.key}Department`] = units.get(data[f.key] as string) ?? '';
+  const shape: Shape = { ...form, department, subjectId, requesterId: requester.id, data };
+  return def.steps.map((step) => {
+    const parts = partsOf(access, shape, step);
+    return {
+      step: step.key,
+      label: step.label,
+      approvers: stepSigners(access, shape, step).map((id) => person(access.people, id)!),
+      parts: parts?.map((p) => ({ key: p.key, label: p.label, approvers: p.signers.map((id) => person(access.people, id)!) })) ?? null,
+      passes: passesItself(access, shape, step),
+      applies: stepApplies(def, step, data),
+      optional: Boolean(step.optional),
+    };
+  });
+}
+
 /** The chain a form would go through, with names, before it is sent. */
 hrCasesRouter.post(
   '/hr/cases/preview',
   route(async (req, res) => {
     const access = await accessOf(currentUser(req));
     const input = parse(z.object({ form: z.string().min(1).max(100), subjectId: z.string().max(100).optional(), data: z.record(z.string(), z.unknown()).optional().default({}) }), req.body);
-    const { version, def: formDef } = startable(access, input.form);
-    let department = typeof input.data.department === 'string' ? input.data.department : '';
-    let subjectId: string | null = null;
-    if (input.subjectId) {
-      const [subject] = await db.select({ id: employees.id, department: employees.department }).from(employees).where(eq(employees.id, input.subjectId));
-      if (subject) {
-        department = subject.department;
-        subjectId = subject.id;
-      }
-    }
-    const data: CaseValues = { ...input.data };
-    if (typeof data.receiverId === 'string') {
-      const [r] = await db.select({ department: employees.department }).from(employees).where(eq(employees.id, data.receiverId));
-      data.receiverIdDepartment = r?.department ?? '';
-    }
-    const shape: Shape = { form: input.form, formVersion: version, department, subjectId, requesterId: access.viewer.id, data };
-    res.json({
-      steps: formDef.steps.map((def) => {
-        const parts = partsOf(access, shape, def);
-        const passes = passesItself(access, shape, def);
-        return {
-          step: def.key,
-          label: def.label,
-          approvers: stepSigners(access, shape, def).map((id) => person(access.people, id)!),
-          parts: parts?.map((p) => ({ key: p.key, label: p.label, approvers: p.signers.map((id) => person(access.people, id)!) })) ?? null,
-          passes,
-          optional: Boolean(def.optional),
-        };
-      }),
-    });
+    const { version, def } = startable(access, input.form);
+    res.json({ steps: await chainOf(access, { form: input.form, formVersion: version }, def, access.viewer, input) });
   }),
 );
 
@@ -635,6 +701,41 @@ hrCasesRouter.put(
   }),
 );
 
+/** A file for a form being filled in; it belongs to its uploader alone until the form is sent. */
+hrCasesRouter.post(
+  '/hr/cases/files',
+  receiveFiles,
+  checkRoom,
+  route(async (req, res) => {
+    const viewer = currentUser(req);
+    const files = (req.files as Express.Multer.File[] | undefined) ?? [];
+    if (files.length === 0) throw new HttpError(400, 'فایلی انتخاب نشده است.');
+    const stored = [];
+    for (const f of files) stored.push(await storeCaseFile(viewer.id, fileName(f), f.buffer));
+    res.status(201).json({ files: stored });
+  }),
+);
+
+/** A form's file, for whoever reads the form itself. PDFs and pictures can open in the browser. */
+hrCasesRouter.get(
+  '/hr/cases/files/:id',
+  route(async (req, res) => {
+    const viewer = currentUser(req);
+    const file = await caseFile(req.params.id);
+    if (!file || (!file.caseId && file.uploadedById !== viewer.id)) throw new HttpError(404, 'این فایل پیدا نشد.');
+    if (file.caseId) await visibleCase(await accessOf(viewer), file.caseId);
+    const inline = req.query.view === '1' && (file.mimeType === 'application/pdf' || file.mimeType.startsWith('image/'));
+    res.setHeader('Content-Type', file.mimeType);
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Cache-Control', 'private, no-store');
+    res.setHeader('Content-Security-Policy', "default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; sandbox");
+    res.setHeader('Content-Disposition', `${inline ? 'inline' : 'attachment'}; filename*=UTF-8''${encodeURIComponent(file.name)}`);
+    res.sendFile(file.storedName, { root: caseFilesDir(), dotfiles: 'deny' }, (err) => {
+      if (err && !res.headersSent) res.status(404).json({ error: 'فایل روی سرور پیدا نشد.' });
+    });
+  }),
+);
+
 hrCasesRouter.get(
   '/hr/cases/:id',
   route(async (req, res) => {
@@ -669,15 +770,17 @@ hrCasesRouter.post(
     const steps = def.steps.map((s) => s.key);
     const shape = { form: built.form, formVersion: built.version, department: built.department, subjectId: built.subject?.id ?? null, requesterId: viewer.id, data: built.data, steps };
     requireApprovers(access, shape);
+    const files = await claimCaseFiles(formFields(def), built.data, viewer.id, null);
     const now = new Date();
     const year = toJalali(now, 'jYYYY');
+    const id = newId('case');
     let created: CaseRow | undefined;
     for (let attempt = 0; attempt < 5 && !created; attempt++) {
       try {
         [created] = await db
           .insert(hrCases)
           .values({
-            id: newId('case'),
+            id,
             form: built.form,
             formVersion: built.version,
             number: await nextNumber(built.form, year),
@@ -701,6 +804,7 @@ hrCasesRouter.post(
         if ((err as { code?: string }).code !== '23505' || attempt === 4) throw err;
       }
     }
+    await files.bind(id);
     const moved = await enterStep(access, created!, 0, viewer, { status: 'pending', stepIndex: -1 }, {}, { action: 'submitted', comment: input.comment });
     await announce(access, moved, viewer);
     broadcastChange('hr');
@@ -721,6 +825,7 @@ hrCasesRouter.put(
     const built = await build(access, { ...input, subjectId: c.subjectId ?? undefined }, { version: c.formVersion, def: access.forms.of(c) });
     const extra = { data: built.data, department: built.department, signatures: {} };
     requireApprovers(access, { ...c, ...extra });
+    await (await claimCaseFiles(formFields(built.def), built.data, viewer.id, c.id)).bind(c.id);
     const moved = await enterStep(access, c, 0, viewer, { status: 'returned', stepIndex: c.stepIndex }, extra, { action: 'resubmitted', comment: input.comment });
     await announce(access, moved, viewer);
     broadcastChange('hr');
@@ -792,6 +897,7 @@ async function decide(access: Access, c: CaseRow, input: z.infer<typeof decision
     const people = access.people;
     const checked = checkValues(groupFields(def.fields), input.fields, { departments: access.departments, hasPerson: (id) => people.has(id) });
     if ('error' in checked) throw new HttpError(400, checked.error);
+    await (await claimCaseFiles(groupFields(def.fields), checked.values, viewer.id, c.id)).bind(c.id);
     stepData = { ...c.stepData, [def.key]: checked.values };
   }
   const moved = await enterStep(access, c, c.stepIndex + 1, viewer, { status: 'pending', stepIndex: c.stepIndex }, def.fields ? { stepData } : {}, {
@@ -838,8 +944,8 @@ hrCasesRouter.post(
 );
 
 /**
- * On a working morning: whoever a case has waited on for REMIND_AFTER_WORKDAYS working days (and again
- * every as many days after) is reminded. Returns how many reminders went out.
+ * On a working morning: whoever a case has waited on for its form's reminder days (two unless the form says
+ * otherwise, and again every as many days after) is reminded. Returns how many reminders went out.
  */
 export async function processCaseReminders(now = new Date()) {
   if (now.getHours() < REMIND_HOUR) return 0;
@@ -865,7 +971,8 @@ export async function processCaseReminders(now = new Date()) {
   const cache = new Map<string, boolean>();
   let reminded = 0;
   for (const c of pending) {
-    if ((await workdaysBetween(c.remindedAt ?? c.stepSince, now, cache)) < REMIND_AFTER_WORKDAYS) continue;
+    const after = access.forms.of(c).remindAfter ?? REMIND_AFTER_WORKDAYS;
+    if (after === 0 || (await workdaysBetween(c.remindedAt ?? c.stepSince, now, cache)) < after) continue;
     const [claimed] = await db
       .update(hrCases)
       .set({ remindedAt: now })

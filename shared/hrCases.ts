@@ -17,7 +17,7 @@ export type CaseFormId = 'training' | 'transfer' | 'salary' | 'exit' | 'handover
 
 // ——— Fields ———
 
-export type CaseFieldType = 'text' | 'textarea' | 'rial' | 'int' | 'score' | 'date' | 'month' | 'select' | 'department' | 'person' | 'rows';
+export type CaseFieldType = 'text' | 'textarea' | 'rial' | 'int' | 'score' | 'date' | 'month' | 'select' | 'department' | 'person' | 'bool' | 'file' | 'rows';
 
 export interface CaseField {
   key: string;
@@ -33,12 +33,32 @@ export interface CaseField {
   /** For rows: the columns of each row, and how many rows at most. */
   columns?: CaseField[];
   maxRows?: number;
+  /** For rows: the amount or number column whose total is shown under the table; conditions read that total. */
+  sum?: string;
+  /** For file: how many files at most. */
+  maxFiles?: number;
+  /** Shown and asked for only when an earlier field of the same set has this answer. */
+  showIf?: CaseCondition;
   /** Takes the whole width of the form. */
   wide?: boolean;
   /** The subject's value this field starts with ('position' = their job title). */
   prefill?: 'position';
   /** A person field whose person may read the case (the receiver of a handover). */
   sees?: boolean;
+}
+
+/** One comparison with one answer; there is no way to join several, so a form stays readable as a sentence. */
+export interface CaseCondition {
+  field: string;
+  op: 'gt' | 'lt' | 'is' | 'not';
+  value: number | string | boolean;
+}
+
+/** A file attached to a form (kept in the private folder, served only to those who read the request). */
+export interface CaseFile {
+  id: string;
+  name: string;
+  size: number;
 }
 
 /** A set of fields shown together, with a title (the form's own boxes). */
@@ -53,6 +73,7 @@ export const CASE_NOTE_MAX = 1500;
 export const SCORE_MAX = 10;
 export const INT_MAX = 100_000;
 export const CASE_ROWS_MAX = 40;
+export const CASE_FILES_MAX = 10;
 
 export type CaseValues = Record<string, unknown>;
 export type CaseRow = Record<string, unknown>;
@@ -65,6 +86,30 @@ export interface FieldContext {
 
 const isEmpty = (v: unknown) => v === undefined || v === null || v === '' || (Array.isArray(v) && v.length === 0);
 
+/** The total of a table's `sum` column. */
+export const rowsSum = (f: CaseField, value: unknown) =>
+  f.sum && Array.isArray(value) ? (value as CaseRow[]).reduce((sum, row) => sum + (Number(row?.[f.sum!]) || 0), 0) : 0;
+
+/** Whether a condition holds for these answers. An unanswered number is neither above nor below anything. */
+export function conditionHolds(cond: CaseCondition, fields: CaseField[], values: CaseValues | null | undefined): boolean {
+  const f = fields.find((x) => x.key === cond.field);
+  const raw = values?.[cond.field];
+  if (cond.op === 'is') return raw === cond.value;
+  if (cond.op === 'not') return raw !== cond.value;
+  if (!f || (isEmpty(raw) && f.type !== 'rows')) return false;
+  const n = f.type === 'rows' ? rowsSum(f, raw) : Number(raw);
+  return cond.op === 'gt' ? n > Number(cond.value) : n < Number(cond.value);
+}
+
+/** The fields asked for with these answers: one that hangs on a field which is itself hidden is hidden too. */
+export function shownFields(fields: CaseField[], values: CaseValues | null | undefined): CaseField[] {
+  const shown = new Set<string>();
+  for (const f of fields) {
+    if (!f.showIf || (shown.has(f.showIf.field) && conditionHolds(f.showIf, fields, values))) shown.add(f.key);
+  }
+  return fields.filter((f) => shown.has(f.key));
+}
+
 /** A row left completely empty is simply dropped. */
 const isEmptyRow = (f: CaseField, row: CaseRow) =>
   (f.columns ?? []).every((c) => isEmpty(row[c.key]) || (typeof row[c.key] === 'string' && !(row[c.key] as string).trim()));
@@ -72,8 +117,10 @@ const isEmptyRow = (f: CaseField, row: CaseRow) =>
 /** Checks one value and gives it back clean, or the reason it is wrong. */
 function checkField(f: CaseField, raw: unknown, ctx: FieldContext): { value: unknown } | { error: string } {
   if (isEmpty(raw) || (f.type === 'rial' && raw === 0)) {
+    if (f.required && f.type === 'file') return { error: `فایل «${f.label}» را پیوست کنید.` };
+    if (f.required && f.type === 'bool') return { error: `پاسخ «${f.label}» را انتخاب کنید.` };
     if (f.required) return { error: f.type === 'rows' ? `دست‌کم یک ردیف در «${f.label}» بنویسید.` : `«${f.label}» را پر کنید.` };
-    return { value: f.type === 'rows' ? [] : f.type === 'rial' || f.type === 'int' || f.type === 'score' ? null : '' };
+    return { value: f.type === 'rows' || f.type === 'file' ? [] : f.type === 'rial' || f.type === 'int' || f.type === 'score' || f.type === 'bool' ? null : '' };
   }
   switch (f.type) {
     case 'text':
@@ -104,6 +151,19 @@ function checkField(f: CaseField, raw: unknown, ctx: FieldContext): { value: unk
       return typeof raw === 'string' && ctx.departments.includes(raw) ? { value: raw } : { error: `واحد «${f.label}» در فهرست واحدهای پرتال نیست.` };
     case 'person':
       return typeof raw === 'string' && ctx.hasPerson(raw) ? { value: raw } : { error: `همکار «${f.label}» پیدا نشد.` };
+    case 'bool':
+      return typeof raw === 'boolean' ? { value: raw } : { error: `پاسخ «${f.label}» بله یا خیر است.` };
+    case 'file': {
+      if (!Array.isArray(raw)) return { error: `«${f.label}» درست نیست.` };
+      const max = f.maxFiles ?? CASE_FILES_MAX;
+      if (raw.length > max) return { error: `«${f.label}» حداکثر ${toPersianDigits(max)} فایل دارد.` };
+      const files: CaseFile[] = [];
+      for (const item of raw as Partial<CaseFile>[]) {
+        if (typeof item?.id !== 'string') return { error: `«${f.label}» درست نیست.` };
+        if (!files.some((x) => x.id === item.id)) files.push({ id: item.id, name: String(item.name ?? ''), size: Number(item.size) || 0 });
+      }
+      return { value: files };
+    }
     case 'rows': {
       if (!Array.isArray(raw)) return { error: `«${f.label}» درست نیست.` };
       const max = f.maxRows ?? CASE_ROWS_MAX;
@@ -126,7 +186,8 @@ function checkField(f: CaseField, raw: unknown, ctx: FieldContext): { value: unk
 /** Checks the values of a set of fields; unknown keys are dropped. */
 export function checkValues(fields: CaseField[], input: CaseValues | null | undefined, ctx: FieldContext): { values: CaseValues } | { error: string } {
   const values: CaseValues = {};
-  for (const f of fields) {
+  // What a hidden field held is dropped with it.
+  for (const f of shownFields(fields, input)) {
     const checked = checkField(f, input?.[f.key], ctx);
     if ('error' in checked) return checked;
     values[f.key] = checked.value;
@@ -139,7 +200,7 @@ export function checkValues(fields: CaseField[], input: CaseValues | null | unde
  * «rows.0.title» in a table), so the form can write it under that field.
  */
 export function valueProblems(fields: CaseField[], input: CaseValues | null | undefined, ctx: FieldContext): { path: string; error: string }[] {
-  return fields.flatMap((f) => {
+  return shownFields(fields, input).flatMap((f) => {
     const raw = input?.[f.key];
     if (f.type === 'rows' && Array.isArray(raw)) {
       const inRows = (raw as CaseRow[]).flatMap((row, i) =>
@@ -166,6 +227,10 @@ export function fieldText(f: CaseField, value: unknown, names?: (id: string) => 
       return toPersianDigits(String(value));
     case 'month':
       return jalaliMonthLabel(String(value));
+    case 'bool':
+      return value ? 'بله' : 'خیر';
+    case 'file':
+      return (value as CaseFile[]).map((x) => x.name).join('، ');
     case 'person':
       return names ? names(String(value)) : String(value);
     default:
@@ -217,9 +282,25 @@ export function caseRoles(stored: Partial<CaseRoles> | null | undefined): CaseRo
  * - receiverHead: the same for the unit of the person in the field `receiverId` (a handover's receiver);
  * - unitHead: only the head of the case's unit;
  * - subject: the colleague the case is about (HR signs instead when they have no account);
- * - hr, finance, ceo: from «ساختار سازمانی»; the rest from CASE_ROLES.
+ * - hr, finance, ceo: from «ساختار سازمانی»; payment (who pays) too; the rest from CASE_ROLES;
+ * - headOf:<field>: the head or the deputy of the unit in that field, or of the unit of the person in it;
+ * - personIn:<field>: the colleague chosen in that field;
+ * - role:<id>: a role made in the form builder (process_roles).
  */
-export type CaseWho = 'head' | 'toHead' | 'receiverHead' | 'unitHead' | 'subject' | 'hr' | 'finance' | 'ceo' | CaseRoleKey;
+export type CaseWho =
+  | 'head'
+  | 'toHead'
+  | 'receiverHead'
+  | 'unitHead'
+  | 'subject'
+  | 'hr'
+  | 'finance'
+  | 'payment'
+  | 'ceo'
+  | CaseRoleKey
+  | `headOf:${string}`
+  | `personIn:${string}`
+  | `role:${string}`;
 
 /** One unit of a step signed by several units in any order. */
 export interface CasePart {
@@ -250,9 +331,14 @@ export interface CaseStepDef {
   everyone?: boolean;
   /** A short line for the signer on what they confirm. */
   hint?: string;
+  /** The step is only for requests whose form says so (an amount above a limit); the others pass it by. */
+  when?: CaseCondition;
 }
 
-/** Who may start a form: the managers of the colleague's (or the unit's) unit, and HR. */
+/** Who may start a form: managers for their units and HR (the default), everyone, or some units' colleagues. */
+export type CaseStarters = { who: 'managers' } | { who: 'everyone' } | { who: 'units'; units: string[] };
+export type CaseTold = 'payment' | 'hr' | 'finance';
+
 export interface CaseFormDef {
   /** A built-in form (CaseFormId) or one made in the portal. */
   id: string;
@@ -275,8 +361,22 @@ export interface CaseFormDef {
   /** Forms about the same colleague shown alongside (a clearance and its handover). */
   related?: string[];
   /** Roles told when a case is done (payroll, for a salary change). */
-  notifyDone?: ('payment' | 'hr')[];
+  notifyDone?: CaseTold[];
+  starters?: CaseStarters;
+  /** Working days a step waits before its signer is reminded, and between reminders; 0 for none. Two when not set. */
+  remindAfter?: number;
+  /** Off when an away signer's substitute may not sign for them. */
+  substitutes?: boolean;
 }
+
+export const startersOf = (def: Pick<CaseFormDef, 'starters'>): CaseStarters => def.starters ?? { who: 'managers' };
+
+/** Whose name stands for a request in lists: the colleague it is about, its sender when anyone may send it, or its unit. */
+export const caseAbout = (def: CaseFormDef, c: { subject?: string; requester: string; department: string }) =>
+  c.subject || (startersOf(def).who === 'managers' ? c.department : c.requester);
+
+/** Whether a step is for a request with these answers. */
+export const stepApplies = (def: CaseFormDef, step: CaseStepDef, data: CaseValues) => !step.when || conditionHolds(step.when, formFields(def), data);
 
 const DECIDE_ALL: CaseDecision[] = ['approve', 'reject', 'return'];
 

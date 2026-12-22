@@ -7,7 +7,7 @@ import { Letterhead, PrintPortal } from '../../common/PrintSheet';
 import { api, errorMessage } from '../../../lib/api';
 import { showFieldErrors } from '../../../lib/fieldErrors';
 import { formatDateTime, toPersianDigits } from '../../../lib/jalali';
-import { CASE_STATUS_LABELS, type CaseDecision, type CaseStatus, type CaseValues, groupFields, salaryTotal, scoreTotal, stepDef, valueProblems } from '../../../../shared/hrCases';
+import { CASE_STATUS_LABELS, caseAbout, type CaseDecision, type CaseStatus, type CaseValues, groupFields, salaryTotal, scoreTotal, stepApplies, stepDef, valueProblems } from '../../../../shared/hrCases';
 import { formatRial } from '../../../../shared/hrServices';
 import { hrChanged } from '../hrStore';
 import { CASE_ACTION_LABELS, type CaseDetail, type CaseEventView, type CaseStepView, type CaseView, useCase } from './caseStore';
@@ -27,7 +27,8 @@ export const CaseStatusPill: React.FC<{ status: CaseStatus }> = ({ status }) => 
 );
 
 /** «آموزش واحدی فروش», «جابه‌جایی علی رضایی». */
-export const caseTitle = (c: Pick<CaseView, 'def' | 'subject' | 'department'>) => `${c.def.label} ${c.subject?.name ?? c.department}`;
+export const caseTitle = (c: Pick<CaseView, 'def' | 'subject' | 'requester' | 'department'>) =>
+  `${c.def.label} ${caseAbout(c.def, { subject: c.subject?.name, requester: c.requester.name, department: c.department })}`;
 
 /** One short line on where a case is: with whom and for how long, or what happened to it. */
 export function caseWhere(c: CaseView): { text: string; mine: boolean } {
@@ -67,7 +68,7 @@ export const CaseProgress: React.FC<{ c: CaseView; compact?: boolean }> = ({ c, 
       <li className="flex items-center gap-1 text-xs text-emerald-800 font-bold">
         <StepIcon state="done" /> {compact ? '' : 'ارسال'}
       </li>
-      {c.steps.map((s) => {
+      {c.steps.filter((s) => !s.skipped).map((s) => {
         const state = ended && s.state !== 'done' ? 'later' : s.state;
         return (
           <li key={s.step} className="flex items-center gap-1 text-xs min-w-0">
@@ -362,11 +363,11 @@ const CaseSheet: React.FC<{ detail: CaseDetail }> = ({ detail }) => {
     <div className="staff-sheet">
       <Letterhead title={def.title} />
       <div className="staff-meta">
-        شمارهٔ سند: {detail.formCode} · شمارهٔ بازنگری: {toPersianDigits(detail.formRevision)} · شمارهٔ فرم: {toPersianDigits(detail.number)} · تاریخ:{' '}
+        {detail.formCode && `شمارهٔ سند: ${detail.formCode} · شمارهٔ بازنگری: ${toPersianDigits(detail.formRevision)} · `}شمارهٔ فرم: {toPersianDigits(detail.number)} · تاریخ:{' '}
         {toPersianDigits(detail.requestDate)} · وضعیت: {CASE_STATUS_LABELS[detail.status]}
       </div>
       <Details detail={detail} />
-      {def.steps.map((s, i) => {
+      {def.steps.filter((s) => stepApplies(def, s, detail.data)).map((s, i) => {
         const signed = round.filter((e) => e.step === s.key || e.step?.startsWith(`${s.key}:`));
         return (
           <section key={s.key} className="staff-box">
@@ -415,7 +416,7 @@ export const CaseModal: React.FC<{ id: string; onClose: () => void; onEdit: (det
   return (
     <Modal
       title={caseTitle(detail)}
-      subtitle={`شمارهٔ ${toPersianDigits(detail.number)} · ${def.code} · ${toPersianDigits(detail.requestDate)}`}
+      subtitle={[`شمارهٔ ${toPersianDigits(detail.number)}`, def.code, toPersianDigits(detail.requestDate)].filter(Boolean).join(' · ')}
       icon={caseIcon(detail.form, 'w-5 h-5')}
       onClose={onClose}
       size="lg"

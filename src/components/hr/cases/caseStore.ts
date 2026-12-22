@@ -9,8 +9,11 @@ export interface CaseSummary {
   approver: boolean;
   canManage: boolean;
   /** The forms this person may start, each at its current version. */
-  forms: CaseFormDef[];
+  forms: StartableForm[];
 }
+
+/** A form this person may start, with the units they may send it for. */
+export type StartableForm = CaseFormDef & { units: string[] };
 
 export interface CasePartView {
   key: string;
@@ -24,6 +27,8 @@ export interface CaseStepView {
   label: string;
   signer: string;
   state: 'done' | 'current' | 'later';
+  /** The form's answers do not call for this step. */
+  skipped: boolean;
   approvers: NamedPerson[];
   parts: CasePartView[] | null;
 }
@@ -82,6 +87,8 @@ export interface CasePreview {
     approvers: NamedPerson[];
     parts: { key: string; label: string; approvers: NamedPerson[] }[] | null;
     passes: 'skip' | 'self' | null;
+    /** False when the form's answers do not call for the step. */
+    applies: boolean;
     optional: boolean;
   }[];
 }

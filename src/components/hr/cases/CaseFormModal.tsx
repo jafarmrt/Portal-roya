@@ -7,9 +7,9 @@ import { SearchableSelect } from '../../common/SearchableSelect';
 import { api, errorMessage } from '../../../lib/api';
 import { showFieldErrors } from '../../../lib/fieldErrors';
 import { toPersianDigits } from '../../../lib/jalali';
-import { type CaseFormDef, type CaseFormId, type CaseValues, formFields, isCaseForm, valueProblems } from '../../../../shared/hrCases';
+import { type CaseFormDef, type CaseFormId, type CaseValues, formFields, isCaseForm, startersOf, valueProblems } from '../../../../shared/hrCases';
 import { hrChanged } from '../hrStore';
-import type { CasePreview, CaseSummary, CaseView } from './caseStore';
+import type { CasePreview, CaseSummary, CaseView, StartableForm } from './caseStore';
 import { CaseFieldsEditor } from './CaseFields';
 
 const CASE_ICONS: Record<CaseFormId, (cls: string) => React.ReactNode> = {
@@ -23,15 +23,25 @@ const CASE_ICONS: Record<CaseFormId, (cls: string) => React.ReactNode> = {
 export const caseIcon = (form: string, cls: string) => (isCaseForm(form) ? CASE_ICONS[form](cls) : <FileText className={cls} />);
 
 /** Before a form is sent: the steps it will go through, by name; units that sign in any order are listed together. */
-const PreviewList: React.FC<{ preview: CasePreview | null }> = ({ preview }) => {
+export const PreviewList: React.FC<{ preview: CasePreview | null; /** Steps the answers do not call for are listed too, as not needed. */ showSkipped?: boolean }> = ({ preview, showSkipped }) => {
   if (!preview) return <p className="text-xs text-muted">در حال دریافت مسیر…</p>;
   let n = 0;
   return (
     <ol className="space-y-1.5" aria-label="مسیر تأیید">
       {preview.steps
-        .filter((s) => s.passes !== 'skip')
+        .filter((s) => s.passes !== 'skip' || showSkipped)
         .map((s) => {
           n++;
+          if (s.passes === 'skip') {
+            return (
+              <li key={s.step} className="flex items-start gap-2 text-xs text-muted">
+                <span className="w-5 h-5 rounded-full border border-line flex items-center justify-center shrink-0">{toPersianDigits(n)}</span>
+                <span>
+                  {s.label}: {s.applies ? 'کسی این نقش را ندارد و رد می‌شود' : 'لازم نیست'}
+                </span>
+              </li>
+            );
+          }
           const nobody = s.parts?.filter((p) => p.approvers.length === 0) ?? [];
           return (
             <li key={s.step} className="flex items-start gap-2 text-xs">
@@ -60,7 +70,7 @@ const PreviewList: React.FC<{ preview: CasePreview | null }> = ({ preview }) => 
 
 /** A managers' form, new or returned for correction, drawn from its description. */
 export const CaseFormModal: React.FC<{
-  def: CaseFormDef;
+  def: CaseFormDef | StartableForm;
   summary: CaseSummary;
   existing?: CaseView;
   onClose: () => void;
@@ -69,8 +79,11 @@ export const CaseFormModal: React.FC<{
   const { currentUser, employees, appSettings } = usePortal();
   const id = useId();
   const form = def.id;
+  const mine = currentUser?.department;
+  // The units it may be sent for; an open form being corrected carries only its description.
+  const units = 'units' in def ? def.units : startersOf(def).who === 'managers' || !mine ? summary.units : [...new Set([mine, ...summary.units])];
   const [subjectId, setSubjectId] = useState(existing?.subject?.id ?? '');
-  const [values, setValues] = useState<CaseValues>(() => existing?.data ?? (form === 'training' && summary.units.length === 1 ? { department: summary.units[0] } : {}));
+  const [values, setValues] = useState<CaseValues>(() => existing?.data ?? (def.subject === 'none' && units.length === 1 && formFields(def).some((f) => f.key === 'department') ? { department: units[0] } : {}));
   const [comment, setComment] = useState('');
   const [busy, setBusy] = useState(false);
   const [preview, setPreview] = useState<CasePreview | null>(null);
@@ -96,7 +109,14 @@ export const CaseFormModal: React.FC<{
     setValues(filled);
   };
 
-  const routeKey = `${subjectId}|${String(values.department ?? '')}|${String(values.toDepartment ?? '')}|${String(values.receiverId ?? '')}`;
+  // What decides whom it goes to: the units and people in it, and the answers its steps depend on.
+  const asked = new Set(def.steps.flatMap((s) => (s.when ? [s.when.field] : [])));
+  const route = Object.fromEntries(
+    formFields(def)
+      .filter((f) => f.type === 'department' || f.type === 'person' || asked.has(f.key))
+      .map((f) => [f.key, values[f.key]]),
+  );
+  const routeKey = `${subjectId}|${JSON.stringify(route)}`;
   useEffect(() => {
     let alive = true;
     const timer = window.setTimeout(() => {
@@ -104,7 +124,7 @@ export const CaseFormModal: React.FC<{
         .post<CasePreview>('/api/hr/cases/preview', {
           form,
           subjectId: subjectId || undefined,
-          data: { department: values.department, toDepartment: values.toDepartment, receiverId: values.receiverId },
+          data: route,
         })
         .then((p) => alive && setPreview(p))
         .catch(() => alive && setPreview(null));
@@ -142,7 +162,7 @@ export const CaseFormModal: React.FC<{
   return (
     <Modal
       title={existing ? `اصلاح ${def.label}` : def.label}
-      subtitle={`${def.title} · ${def.code}`}
+      subtitle={[def.title === def.label ? '' : def.title, def.code].filter(Boolean).join(' · ') || undefined}
       icon={caseIcon(form, 'w-5 h-5')}
       onClose={onClose}
       size="lg"
@@ -158,7 +178,7 @@ export const CaseFormModal: React.FC<{
       }
     >
       <div className="space-y-6">
-        <p className="text-sm text-ink-soft">{def.hint}</p>
+        {def.hint && <p className="text-sm text-ink-soft">{def.hint}</p>}
         {def.subject === 'colleague' && (
           <section className="space-y-2">
             {existing ? (
@@ -195,7 +215,7 @@ export const CaseFormModal: React.FC<{
           groups={def.fields}
           values={values}
           onChange={setValues}
-          options={{ departments: (f) => (f.key === 'department' ? summary.units : departments.filter((d) => f.key !== 'toDepartment' || d !== subject?.department)) }}
+          options={{ departments: (f) => (f.key === 'department' ? units : departments.filter((d) => f.key !== 'toDepartment' || d !== subject?.department)) }}
         />
 
         {existing && (

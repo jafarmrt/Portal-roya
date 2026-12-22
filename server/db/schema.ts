@@ -2230,22 +2230,23 @@ export const hrEvents = pgTable(
  */
 export const processForms = pgTable('process_forms', {
   id: text('id').primaryKey(),
-  /** Who may start it now: nobody, the pilot group, or everyone it is for. Requests on their way go on either way. */
-  state: text('state').$type<FeatureState>().notNull().default('on'),
+  /** Whether new requests may start on it. Those on their way go on either way. */
+  state: text('state').$type<'on' | 'off'>().notNull().default('on'),
   createdById: text('created_by_id').references(() => employees.id, { onDelete: 'set null' }),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
 });
 
 /**
  * A version of a form. A published version never changes: every request keeps to the version it started
- * with, so a later change of the form leaves it, its history and its print as they were.
+ * with, so a later change of the form leaves it, its history and its print as they were. A version in pilot
+ * is published too, but only the pilot group starts on it; the others stay on the one before.
  */
 export const processFormVersions = pgTable(
   'process_form_versions',
   {
     formId: text('form_id').notNull().references(() => processForms.id, { onDelete: 'cascade' }),
     version: integer('version').notNull(),
-    status: text('status').$type<'draft' | 'published'>().notNull().default('draft'),
+    status: text('status').$type<'draft' | 'pilot' | 'published'>().notNull().default('draft'),
     definition: jsonb('definition').$type<CaseFormDef>().notNull(),
     publishedAt: timestamp('published_at', { withTimezone: true }),
     publishedById: text('published_by_id').references(() => employees.id, { onDelete: 'set null' }),
@@ -2253,6 +2254,14 @@ export const processFormVersions = pgTable(
   },
   (t) => [primaryKey({ columns: [t.formId, t.version] })],
 );
+
+/** The roles made in the form builder, next to those of «ساختار سازمانی»: a name and who holds it. */
+export const processRoles = pgTable('process_roles', {
+  id: text('id').primaryKey(),
+  label: text('label').notNull(),
+  personIds: jsonb('person_ids').$type<string[]>().notNull().default([]),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+});
 
 /**
  * A managers' form of «اداری و منابع انسانی» (shared/hrCases.ts): unit training, transfer, salary change,
@@ -2298,6 +2307,25 @@ export const hrCases = pgTable(
     index('hr_cases_status_idx').on(t.status),
     index('hr_cases_subject_idx').on(t.subjectId),
   ],
+);
+
+/**
+ * A file attached to a form. It is kept in the private folder (config.privateDir/forms), never under
+ * /uploads, and served only to those who read its request; until the form is sent, only to its uploader.
+ */
+export const processFiles = pgTable(
+  'process_files',
+  {
+    id: text('id').primaryKey(),
+    caseId: text('case_id').references(() => hrCases.id, { onDelete: 'cascade' }),
+    uploadedById: text('uploaded_by_id').references(() => employees.id, { onDelete: 'set null' }),
+    name: text('name').notNull(),
+    mimeType: text('mime_type').notNull(),
+    size: integer('size').notNull(),
+    storedName: text('stored_name').notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index('process_files_case_idx').on(t.caseId)],
 );
 
 /**

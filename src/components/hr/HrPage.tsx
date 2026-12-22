@@ -18,6 +18,7 @@ import type { CaseFormDef } from '../../../shared/hrCases';
 import type { CaseView } from './cases/caseStore';
 import { CaseFormModal } from './cases/CaseFormModal';
 import { CaseModal } from './cases/CaseModal';
+import { FormsPage } from './forms/FormsPage';
 import { CaseList, useManagerCases } from './cases/ManagerForms';
 import { HrFrame, type HrTab } from './HrFrame';
 import { InsuranceFormModal } from './InsuranceFormModal';
@@ -325,7 +326,7 @@ const HrHome: React.FC<{ summary: HrSummary }> = ({ summary }) => {
           : myOpen
             ? 'mine'
             : 'new');
-  const requestId = focusId && !['new', 'mine', 'inbox', 'list', 'settings', 'ratings', 'new-advance', 'new-mission', 'new-insurance'].includes(focusId) && !batchId && !caseId ? focusId : null;
+  const requestId = focusId && !['new', 'mine', 'inbox', 'list', 'settings', 'ratings', 'forms', 'new-advance', 'new-mission', 'new-insurance'].includes(focusId) && !focusId.startsWith('forms-') && !batchId && !caseId ? focusId : null;
   const newForm: HrFormId | null = focusId === 'new-advance' ? 'advance' : focusId === 'new-mission' ? 'mission' : focusId === 'new-insurance' ? 'insurance' : null;
   // A new insurance form starts from the colleague's last one: the family and the account rarely change.
   const lastInsurance = requests.find((r) => r.mine && r.form === 'insurance' && r.subject.id === r.requester.id);
@@ -433,5 +434,6 @@ export const HrPage: React.FC = () => {
   const summary = useHrSummary();
   if (isGuest) return null;
   if (summary === null) return <p className="text-sm text-muted text-center py-10" role="status">در حال دریافت…</p>;
+  if (summary.canBuildForms && (focusId === 'forms' || focusId?.startsWith('forms-'))) return <FormsPage formId={focusId === 'forms' ? null : focusId.slice(6)} />;
   return focusId === 'settings' ? <HrSettingsView /> : <HrHome summary={summary} />;
 };
