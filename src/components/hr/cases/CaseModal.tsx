@@ -7,12 +7,12 @@ import { Letterhead, PrintPortal } from '../../common/PrintSheet';
 import { api, errorMessage } from '../../../lib/api';
 import { showFieldErrors } from '../../../lib/fieldErrors';
 import { formatDateTime, toPersianDigits } from '../../../lib/jalali';
-import { CASE_FORMS, CASE_STATUS_LABELS, type CaseDecision, type CaseStatus, type CaseValues, groupFields, salaryTotal, scoreTotal, stepDef, valueProblems } from '../../../../shared/hrCases';
+import { CASE_STATUS_LABELS, type CaseDecision, type CaseStatus, type CaseValues, groupFields, salaryTotal, scoreTotal, stepDef, valueProblems } from '../../../../shared/hrCases';
 import { formatRial } from '../../../../shared/hrServices';
 import { hrChanged } from '../hrStore';
 import { CASE_ACTION_LABELS, type CaseDetail, type CaseEventView, type CaseStepView, type CaseView, useCase } from './caseStore';
 import { CaseFieldsEditor, CaseFieldsView } from './CaseFields';
-import { CASE_ICONS } from './CaseFormModal';
+import { caseIcon } from './CaseFormModal';
 
 const STATUS_STYLES: Record<CaseStatus, string> = {
   pending: 'bg-amber-100 text-amber-900',
@@ -27,7 +27,7 @@ export const CaseStatusPill: React.FC<{ status: CaseStatus }> = ({ status }) => 
 );
 
 /** «آموزش واحدی فروش», «جابه‌جایی علی رضایی». */
-export const caseTitle = (c: Pick<CaseView, 'form' | 'subject' | 'department'>) => `${CASE_FORMS[c.form].label} ${c.subject?.name ?? c.department}`;
+export const caseTitle = (c: Pick<CaseView, 'def' | 'subject' | 'department'>) => `${c.def.label} ${c.subject?.name ?? c.department}`;
 
 /** One short line on where a case is: with whom and for how long, or what happened to it. */
 export function caseWhere(c: CaseView): { text: string; mine: boolean } {
@@ -43,7 +43,7 @@ export function caseWhere(c: CaseView): { text: string; mine: boolean } {
     const days = c.daysWaiting > 0 ? ` · ${toPersianDigits(c.daysWaiting)} روز` : '';
     return { text: `نزد ${c.waitingOn.map((p) => p.name).join('، ') || step?.signer}${days}`, mine: false };
   }
-  return { text: c.status === 'done' ? CASE_FORMS[c.form].doneText : CASE_STATUS_LABELS[c.status], mine: false };
+  return { text: c.status === 'done' ? c.def.doneText : CASE_STATUS_LABELS[c.status], mine: false };
 }
 
 const StepIcon: React.FC<{ state: CaseStepView['state'] }> = ({ state }) =>
@@ -119,7 +119,7 @@ const DECISION_TEXT: Record<CaseDecision, string> = { approve: 'تأیید شم�
 const DecisionBox: React.FC<{ detail: CaseDetail }> = ({ detail }) => {
   const id = useId();
   const { employees } = usePortal();
-  const def = stepDef(detail.form, detail.currentStep!)!;
+  const def = stepDef(detail.def, detail.currentStep!)!;
   const [fields, setFields] = useState<CaseValues>(() => {
     const saved = detail.stepData[def.key] ?? {};
     // The CEO's payment starts from the amount finance worked out.
@@ -238,7 +238,7 @@ function stepName(detail: CaseView, key: string | null) {
   if (!key) return '';
   const [stepKey, part] = key.split(':');
   const step = detail.steps.find((s) => s.step === stepKey);
-  const def = stepDef(detail.form, stepKey);
+  const def = stepDef(detail.def, stepKey);
   const partLabel = part ? (def?.parts?.find((p) => p.key === part)?.label ?? '') : '';
   return partLabel ? `${def?.signer ?? ''}: ${partLabel}` : (step?.signer ?? def?.signer ?? '');
 }
@@ -259,7 +259,7 @@ const History: React.FC<{ detail: CaseDetail; events: CaseEventView[] }> = ({ de
 
 /** What the form says: who it is about, what its sender filled in, and what each signer filled in. */
 const Details: React.FC<{ detail: CaseDetail }> = ({ detail }) => {
-  const def = CASE_FORMS[detail.form];
+  const def = detail.def;
   return (
     <div className="space-y-4">
       <dl className="grid grid-cols-2 sm:grid-cols-4 gap-3">
@@ -356,7 +356,7 @@ const ExitReceipt: React.FC<{ detail: CaseDetail }> = ({ detail }) => {
 
 /** The form as paper: its head, its fields, and each step's electronic signature. */
 const CaseSheet: React.FC<{ detail: CaseDetail }> = ({ detail }) => {
-  const def = CASE_FORMS[detail.form];
+  const def = detail.def;
   const round = currentRound(detail.events);
   return (
     <div className="staff-sheet">
@@ -409,14 +409,14 @@ export const CaseModal: React.FC<{ id: string; onClose: () => void; onEdit: (det
       </Modal>
     );
   }
-  const def = CASE_FORMS[detail.form];
+  const def = detail.def;
   const where = caseWhere(detail);
   const current = detail.steps.find((s) => s.state === 'current');
   return (
     <Modal
       title={caseTitle(detail)}
       subtitle={`شمارهٔ ${toPersianDigits(detail.number)} · ${def.code} · ${toPersianDigits(detail.requestDate)}`}
-      icon={CASE_ICONS[detail.form]('w-5 h-5')}
+      icon={caseIcon(detail.form, 'w-5 h-5')}
       onClose={onClose}
       size="lg"
       footer={
@@ -466,7 +466,7 @@ export const CaseModal: React.FC<{ id: string; onClose: () => void; onEdit: (det
               <li key={r.id}>
                 <button type="button" onClick={() => setActiveTab('hr', `case-${r.id}`)} className="flex flex-wrap items-center gap-2 w-full text-right p-3 rounded-xl border border-line hover:border-red-300 text-xs">
                   <span className="font-bold text-ink">
-                    {CASE_FORMS[r.form].label} شمارهٔ {toPersianDigits(r.number)}
+                    {r.label} شمارهٔ {toPersianDigits(r.number)}
                   </span>
                   <CaseStatusPill status={r.status} />
                 </button>

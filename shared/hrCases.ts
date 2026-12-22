@@ -8,6 +8,11 @@
 import { isValidJalaliDate, jalaliMonthLabel, toLatinDigits, toPersianDigits } from './jalali.js';
 import { AMOUNT_MAX, formatRial, hrNumber, JALALI_MONTH_RE } from './hrServices.js';
 
+/**
+ * The forms the portal ships with. Each is version 1 of its form in the database (server/processForms.ts);
+ * from then on the versions there are what counts, so a request always runs on the version it started with.
+ * Never change a description below to change a form already in use: publish a new version of it.
+ */
 export type CaseFormId = 'training' | 'transfer' | 'salary' | 'exit' | 'handover';
 
 // ——— Fields ———
@@ -249,7 +254,8 @@ export interface CaseStepDef {
 
 /** Who may start a form: the managers of the colleague's (or the unit's) unit, and HR. */
 export interface CaseFormDef {
-  id: CaseFormId;
+  /** A built-in form (CaseFormId) or one made in the portal. */
+  id: string;
   code: string;
   revision: string;
   title: string;
@@ -267,7 +273,7 @@ export interface CaseFormDef {
   /** What a finished case means, in a line. */
   doneText: string;
   /** Forms about the same colleague shown alongside (a clearance and its handover). */
-  related?: CaseFormId[];
+  related?: string[];
   /** Roles told when a case is done (payroll, for a salary change). */
   notifyDone?: ('payment' | 'hr')[];
 }
@@ -639,10 +645,13 @@ export const CASE_FORMS: Record<CaseFormId, CaseFormDef> = {
 export const CASE_FORM_IDS: CaseFormId[] = ['training', 'transfer', 'salary', 'exit', 'handover'];
 export const isCaseForm = (value: unknown): value is CaseFormId => typeof value === 'string' && (CASE_FORM_IDS as string[]).includes(value);
 
-export const stepDef = (form: CaseFormId, key: string) => CASE_FORMS[form].steps.find((s) => s.key === key);
+export const stepDef = (def: CaseFormDef, key: string) => def.steps.find((s) => s.key === key);
 
 /** Every field a form's starter fills in. */
-export const formFields = (form: CaseFormId) => groupFields(CASE_FORMS[form].fields);
+export const formFields = (def: CaseFormDef) => groupFields(def.fields);
+
+/** A form's version as the pages name it, in the lists they get («training@1»). */
+export const versionKey = (form: string, version: number) => `${form}@${version}`;
 
 // ——— Status and history ———
 

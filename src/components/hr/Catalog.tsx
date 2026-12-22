@@ -4,7 +4,7 @@ import { usePortal } from '../../context/PortalContext';
 import { tabOn } from '../../lib/features';
 import { toPersianDigits } from '../../lib/jalali';
 import { HR_FORMS, type HrFormId } from '../../../shared/hrServices';
-import { CASE_FORM_IDS, CASE_FORMS, type CaseFormId } from '../../../shared/hrCases';
+import { type CaseFormDef, type CaseFormId, isCaseForm } from '../../../shared/hrCases';
 import type { CaseSummary } from './cases/caseStore';
 import type { HrSummary } from './hrStore';
 
@@ -163,6 +163,8 @@ const CASE_TEXTS: Record<CaseFormId, { text: string; tone: Tone; icon: React.Rea
   exit: { text: 'خروج همکار از شرکت؛ امضای واحدها و مبلغ تسویه.', tone: 'rose', icon: icon(LogOut), keywords: 'خروج استعفا تسویه حساب' },
   handover: { text: 'پیش از رفتن یا جابه‌جایی: کارها و پرونده‌ها به چه کسی.', tone: 'slate', icon: icon(ClipboardCheck), keywords: 'تحویل کار' },
 };
+/** A form made in the portal has no lines of its own here: it is shown with its hint. */
+const caseLook = (def: CaseFormDef) => (isCaseForm(def.id) ? CASE_TEXTS[def.id] : { text: def.hint, tone: 'teal' as Tone, icon: icon(FileText), keywords: def.keywords.join(' ') });
 
 /**
  * «درخواست تازه»: one search box and the forms as small cards, those for everyone first and then the
@@ -172,7 +174,7 @@ export const Catalog: React.FC<{
   summary: HrSummary;
   onStart: (form: HrFormId, options?: { forColleague?: boolean }) => void;
   onStaffRequest: (() => void) | null;
-  cases: { summary: CaseSummary | null | undefined; onStart: (form: CaseFormId) => void };
+  cases: { summary: CaseSummary | null | undefined; onStart: (def: CaseFormDef) => void };
 }> = ({ summary, onStart, onStaffRequest, cases }) => {
   const { appSettings, setActiveTab } = usePortal();
   const [query, setQuery] = useState('');
@@ -263,18 +265,19 @@ export const Catalog: React.FC<{
           },
         ]
       : []),
-    ...(cases.summary?.canStart
-      ? CASE_FORM_IDS.map((form) => ({
-          key: `case-${form}`,
-          title: CASE_FORMS[form].label,
-          text: CASE_TEXTS[form].text,
-          icon: CASE_TEXTS[form].icon,
-          tone: CASE_TEXTS[form].tone,
-          meta: formMeta(CASE_FORMS[form].code, CASE_FORMS[form].minutes),
-          keywords: `${CASE_FORMS[form].code} ${CASE_TEXTS[form].keywords}`,
-          onOpen: () => cases.onStart(form),
-        }))
-      : []),
+    ...(cases.summary?.canStart ? cases.summary.forms : []).map((def) => {
+      const look = caseLook(def);
+      return {
+        key: `case-${def.id}`,
+        title: def.label,
+        text: look.text,
+        icon: look.icon,
+        tone: look.tone,
+        meta: formMeta(def.code, def.minutes),
+        keywords: `${def.code} ${look.keywords}`,
+        onOpen: () => cases.onStart(def),
+      };
+    }),
   ];
 
   const q = query.trim();

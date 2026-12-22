@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useState } from 'react';
 import { AlertTriangle } from 'lucide-react';
 import { usePortal } from '../../../context/PortalContext';
 import { toPersianDigits } from '../../../lib/jalali';
@@ -8,8 +8,7 @@ import { CaseProgress, CaseStatusPill, caseTitle, caseWhere } from './CaseModal'
 /** What the section's page needs of the managers' forms: what this person may start, and the cases they read. */
 export function useManagerCases(enabled: boolean) {
   const { data: summary } = useCaseSummary(enabled);
-  const { data } = useCases(enabled);
-  const cases = useMemo(() => data?.cases ?? [], [data]);
+  const { cases } = useCases(enabled);
   return { summary, cases };
 }
 

@@ -4,11 +4,9 @@ import { z } from 'zod';
 import { toJalali, toPersianDigits } from '../../shared/jalali.js';
 import { activeDelegations, delegationsOf, type OrgStructure, REMIND_AFTER_WORKDAYS, REMIND_HOUR } from '../../shared/hrServices.js';
 import {
-  CASE_FORMS,
   CASE_ROLE_MAX,
   CASE_ROLES,
   type CaseFormDef,
-  type CaseFormId,
   caseNumber,
   type CaseRoles,
   caseRoles,
@@ -20,8 +18,8 @@ import {
   checkValues,
   formFields,
   groupFields,
-  isCaseForm,
   stepDef,
+  versionKey,
 } from '../../shared/hrCases.js';
 import { audit } from '../audit.js';
 import { can, type SessionUser } from '../auth.js';
@@ -32,18 +30,20 @@ import { broadcastChange } from '../events.js';
 import { HttpError, currentUser, newId, parse, route } from '../http.js';
 import { createNotifications } from '../notify.js';
 import { loadOrgStructure } from '../orgStructure.js';
+import { type FormBook, loadForms } from '../processForms.js';
 import { fullName } from '../serializers.js';
 import { ensureSettings } from '../settings.js';
 import { activePeople, type People, person, shorten, workdaysBetween } from './recruitment.js';
 
-// «ویژهٔ مدیران»: the HR forms a manager or HR starts about a unit or a colleague (shared/hrCases.ts describes
-// each one). They live apart from the colleagues' own requests (routes/hr.ts) and share its history table
-// and notifications. Every rule is checked here; the pages only show what these answers allow.
+// «ویژهٔ مدیران»: the HR forms a manager or HR starts about a unit or a colleague. What a form asks and whom
+// it goes past is read from the version of it the case started with (processForms.ts). They live apart from the
+// colleagues' own requests (routes/hr.ts) and share its history table and notifications.
+// Every rule is checked here; the pages only show what these answers allow.
 
 export const hrCasesRouter = Router();
 
 type CaseRow = typeof hrCases.$inferSelect;
-type Shape = Pick<CaseRow, 'form' | 'department' | 'subjectId' | 'requesterId' | 'data'>;
+type Shape = Pick<CaseRow, 'form' | 'formVersion' | 'department' | 'subjectId' | 'requesterId' | 'data'>;
 
 export async function loadCaseRoles(): Promise<CaseRoles> {
   const [row] = await db.select({ roles: settings.hrCaseRoles }).from(settings).where(eq(settings.id, 'global'));
@@ -51,6 +51,7 @@ export async function loadCaseRoles(): Promise<CaseRoles> {
 }
 
 interface Access {
+  forms: FormBook;
   viewer: SessionUser;
   org: OrgStructure;
   roles: CaseRoles;
@@ -79,7 +80,8 @@ async function loadSubstitutes(people: People) {
 }
 
 async function accessOf(viewer: SessionUser): Promise<Access> {
-  const [org, roles, people, pages, portal] = await Promise.all([
+  const [forms, org, roles, people, pages, portal] = await Promise.all([
+    loadForms(),
     loadOrgStructure(),
     loadCaseRoles(),
     activePeople(),
@@ -89,6 +91,7 @@ async function accessOf(viewer: SessionUser): Promise<Access> {
   const heads = new Map(pages.filter((p) => p.headId && people.has(p.headId)).map((p) => [p.department, p.headId!]));
   const manage = can(viewer, 'hr.manage');
   return {
+    forms,
     substitutes: await loadSubstitutes(people),
     viewer,
     org,
@@ -198,12 +201,13 @@ function passesItself(access: Access, c: Shape, def: CaseStepDef): 'skip' | 'sel
   return null;
 }
 
-const currentDef = (c: Pick<CaseRow, 'form' | 'status' | 'steps' | 'stepIndex'>) => (c.status === 'pending' ? stepDef(c.form, c.steps[c.stepIndex] ?? '') : undefined);
+const currentDef = (access: Access, c: Pick<CaseRow, 'form' | 'formVersion' | 'status' | 'steps' | 'stepIndex'>) =>
+  c.status === 'pending' ? stepDef(access.forms.of(c), c.steps[c.stepIndex] ?? '') : undefined;
 
 /** Who the case waits on now: its step's signers (those of the parts not signed yet), or its sender when it came back. */
 function waitingOn(access: Access, c: CaseRow): string[] {
   if (c.status === 'returned') return c.requesterId && access.people.has(c.requesterId) ? [c.requesterId] : [];
-  const def = currentDef(c);
+  const def = currentDef(access, c);
   if (!def) return [];
   const parts = partsOf(access, c, def);
   if (parts) return [...new Set(parts.filter((p) => !c.signatures[p.key]).flatMap((p) => p.signers))];
@@ -213,25 +217,25 @@ function waitingOn(access: Access, c: CaseRow): string[] {
 const isMine = (access: Access, c: Pick<CaseRow, 'requesterId'>) => c.requesterId === access.viewer.id;
 
 /** People named in the case who read it: the colleague (where the form says so) and, e.g., a handover's receiver. */
-function namedReaders(c: Shape): string[] {
-  const def = CASE_FORMS[c.form];
+function namedReaders(access: Access, c: Shape): string[] {
+  const def = access.forms.of(c);
   const ids = def.subjectSees && c.subjectId ? [c.subjectId] : [];
-  for (const f of formFields(c.form)) if (f.type === 'person' && f.sees && typeof c.data[f.key] === 'string') ids.push(c.data[f.key] as string);
+  for (const f of formFields(def)) if (f.type === 'person' && f.sees && typeof c.data[f.key] === 'string') ids.push(c.data[f.key] as string);
   return ids;
 }
 
 /** Whether the viewer reads a case: who sent it, HR, whoever its chain reached, and anyone who acted on it. */
 function sees(access: Access, c: CaseRow, acted: Set<string>) {
   const me = access.viewer.id;
-  if (access.seesAll || isMine(access, c) || acted.has(c.id) || namedReaders(c).includes(me)) return true;
+  if (access.seesAll || isMine(access, c) || acted.has(c.id) || namedReaders(access, c).includes(me)) return true;
   const reached = c.status === 'done' ? c.steps : c.steps.slice(0, c.stepIndex + 1);
   for (const key of reached) {
-    const def = stepDef(c.form, key);
+    const def = stepDef(access.forms.of(c), key);
     if (!def) continue;
     const parts = partsOf(access, c, def);
     if (parts ? parts.some((p) => p.ids.includes(me)) : approversOf(access, c, def.who).includes(me)) return true;
   }
-  return c.status === 'done' && Boolean(CASE_FORMS[c.form].notifyDone?.includes('payment')) && access.payer;
+  return c.status === 'done' && Boolean(access.forms.of(c).notifyDone?.includes('payment')) && access.payer;
 }
 
 async function actedOn(viewerId: string) {
@@ -252,13 +256,14 @@ const personNames = (c: Pick<CaseRow, 'data'>) => {
 };
 
 function serialize(access: Access, c: CaseRow, now = new Date()) {
-  const def = currentDef(c);
+  const def = currentDef(access, c);
   const waiting = waitingOn(access, c);
   const finished = c.status === 'done';
   const named = (ids: string[]) => ids.map((id) => person(access.people, id)!).filter(Boolean);
   return {
     id: c.id,
     form: c.form,
+    formVersion: c.formVersion,
     number: c.number,
     requester: { id: c.requesterId, name: c.requesterName },
     subject: c.subjectId || c.subjectName ? { id: c.subjectId, name: c.subjectName, code: c.subjectCode, position: c.subjectPosition } : null,
@@ -269,7 +274,7 @@ function serialize(access: Access, c: CaseRow, now = new Date()) {
     stepData: c.stepData,
     status: c.status,
     steps: c.steps.map((key, i) => {
-      const s = stepDef(c.form, key)!;
+      const s = stepDef(access.forms.of(c), key)!;
       const current = i === c.stepIndex && c.status === 'pending';
       const parts = current ? partsOf(access, c, s) : null;
       return {
@@ -296,7 +301,7 @@ function serialize(access: Access, c: CaseRow, now = new Date()) {
 }
 
 function allowed(access: Access, c: CaseRow) {
-  const def = currentDef(c);
+  const def = currentDef(access, c);
   const waitsOnMe = waitingOn(access, c).includes(access.viewer.id);
   return {
     decide: Boolean(def && waitsOnMe),
@@ -332,8 +337,8 @@ async function addEvent(id: string, actor: Pick<SessionUser, 'id' | 'firstName' 
   });
 }
 
-const titleOf = (c: Pick<CaseRow, 'form' | 'subjectName' | 'department' | 'number'>) =>
-  `${CASE_FORMS[c.form].label} ${c.subjectName || c.department} (شمارهٔ ${toPersianDigits(c.number)})`;
+const titleOf = (access: Access, c: Pick<CaseRow, 'form' | 'formVersion' | 'subjectName' | 'department' | 'number'>) =>
+  `${access.forms.of(c).label} ${c.subjectName || c.department} (شمارهٔ ${toPersianDigits(c.number)})`;
 
 async function tell(ids: (string | null | undefined)[], c: CaseRow, title: string, message: string, actorId?: string, email = false) {
   const to = [...new Set(ids.filter((id): id is string => Boolean(id) && id !== actorId))];
@@ -369,7 +374,7 @@ async function enterStep(
   const passed: string[] = [];
   let signatures: Record<string, CaseSignature> = {};
   while (i < next.steps.length) {
-    const def = stepDef(next.form, next.steps[i])!;
+    const def = stepDef(access.forms.of(next), next.steps[i])!;
     if (passesItself(access, next, def)) {
       passed.push(def.key);
       i++;
@@ -402,19 +407,19 @@ async function enterStep(
 
 /** Tells whoever the case now waits on, or its people once it is through. */
 async function announce(access: Access, c: CaseRow, actor: SessionUser) {
-  const def = CASE_FORMS[c.form];
+  const def = access.forms.of(c);
   if (c.status === 'done') {
     const extra = (def.notifyDone ?? []).flatMap((r) => (r === 'payment' ? access.org.paymentIds : access.org.hrManagerIds));
-    await tell([c.requesterId, ...namedReaders(c), ...extra], c, `${def.label} تأیید شد`, `${titleOf(c)}: ${def.doneText}`, actor.id);
+    await tell([c.requesterId, ...namedReaders(access, c), ...extra], c, `${def.label} تأیید شد`, `${titleOf(access, c)}: ${def.doneText}`, actor.id);
     return;
   }
-  const step = currentDef(c);
+  const step = currentDef(access, c);
   if (!step) return;
   await tell(
     waitingOn(access, c),
     c,
     `منتظر شما: ${def.label} ${c.subjectName || c.department}`,
-    `${c.requesterName} ${titleOf(c)} را فرستاده است و «${step.label}» با شماست. «اداری و منابع انسانی» را باز کنید.`,
+    `${c.requesterName} ${titleOf(access, c)} را فرستاده است و «${step.label}» با شماست. «اداری و منابع انسانی» را باز کنید.`,
     actor.id,
     true,
   );
@@ -423,7 +428,7 @@ async function announce(access: Access, c: CaseRow, actor: SessionUser) {
 /** Every step the case will need someone for has someone before it is sent. */
 function requireApprovers(access: Access, c: Shape & { steps: string[] }) {
   for (const key of c.steps) {
-    const def = stepDef(c.form, key)!;
+    const def = stepDef(access.forms.of(c), key)!;
     if (def.optional) continue;
     const parts = def.parts ? partsOf(access, c, def)! : null;
     const missing = parts ? parts.find((p) => p.ids.length === 0)?.label : approversOf(access, c, def.who).length === 0 ? def.signer : null;
@@ -440,23 +445,31 @@ function unitsOf(access: Access) {
 }
 
 const formSchema = z.object({
-  form: z.string().refine(isCaseForm, 'این فرم در پرتال نیست.'),
+  form: z.string().min(1).max(100),
   subjectId: z.string().min(1).max(100).optional(),
   data: z.record(z.string(), z.unknown()).optional().default({}),
   comment: z.string().trim().max(1500).optional().default(''),
 });
 
 interface Built {
-  form: CaseFormId;
+  form: string;
+  version: number;
+  def: CaseFormDef;
   subject: { id: string; firstName: string; lastName: string; position: string; department: string; employeeCode: string } | null;
   department: string;
   data: CaseValues;
 }
 
+/** The version of a form a new case starts on. */
+function startable(access: Access, form: string) {
+  const current = access.forms.published(form);
+  if (!current) throw new HttpError(400, 'این فرم در پرتال نیست.');
+  return current;
+}
+
 /** Checks a form's fields and whom it is about, and that this person may send it. */
-async function build(access: Access, input: z.infer<typeof formSchema>): Promise<Built> {
-  const form = input.form as CaseFormId;
-  const def: CaseFormDef = CASE_FORMS[form];
+async function build(access: Access, input: z.infer<typeof formSchema>, { version, def }: { version: number; def: CaseFormDef }): Promise<Built> {
+  const form = input.form;
   const units = unitsOf(access);
   if (units.length === 0) throw new HttpError(403, 'این فرم را مدیران واحدها و منابع انسانی می‌فرستند.');
   const people = await db
@@ -464,11 +477,11 @@ async function build(access: Access, input: z.infer<typeof formSchema>): Promise
     .from(employees)
     .where(eq(employees.isActive, true));
   const byId = new Map(people.map((p) => [p.id, p]));
-  const checked = checkValues(formFields(form), input.data, { departments: access.departments, hasPerson: (id) => byId.has(id) });
+  const checked = checkValues(formFields(def), input.data, { departments: access.departments, hasPerson: (id) => byId.has(id) });
   if ('error' in checked) throw new HttpError(400, checked.error);
   const data = checked.values;
   // A person field keeps the colleague's name and unit as they were, for the printed form and the chain.
-  for (const f of formFields(form)) {
+  for (const f of formFields(def)) {
     if (f.type !== 'person' || typeof data[f.key] !== 'string') continue;
     const p = byId.get(data[f.key] as string)!;
     data[`${f.key}Name`] = fullName(p);
@@ -477,7 +490,7 @@ async function build(access: Access, input: z.infer<typeof formSchema>): Promise
   if (def.subject === 'none') {
     const department = String(data.department ?? '');
     if (!units.includes(department)) throw new HttpError(403, 'این فرم را فقط برای واحد خودتان می‌توانید بفرستید.');
-    return { form, subject: null, department, data };
+    return { form, version, def, subject: null, department, data };
   }
   if (!input.subjectId) throw new HttpError(400, `${def.subjectLabel ?? 'همکار'} را انتخاب کنید.`);
   const [subject] = await db.select().from(employees).where(eq(employees.id, input.subjectId));
@@ -490,10 +503,10 @@ async function build(access: Access, input: z.infer<typeof formSchema>): Promise
   if (!units.includes(subject.department) && !(toDepartment && units.includes(toDepartment))) {
     throw new HttpError(403, 'فقط برای همکاران واحد خودتان می‌توانید این فرم را بفرستید.');
   }
-  return { form, subject, department: subject.department, data };
+  return { form, version, def, subject, department: subject.department, data };
 }
 
-async function nextNumber(form: CaseFormId, year: string) {
+async function nextNumber(form: string, year: string) {
   const [{ count }] = await db
     .select({ count: sql<number>`count(*)::int` })
     .from(hrCases)
@@ -511,8 +524,8 @@ export async function caseWaitingItems(viewer: SessionUser) {
     .map((c) => ({
       id: `case-${c.id}`,
       kind: 'case' as const,
-      title: `${CASE_FORMS[c.form].label} ${c.subjectName || c.department}`,
-      detail: c.status === 'returned' ? 'برگشت برای اصلاح' : (currentDef(c)?.label ?? ''),
+      title: `${access.forms.of(c).label} ${c.subjectName || c.department}`,
+      detail: c.status === 'returned' ? 'برگشت برای اصلاح' : (currentDef(access, c)?.label ?? ''),
       since: c.stepSince.toISOString(),
       returned: c.status === 'returned',
     }));
@@ -530,6 +543,7 @@ hrCasesRouter.get(
       canStart: units.length > 0,
       approver: units.length > 0 || roles || access.org.financeManagerIds.includes(access.viewer.id),
       canManage: access.manage,
+      forms: units.length > 0 ? access.forms.all().map((f) => f.def) : [],
     });
   }),
 );
@@ -540,7 +554,10 @@ hrCasesRouter.get(
     const access = await accessOf(currentUser(req));
     const acted = await actedOn(access.viewer.id);
     const rows = await db.select().from(hrCases).orderBy(desc(hrCases.createdAt)).limit(1000);
-    res.json({ cases: rows.filter((c) => sees(access, c, acted)).map((c) => serialize(access, c)) });
+    const cases = rows.filter((c) => sees(access, c, acted));
+    // The versions those cases are on, once each: the pages draw every case from its own.
+    const forms = Object.fromEntries(cases.map((c) => [versionKey(c.form, c.formVersion), access.forms.of(c)]));
+    res.json({ cases: cases.map((c) => serialize(access, c)), forms });
   }),
 );
 
@@ -549,8 +566,8 @@ hrCasesRouter.post(
   '/hr/cases/preview',
   route(async (req, res) => {
     const access = await accessOf(currentUser(req));
-    const input = parse(z.object({ form: z.string().refine(isCaseForm), subjectId: z.string().max(100).optional(), data: z.record(z.string(), z.unknown()).optional().default({}) }), req.body);
-    const form = input.form as CaseFormId;
+    const input = parse(z.object({ form: z.string().min(1).max(100), subjectId: z.string().max(100).optional(), data: z.record(z.string(), z.unknown()).optional().default({}) }), req.body);
+    const { version, def: formDef } = startable(access, input.form);
     let department = typeof input.data.department === 'string' ? input.data.department : '';
     let subjectId: string | null = null;
     if (input.subjectId) {
@@ -565,9 +582,9 @@ hrCasesRouter.post(
       const [r] = await db.select({ department: employees.department }).from(employees).where(eq(employees.id, data.receiverId));
       data.receiverIdDepartment = r?.department ?? '';
     }
-    const shape: Shape = { form, department, subjectId, requesterId: access.viewer.id, data };
+    const shape: Shape = { form: input.form, formVersion: version, department, subjectId, requesterId: access.viewer.id, data };
     res.json({
-      steps: CASE_FORMS[form].steps.map((def) => {
+      steps: formDef.steps.map((def) => {
         const parts = partsOf(access, shape, def);
         const passes = passesItself(access, shape, def);
         return {
@@ -629,10 +646,12 @@ hrCasesRouter.get(
       .where(and(eq(hrEvents.recordType, 'case'), eq(hrEvents.recordId, c.id)))
       .orderBy(asc(hrEvents.createdAt), asc(hrEvents.id));
     // A clearance shows the colleague's handover (and the other way round), so the unit head signs knowing it.
-    const related = CASE_FORMS[c.form].related && c.subjectId ? (await casesAbout(c.subjectId, CASE_FORMS[c.form].related!)).filter((r) => r.id !== c.id) : [];
+    const def = access.forms.of(c);
+    const related = def.related && c.subjectId ? (await casesAbout(c.subjectId, def.related)).filter((r) => r.id !== c.id) : [];
     res.json({
       ...serialize(access, c),
-      related: related.map((r) => ({ id: r.id, form: r.form, number: r.number, status: r.status })),
+      def,
+      related: related.map((r) => ({ id: r.id, form: r.form, label: access.forms.of(r).label, number: r.number, status: r.status })),
       events: events.map((e) => ({ id: e.id, step: e.step, action: e.action, actorName: e.actorName, actorPosition: e.actorPosition, comment: e.comment, at: e.createdAt.toISOString() })),
       can: allowed(access, c),
     });
@@ -645,10 +664,10 @@ hrCasesRouter.post(
     const viewer = currentUser(req);
     const input = parse(formSchema, req.body);
     const access = await accessOf(viewer);
-    const built = await build(access, input);
-    const def = CASE_FORMS[built.form];
+    const built = await build(access, input, startable(access, input.form));
+    const def = built.def;
     const steps = def.steps.map((s) => s.key);
-    const shape = { form: built.form, department: built.department, subjectId: built.subject?.id ?? null, requesterId: viewer.id, data: built.data, steps };
+    const shape = { form: built.form, formVersion: built.version, department: built.department, subjectId: built.subject?.id ?? null, requesterId: viewer.id, data: built.data, steps };
     requireApprovers(access, shape);
     const now = new Date();
     const year = toJalali(now, 'jYYYY');
@@ -660,6 +679,7 @@ hrCasesRouter.post(
           .values({
             id: newId('case'),
             form: built.form,
+            formVersion: built.version,
             number: await nextNumber(built.form, year),
             requesterId: viewer.id,
             requesterName: fullName(viewer),
@@ -698,7 +718,7 @@ hrCasesRouter.put(
     const c = await visibleCase(access, req.params.id);
     if (!allowed(access, c).edit) throw new HttpError(403, 'فقط فرستندهٔ فرم، وقتی برای اصلاح برگشته است، آن را ویرایش می‌کند.');
     if (input.form !== c.form) throw new HttpError(400, 'نوع فرم عوض نمی‌شود.');
-    const built = await build(access, { ...input, subjectId: c.subjectId ?? undefined });
+    const built = await build(access, { ...input, subjectId: c.subjectId ?? undefined }, { version: c.formVersion, def: access.forms.of(c) });
     const extra = { data: built.data, department: built.department, signatures: {} };
     requireApprovers(access, { ...c, ...extra });
     const moved = await enterStep(access, c, 0, viewer, { status: 'returned', stepIndex: c.stepIndex }, extra, { action: 'resubmitted', comment: input.comment });
@@ -716,7 +736,7 @@ const decisionSchema = z.object({
 
 async function decide(access: Access, c: CaseRow, input: z.infer<typeof decisionSchema>) {
   const viewer = access.viewer;
-  const def = currentDef(c);
+  const def = currentDef(access, c);
   const can = allowed(access, c);
   if (!def || !can.decide) throw new HttpError(403, 'این فرم الان منتظر تصمیم شما نیست.');
   if (!def.decisions.includes(input.decision)) throw new HttpError(400, 'این تصمیم در این مرحله نیست.');
@@ -731,9 +751,9 @@ async function decide(access: Access, c: CaseRow, input: z.infer<typeof decision
     if (!row) throw conflict();
     await addEvent(row.id, viewer, status, def.key, withStanding(standingFor(access, c, def.who), input.comment));
     await tell(
-      [c.requesterId, ...(status === 'rejected' ? namedReaders(c) : [])],
+      [c.requesterId, ...(status === 'rejected' ? namedReaders(access, c) : [])],
       c,
-      status === 'rejected' ? `${CASE_FORMS[c.form].label} رد شد` : `${CASE_FORMS[c.form].label} برای اصلاح برگشت`,
+      status === 'rejected' ? `${access.forms.of(c).label} رد شد` : `${access.forms.of(c).label} برای اصلاح برگشت`,
       `${fullName(viewer)} (${def.signer}): «${shorten(input.comment, 200)}»`,
       viewer.id,
     );
@@ -811,7 +831,7 @@ hrCasesRouter.post(
     if (!row) throw conflict();
     await addEvent(row.id, viewer, 'cancelled', null, comment);
     // Whoever it was waiting on no longer needs to act.
-    await tell([...waitingOn(access, c), c.requesterId], c, `${CASE_FORMS[c.form].label} لغو شد`, `${titleOf(c)} لغو شد: «${shorten(comment, 200)}»`, viewer.id);
+    await tell([...waitingOn(access, c), c.requesterId], c, `${access.forms.of(c).label} لغو شد`, `${titleOf(access, c)} لغو شد: «${shorten(comment, 200)}»`, viewer.id);
     broadcastChange('hr');
     res.json(serialize(access, row));
   }),
@@ -825,7 +845,8 @@ export async function processCaseReminders(now = new Date()) {
   if (now.getHours() < REMIND_HOUR) return 0;
   const pending = await db.select().from(hrCases).where(eq(hrCases.status, 'pending'));
   if (pending.length === 0 || (await isDayOff(now))) return 0;
-  const [org, roles, people, pages, portal] = await Promise.all([
+  const [forms, org, roles, people, pages, portal] = await Promise.all([
+    loadForms(),
     loadOrgStructure(),
     loadCaseRoles(),
     activePeople(),
@@ -833,6 +854,7 @@ export async function processCaseReminders(now = new Date()) {
     ensureSettings(),
   ]);
   const access = {
+    forms,
     substitutes: await loadSubstitutes(people),
     org,
     roles,
@@ -853,8 +875,8 @@ export async function processCaseReminders(now = new Date()) {
     await tell(
       waitingOn(access, c),
       c,
-      `یادآوری: ${CASE_FORMS[c.form].label} منتظر شما است`,
-      `${titleOf(c)} ${toPersianDigits(await workdaysBetween(c.stepSince, now, cache))} روز کاری است منتظر «${currentDef(c)?.label ?? ''}» است.`,
+      `یادآوری: ${access.forms.of(c).label} منتظر شما است`,
+      `${titleOf(access, c)} ${toPersianDigits(await workdaysBetween(c.stepSince, now, cache))} روز کاری است منتظر «${currentDef(access, c)?.label ?? ''}» است.`,
       undefined,
       true,
     );
@@ -864,9 +886,9 @@ export async function processCaseReminders(now = new Date()) {
 }
 
 /** The cases about one colleague (for other parts that want to link them, e.g. a clearance to its handover). */
-export async function casesAbout(subjectId: string, forms: CaseFormId[]) {
+export async function casesAbout(subjectId: string, forms: string[]) {
   return db
-    .select({ id: hrCases.id, form: hrCases.form, number: hrCases.number, status: hrCases.status })
+    .select({ id: hrCases.id, form: hrCases.form, formVersion: hrCases.formVersion, number: hrCases.number, status: hrCases.status })
     .from(hrCases)
     .where(and(eq(hrCases.subjectId, subjectId), inArray(hrCases.form, forms), or(eq(hrCases.status, 'pending'), eq(hrCases.status, 'done'), eq(hrCases.status, 'returned'))))
     .orderBy(desc(hrCases.createdAt));

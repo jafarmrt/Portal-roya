@@ -1,24 +1,26 @@
 import React, { useEffect, useId, useMemo, useState } from 'react';
 import toast from 'react-hot-toast';
-import { ArrowLeftRight, ClipboardCheck, GraduationCap, LogOut, Send, TrendingUp } from 'lucide-react';
+import { ArrowLeftRight, ClipboardCheck, FileText, GraduationCap, LogOut, Send, TrendingUp } from 'lucide-react';
 import { usePortal } from '../../../context/PortalContext';
 import { Modal, inputClass, labelClass, primaryButtonClass, secondaryButtonClass } from '../../common/Modal';
 import { SearchableSelect } from '../../common/SearchableSelect';
 import { api, errorMessage } from '../../../lib/api';
 import { showFieldErrors } from '../../../lib/fieldErrors';
 import { toPersianDigits } from '../../../lib/jalali';
-import { CASE_FORMS, type CaseFormId, type CaseValues, formFields, valueProblems } from '../../../../shared/hrCases';
+import { type CaseFormDef, type CaseFormId, type CaseValues, formFields, isCaseForm, valueProblems } from '../../../../shared/hrCases';
 import { hrChanged } from '../hrStore';
 import type { CasePreview, CaseSummary, CaseView } from './caseStore';
 import { CaseFieldsEditor } from './CaseFields';
 
-export const CASE_ICONS: Record<CaseFormId, (cls: string) => React.ReactNode> = {
+const CASE_ICONS: Record<CaseFormId, (cls: string) => React.ReactNode> = {
   training: (cls) => <GraduationCap className={cls} />,
   transfer: (cls) => <ArrowLeftRight className={cls} />,
   salary: (cls) => <TrendingUp className={cls} />,
   exit: (cls) => <LogOut className={cls} />,
   handover: (cls) => <ClipboardCheck className={cls} />,
 };
+/** A form's icon; those made in the portal share one. */
+export const caseIcon = (form: string, cls: string) => (isCaseForm(form) ? CASE_ICONS[form](cls) : <FileText className={cls} />);
 
 /** Before a form is sent: the steps it will go through, by name; units that sign in any order are listed together. */
 const PreviewList: React.FC<{ preview: CasePreview | null }> = ({ preview }) => {
@@ -56,17 +58,17 @@ const PreviewList: React.FC<{ preview: CasePreview | null }> = ({ preview }) => 
   );
 };
 
-/** A managers' form, new or returned for correction, drawn from its description in shared/hrCases.ts. */
+/** A managers' form, new or returned for correction, drawn from its description. */
 export const CaseFormModal: React.FC<{
-  form: CaseFormId;
+  def: CaseFormDef;
   summary: CaseSummary;
   existing?: CaseView;
   onClose: () => void;
   onSaved: (id: string) => void;
-}> = ({ form, summary, existing, onClose, onSaved }) => {
+}> = ({ def, summary, existing, onClose, onSaved }) => {
   const { currentUser, employees, appSettings } = usePortal();
   const id = useId();
-  const def = CASE_FORMS[form];
+  const form = def.id;
   const [subjectId, setSubjectId] = useState(existing?.subject?.id ?? '');
   const [values, setValues] = useState<CaseValues>(() => existing?.data ?? (form === 'training' && summary.units.length === 1 ? { department: summary.units[0] } : {}));
   const [comment, setComment] = useState('');
@@ -90,7 +92,7 @@ export const CaseFormModal: React.FC<{
     if (!person) return;
     // Fields that start with the colleague's job title take it when they are still empty or untouched.
     const filled = { ...values };
-    for (const f of formFields(form)) if (f.prefill === 'position') filled[f.key] = person.position;
+    for (const f of formFields(def)) if (f.prefill === 'position') filled[f.key] = person.position;
     setValues(filled);
   };
 
@@ -117,7 +119,7 @@ export const CaseFormModal: React.FC<{
   const departments = appSettings?.departments ?? [];
   const send = async () => {
     // The same checks the server makes, so what is missing is pointed out at once, each under its field.
-    const problems = valueProblems(formFields(form), values, { departments, hasPerson: (pid) => employees.some((e) => e.id === pid) });
+    const problems = valueProblems(formFields(def), values, { departments, hasPerson: (pid) => employees.some((e) => e.id === pid) });
     const wrong = showFieldErrors({
       [`${id}-subject`]: def.subject === 'colleague' && !subjectId && `${def.subjectLabel ?? 'همکار'} را انتخاب کنید.`,
       ...Object.fromEntries(problems.map((p) => [`${id}-f-${p.path}`, p.error])),
@@ -141,7 +143,7 @@ export const CaseFormModal: React.FC<{
     <Modal
       title={existing ? `اصلاح ${def.label}` : def.label}
       subtitle={`${def.title} · ${def.code}`}
-      icon={CASE_ICONS[form]('w-5 h-5')}
+      icon={caseIcon(form, 'w-5 h-5')}
       onClose={onClose}
       size="lg"
       footer={

@@ -14,7 +14,7 @@ import { HrFormModal } from './HrFormModal';
 import { HrRequestModal } from './HrRequestModal';
 import { AdvanceListsView, BatchModal } from './AdvanceListsView';
 import { HrSettingsView } from './HrSettingsView';
-import type { CaseFormId } from '../../../shared/hrCases';
+import type { CaseFormDef } from '../../../shared/hrCases';
 import type { CaseView } from './cases/caseStore';
 import { CaseFormModal } from './cases/CaseFormModal';
 import { CaseModal } from './cases/CaseModal';
@@ -306,7 +306,7 @@ const HrHome: React.FC<{ summary: HrSummary }> = ({ summary }) => {
   const [form, setForm] = useState<{ form: HrFormId; request?: HrRequestView; forColleague?: boolean } | null>(null);
   // «ویژهٔ مدیران» (cases/): the forms managers start; they show next to the requests in each tab.
   const managers = useManagerCases(true);
-  const [caseForm, setCaseForm] = useState<{ form: CaseFormId; existing?: CaseView } | null>(null);
+  const [caseForm, setCaseForm] = useState<{ def: CaseFormDef; existing?: CaseView } | null>(null);
   const caseId = focusId?.startsWith('case-') ? focusId.slice(5) : null;
   const showInbox = summary.approver || summary.waiting > 0 || requests.some((r) => !r.mine) || Boolean(managers.summary?.approver) || managers.cases.some((c) => !c.mine);
   const myOpenCount = requests.filter((r) => r.mine && onItsWay(r)).length + managers.cases.filter((c) => c.mine && (c.status === 'pending' || c.status === 'returned')).length;
@@ -348,7 +348,7 @@ const HrHome: React.FC<{ summary: HrSummary }> = ({ summary }) => {
           summary={summary}
           onStart={start}
           onStaffRequest={canRequestStaff ? () => setActiveTab('recruitment', 'new') : null}
-          cases={{ summary: managers.summary, onStart: (f) => setCaseForm({ form: f }) }}
+          cases={{ summary: managers.summary, onStart: (def) => setCaseForm({ def }) }}
         />
       ) : current === 'lists' ? (
         <AdvanceListsView openBatch={(id) => setActiveTab('hr', `list-${id}`)} />
@@ -374,10 +374,10 @@ const HrHome: React.FC<{ summary: HrSummary }> = ({ summary }) => {
           }}
         />
       )}
-      {caseId && <CaseModal id={caseId} onClose={() => setActiveTab('hr')} onEdit={(detail) => setCaseForm({ form: detail.form, existing: detail })} />}
+      {caseId && <CaseModal id={caseId} onClose={() => setActiveTab('hr')} onEdit={(detail) => setCaseForm({ def: detail.def, existing: detail })} />}
       {caseForm && managers.summary && (
         <CaseFormModal
-          form={caseForm.form}
+          def={caseForm.def}
           summary={managers.summary}
           existing={caseForm.existing}
           onClose={() => setCaseForm(null)}
