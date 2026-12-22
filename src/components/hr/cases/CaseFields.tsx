@@ -1,11 +1,15 @@
-import React from 'react';
-import { Plus, Trash2 } from 'lucide-react';
+import React, { useRef, useState } from 'react';
+import toast from 'react-hot-toast';
+import { Paperclip, Plus, Trash2 } from 'lucide-react';
 import { usePortal } from '../../../context/PortalContext';
 import { inputClass, labelClass, secondaryButtonClass } from '../../common/Modal';
 import { JalaliDateInput } from '../../common/JalaliDateInput';
 import { SearchableSelect } from '../../common/SearchableSelect';
+import { api, errorMessage } from '../../../lib/api';
+import { shrinkImage } from '../../../lib/image';
 import { toJalali, toLatinDigits, toPersianDigits } from '../../../lib/jalali';
-import { CASE_ROWS_MAX, type CaseField, type CaseFieldGroup, type CaseRow, type CaseValues, fieldText, SCORE_MAX } from '../../../../shared/hrCases';
+import { CASE_FILES_MAX, CASE_ROWS_MAX, type CaseField, type CaseFile, type CaseFieldGroup, type CaseRow, type CaseValues, fieldText, groupFields, rowsSum, SCORE_MAX, shownFields } from '../../../../shared/hrCases';
+import { formatRial, rialWords } from '../../../../shared/hrServices';
 import { AmountInput, monthLabel, monthsFrom } from '../parts';
 
 /** The months a month field offers: from two months back to a year and a half ahead. */
@@ -19,7 +23,98 @@ const monthChoices = () => {
 export interface FieldOptions {
   /** The units a department field offers (by the field's key; all of the portal's otherwise). */
   departments: (field: CaseField) => string[];
+  /** In the form builder's preview nothing is uploaded. */
+  preview?: boolean;
 }
+
+/** Files are uploaded as they are chosen; only the sender sees them until the form is sent. */
+const FilesInput: React.FC<{ id: string; field: CaseField; value: CaseFile[]; onChange: (v: CaseFile[]) => void; disabled?: boolean }> = ({ id, field: f, value, onChange, disabled }) => {
+  const input = useRef<HTMLInputElement>(null);
+  const [busy, setBusy] = useState(false);
+  const max = f.maxFiles ?? CASE_FILES_MAX;
+  const add = async (files: FileList | null) => {
+    if (!files?.length) return;
+    if (value.length + files.length > max) {
+      toast.error(`حداکثر ${toPersianDigits(max)} فایل.`);
+      return;
+    }
+    const body = new FormData();
+    setBusy(true);
+    try {
+      for (const file of files) body.append('files', await shrinkImage(file));
+      const saved = await api.post<{ files: CaseFile[] }>('/api/hr/cases/files', body);
+      onChange([...value, ...saved.files]);
+    } catch (err) {
+      toast.error(errorMessage(err));
+    } finally {
+      setBusy(false);
+      if (input.current) input.current.value = '';
+    }
+  };
+  return (
+    <div className="space-y-2">
+      <FileLinks files={value} onRemove={(gone) => onChange(value.filter((x) => x.id !== gone))} />
+      {value.length < max && (
+        <>
+          <input
+            ref={input}
+            id={`${id}-pick`}
+            type="file"
+            multiple={max > 1}
+            accept=".pdf,.doc,.docx,.xlsx,.jpg,.jpeg,.png"
+            className="sr-only"
+            tabIndex={-1}
+            aria-hidden="true"
+            onChange={(e) => void add(e.target.files)}
+          />
+          <button
+            id={id}
+            type="button"
+            disabled={busy || disabled}
+            onClick={() => input.current?.click()}
+            className="w-full flex items-center justify-center gap-2 p-3 rounded-xl border border-dashed border-line-strong text-xs font-bold text-muted enabled:hover:border-red-300 enabled:hover:text-ink"
+          >
+            <Paperclip className="w-4 h-4" /> {busy ? 'در حال بارگذاری…' : 'افزودن فایل'}
+          </button>
+        </>
+      )}
+      <p className="text-[12px] text-muted">PDF، Word، Excel یا عکس. فقط کسانی که همین فرم را می‌بینند آن را باز می‌کنند.</p>
+    </div>
+  );
+};
+
+/** The attached files by name; each opens in a new tab. */
+const FileLinks: React.FC<{ files: CaseFile[]; onRemove?: (id: string) => void }> = ({ files, onRemove }) =>
+  files.length === 0 ? null : (
+    <ul className="flex flex-wrap gap-1.5">
+      {files.map((x) => (
+        <li key={x.id} className="flex items-center gap-1 max-w-full px-2.5 py-1 rounded-lg border border-line bg-surface text-xs">
+          <a href={`/api/hr/cases/files/${encodeURIComponent(x.id)}?view=1`} target="_blank" rel="noopener noreferrer" className="flex items-center gap-1.5 min-w-0 font-bold text-ink hover:text-red-800">
+            <Paperclip className="w-3.5 h-3.5 shrink-0" /> <span className="truncate">{x.name}</span>
+          </a>
+          {onRemove && (
+            <button type="button" onClick={() => onRemove(x.id)} aria-label={`برداشتن ${x.name}`} className="p-1 rounded text-muted hover:text-danger-700">
+              <Trash2 className="w-3.5 h-3.5" />
+            </button>
+          )}
+        </li>
+      ))}
+    </ul>
+  );
+
+/** «جمع: ۶٬۵۰۰٬۰۰۰ ریال» under a table, in words too when it is money. */
+const RowsTotal: React.FC<{ field: CaseField; value: unknown }> = ({ field: f, value }) => {
+  const column = f.columns?.find((c) => c.key === f.sum);
+  if (!column) return null;
+  const total = rowsSum(f, value);
+  const money = column.type === 'rial';
+  return (
+    <p className="text-xs text-ink-soft">
+      جمع {column.label}: <b className="text-ink">{money ? `${formatRial(total)} ریال` : toPersianDigits(total)}</b>
+      {money && total > 0 && <span className="text-muted"> ({rialWords(total)})</span>}
+    </p>
+  );
+};
 
 const NumberInput: React.FC<{ id: string; value: unknown; onChange: (v: number | null) => void; max: number; narrow?: boolean }> = ({ id, value, onChange, max, narrow }) => (
   <input
@@ -117,6 +212,21 @@ const FieldInput: React.FC<{ id: string; field: CaseField; value: unknown; onCha
       );
       break;
     }
+    case 'bool':
+      input = (
+        <div id={id} role="radiogroup" aria-label={f.label} tabIndex={-1} className="flex gap-2">
+          {[true, false].map((v) => (
+            <label key={String(v)} className={`flex-1 flex items-center justify-center gap-2 px-3 py-2 rounded-xl border text-xs font-bold cursor-pointer ${value === v ? 'border-red-600 bg-red-50 text-red-800' : 'border-line-strong text-ink-soft'}`}>
+              <input type="radio" name={id} checked={value === v} onChange={() => onChange(v)} className="accent-red-600" />
+              {v ? 'بله' : 'خیر'}
+            </label>
+          ))}
+        </div>
+      );
+      break;
+    case 'file':
+      input = <FilesInput id={id} field={f} value={Array.isArray(value) ? (value as CaseFile[]) : []} onChange={onChange} disabled={options.preview} />;
+      break;
     case 'rows':
       return <RowsInput id={id} field={f} value={Array.isArray(value) ? (value as CaseRow[]) : []} onChange={onChange} options={options} />;
     default:
@@ -150,9 +260,9 @@ const RowsInput: React.FC<{ id: string; field: CaseField; value: CaseRow[]; onCh
                 </button>
               )}
             </div>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+            <div className="grid grid-cols-1 @lg:grid-cols-2 gap-2">
               {(f.columns ?? []).map((c) => (
-                <div key={c.key} className={c.type === 'textarea' || c.wide ? 'sm:col-span-2' : undefined}>
+                <div key={c.key} className={c.type === 'textarea' || c.wide ? '@lg:col-span-2' : undefined}>
                   <FieldInput id={`${id}.${i}.${c.key}`} field={c} value={row[c.key]} onChange={(v) => set(i, c.key, v)} options={options} />
                 </div>
               ))}
@@ -165,6 +275,7 @@ const RowsInput: React.FC<{ id: string; field: CaseField; value: CaseRow[]; onCh
           <Plus className="w-4 h-4" /> ردیف دیگر
         </button>
       )}
+      <RowsTotal field={f} value={value} />
     </div>
   );
 };
@@ -176,27 +287,37 @@ export const CaseFieldsEditor: React.FC<{ idPrefix: string; groups: CaseFieldGro
   values,
   onChange,
   options,
-}) => (
-  <div className="space-y-5">
-    {groups.map((g, gi) => (
-      <section key={gi} className="space-y-3">
-        {g.title && (
-          <div>
-            <h4 className="text-sm font-black text-ink">{g.title}</h4>
-            {g.hint && <p className="text-xs text-muted">{g.hint}</p>}
-          </div>
-        )}
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-          {g.fields.map((f) => (
-            <div key={f.key} className={f.wide || f.type === 'rows' || f.type === 'textarea' ? 'sm:col-span-2' : undefined}>
-              <FieldInput id={`${idPrefix}-${f.key}`} field={f} value={values[f.key]} onChange={(v) => onChange({ ...values, [f.key]: v })} options={options} />
+}) => {
+  const shown = new Set(shownFields(groupFields(groups), values).map((f) => f.key));
+  // The columns follow the room the form has (a dialog, the builder's phone preview), not the screen.
+  return (
+    <div className="@container space-y-5">
+      {groups.filter((g) => g.fields.some((f) => shown.has(f.key))).map((g, gi) => (
+        <section key={gi} className="space-y-3">
+          {g.title && (
+            <div>
+              <h4 className="text-sm font-black text-ink">{g.title}</h4>
+              {g.hint && <p className="text-xs text-muted">{g.hint}</p>}
             </div>
-          ))}
-        </div>
-      </section>
-    ))}
-  </div>
-);
+          )}
+          <div className="grid grid-cols-1 @lg:grid-cols-2 gap-3">
+            {g.fields.filter((f) => shown.has(f.key)).map((f) => (
+              <div key={f.key} className={f.wide || f.type === 'rows' || f.type === 'textarea' || f.type === 'file' ? '@lg:col-span-2' : undefined}>
+                {f.type === 'rows' && !g.title && (
+                  <span className={labelClass}>
+                    {f.label}
+                    {f.required && <span className="text-danger-700"> *</span>}
+                  </span>
+                )}
+                <FieldInput id={`${idPrefix}-${f.key}`} field={f} value={values[f.key]} onChange={(v) => onChange({ ...values, [f.key]: v })} options={options} />
+              </div>
+            ))}
+          </div>
+        </section>
+      ))}
+    </div>
+  );
+};
 
 const Item: React.FC<{ label: string; children: React.ReactNode; wide?: boolean }> = ({ label, children, wide }) => (
   <div className={wide ? 'sm:col-span-2' : undefined}>
@@ -206,65 +327,77 @@ const Item: React.FC<{ label: string; children: React.ReactNode; wide?: boolean 
 );
 
 /** The groups of fields as they were filled in, for reading. */
-export const CaseFieldsView: React.FC<{ groups: CaseFieldGroup[]; values: CaseValues; names?: Record<string, string>; skip?: string[] }> = ({ groups, values, names = {}, skip = [] }) => (
-  <div className="space-y-4">
-    {groups.map((g, gi) => {
-      const fields = g.fields.filter((f) => !skip.includes(f.key));
-      if (fields.length === 0) return null;
-      return (
-        <section key={gi} className="space-y-2">
-          {g.title && <h5 className="text-xs font-black text-ink-soft">{g.title}</h5>}
-          <dl className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-            {fields.map((f) => {
-              const wide = f.wide || f.type === 'textarea' || f.type === 'rows';
-              if (f.type === 'rows') {
-                const rows = Array.isArray(values[f.key]) ? (values[f.key] as CaseRow[]) : [];
-                return (
-                  <div key={f.key} className="col-span-2 sm:col-span-4 overflow-x-auto">
-                    <table className="w-full text-xs">
-                      <thead>
-                        <tr className="text-right text-muted border-b border-line">
-                          <th className="py-1.5 font-bold w-8">ردیف</th>
-                          {(f.columns ?? []).map((c) => (
-                            <th key={c.key} className="py-1.5 font-bold">
-                              {c.label}
-                            </th>
-                          ))}
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {rows.length === 0 ? (
-                          <tr>
-                            <td colSpan={(f.columns ?? []).length + 1} className="py-2 text-faint">
-                              —
-                            </td>
+export const CaseFieldsView: React.FC<{ groups: CaseFieldGroup[]; values: CaseValues; names?: Record<string, string>; skip?: string[] }> = ({ groups, values, names = {}, skip = [] }) => {
+  const shown = new Set(shownFields(groupFields(groups), values).map((f) => f.key));
+  return (
+    <div className="space-y-4">
+      {groups.map((g, gi) => {
+        const fields = g.fields.filter((f) => !skip.includes(f.key) && shown.has(f.key));
+        if (fields.length === 0) return null;
+        return (
+          <section key={gi} className="space-y-2">
+            {g.title && <h5 className="text-xs font-black text-ink-soft">{g.title}</h5>}
+            <dl className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+              {fields.map((f) => {
+                const wide = f.wide || f.type === 'textarea' || f.type === 'rows';
+                if (f.type === 'rows') {
+                  const rows = Array.isArray(values[f.key]) ? (values[f.key] as CaseRow[]) : [];
+                  return (
+                    <div key={f.key} className="col-span-2 sm:col-span-4 overflow-x-auto">
+                      <table className="w-full text-xs">
+                        <thead>
+                          <tr className="text-right text-muted border-b border-line">
+                            <th className="py-1.5 font-bold w-8">ردیف</th>
+                            {(f.columns ?? []).map((c) => (
+                              <th key={c.key} className="py-1.5 font-bold">
+                                {c.label}
+                              </th>
+                            ))}
                           </tr>
-                        ) : (
-                          rows.map((r, i) => (
-                            <tr key={i} className="border-b border-line last:border-0 align-top">
-                              <td className="py-1.5 text-muted">{toPersianDigits(i + 1)}</td>
-                              {(f.columns ?? []).map((c) => (
-                                <td key={c.key} className="py-1.5 pl-2 whitespace-pre-line">
-                                  {fieldText(c, r[c.key]) || '—'}
-                                </td>
-                              ))}
+                        </thead>
+                        <tbody>
+                          {rows.length === 0 ? (
+                            <tr>
+                              <td colSpan={(f.columns ?? []).length + 1} className="py-2 text-faint">
+                                —
+                              </td>
                             </tr>
-                          ))
-                        )}
-                      </tbody>
-                    </table>
+                          ) : (
+                            rows.map((r, i) => (
+                              <tr key={i} className="border-b border-line last:border-0 align-top">
+                                <td className="py-1.5 text-muted">{toPersianDigits(i + 1)}</td>
+                                {(f.columns ?? []).map((c) => (
+                                  <td key={c.key} className="py-1.5 pl-2 whitespace-pre-line">
+                                    {fieldText(c, r[c.key]) || '—'}
+                                  </td>
+                                ))}
+                              </tr>
+                            ))
+                          )}
+                        </tbody>
+                      </table>
+                      <RowsTotal field={f} value={rows} />
+                    </div>
+                  );
+                }
+                if (f.type === 'file') {
+                  const files = Array.isArray(values[f.key]) ? (values[f.key] as CaseFile[]) : [];
+                  return (
+                    <div key={f.key} className="col-span-2 sm:col-span-4">
+                      <Item label={f.label}>{files.length > 0 && <FileLinks files={files} />}</Item>
+                    </div>
+                  );
+                }
+                return (
+                  <div key={f.key} className={wide ? 'col-span-2 sm:col-span-4' : undefined}>
+                    <Item label={f.label}>{fieldText(f, values[f.key], (id) => names[f.key] ?? id)}</Item>
                   </div>
                 );
-              }
-              return (
-                <div key={f.key} className={wide ? 'col-span-2 sm:col-span-4' : undefined}>
-                  <Item label={f.label}>{fieldText(f, values[f.key], (id) => names[f.key] ?? id)}</Item>
-                </div>
-              );
-            })}
-          </dl>
-        </section>
-      );
-    })}
-  </div>
-);
+              })}
+            </dl>
+          </section>
+        );
+      })}
+    </div>
+  );
+};

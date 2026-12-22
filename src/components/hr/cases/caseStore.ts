@@ -1,6 +1,6 @@
-import { useCallback } from 'react';
+import { useCallback, useMemo } from 'react';
 import { api } from '../../../lib/api';
-import type { CaseDecision, CaseFormId, CaseRoles, CaseSignature, CaseStatus, CaseValues } from '../../../../shared/hrCases';
+import { type CaseDecision, type CaseFormDef, type CaseRoles, type CaseSignature, type CaseStatus, type CaseValues, versionKey } from '../../../../shared/hrCases';
 import { type NamedPerson, useHrLive } from '../hrStore';
 
 export interface CaseSummary {
@@ -8,7 +8,12 @@ export interface CaseSummary {
   canStart: boolean;
   approver: boolean;
   canManage: boolean;
+  /** The forms this person may start, each at its current version. */
+  forms: StartableForm[];
 }
+
+/** A form this person may start, with the units they may send it for. */
+export type StartableForm = CaseFormDef & { units: string[] };
 
 export interface CasePartView {
   key: string;
@@ -22,13 +27,18 @@ export interface CaseStepView {
   label: string;
   signer: string;
   state: 'done' | 'current' | 'later';
+  /** The form's answers do not call for this step. */
+  skipped: boolean;
   approvers: NamedPerson[];
   parts: CasePartView[] | null;
 }
 
 export interface CaseView {
   id: string;
-  form: CaseFormId;
+  form: string;
+  formVersion: number;
+  /** The form as it was when the case was started. */
+  def: CaseFormDef;
   number: string;
   requester: { id: string | null; name: string };
   subject: { id: string | null; name: string; code: string; position: string } | null;
@@ -66,7 +76,7 @@ export interface CaseEventView {
 export interface CaseDetail extends CaseView {
   events: CaseEventView[];
   /** Forms about the same colleague (a clearance and its handover). */
-  related: { id: string; form: CaseFormId; number: string; status: CaseStatus }[];
+  related: { id: string; form: string; label: string; number: string; status: CaseStatus }[];
   can: { decide: boolean; decisions: CaseDecision[]; edit: boolean; cancel: boolean };
 }
 
@@ -77,6 +87,8 @@ export interface CasePreview {
     approvers: NamedPerson[];
     parts: { key: string; label: string; approvers: NamedPerson[] }[] | null;
     passes: 'skip' | 'self' | null;
+    /** False when the form's answers do not call for the step. */
+    applies: boolean;
     optional: boolean;
   }[];
 }
@@ -96,7 +108,11 @@ export function useCaseSummary(enabled: boolean) {
 }
 
 export function useCases(enabled: boolean) {
-  return useHrLive(enabled, () => api.get<{ cases: CaseView[] }>('/api/hr/cases'));
+  const live = useHrLive(enabled, () => api.get<{ cases: Omit<CaseView, 'def'>[]; forms: Record<string, CaseFormDef> }>('/api/hr/cases'));
+  const { data } = live;
+  // The server sends each version of a form once, beside the cases.
+  const cases = useMemo<CaseView[]>(() => data?.cases.map((c) => ({ ...c, def: data.forms[versionKey(c.form, c.formVersion)] })) ?? [], [data]);
+  return { ...live, cases };
 }
 
 export function useCase(id: string | null) {

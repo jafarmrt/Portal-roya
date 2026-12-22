@@ -1,35 +1,47 @@
 import React, { useEffect, useId, useMemo, useState } from 'react';
 import toast from 'react-hot-toast';
-import { ArrowLeftRight, ClipboardCheck, GraduationCap, LogOut, Send, TrendingUp } from 'lucide-react';
+import { ArrowLeftRight, ClipboardCheck, FileText, GraduationCap, LogOut, Send, TrendingUp } from 'lucide-react';
 import { usePortal } from '../../../context/PortalContext';
 import { Modal, inputClass, labelClass, primaryButtonClass, secondaryButtonClass } from '../../common/Modal';
 import { SearchableSelect } from '../../common/SearchableSelect';
 import { api, errorMessage } from '../../../lib/api';
 import { showFieldErrors } from '../../../lib/fieldErrors';
 import { toPersianDigits } from '../../../lib/jalali';
-import { CASE_FORMS, type CaseFormId, type CaseValues, formFields, valueProblems } from '../../../../shared/hrCases';
+import { type CaseFormDef, type CaseFormId, type CaseValues, formFields, isCaseForm, startersOf, valueProblems } from '../../../../shared/hrCases';
 import { hrChanged } from '../hrStore';
-import type { CasePreview, CaseSummary, CaseView } from './caseStore';
+import type { CasePreview, CaseSummary, CaseView, StartableForm } from './caseStore';
 import { CaseFieldsEditor } from './CaseFields';
 
-export const CASE_ICONS: Record<CaseFormId, (cls: string) => React.ReactNode> = {
+const CASE_ICONS: Record<CaseFormId, (cls: string) => React.ReactNode> = {
   training: (cls) => <GraduationCap className={cls} />,
   transfer: (cls) => <ArrowLeftRight className={cls} />,
   salary: (cls) => <TrendingUp className={cls} />,
   exit: (cls) => <LogOut className={cls} />,
   handover: (cls) => <ClipboardCheck className={cls} />,
 };
+/** A form's icon; those made in the portal share one. */
+export const caseIcon = (form: string, cls: string) => (isCaseForm(form) ? CASE_ICONS[form](cls) : <FileText className={cls} />);
 
 /** Before a form is sent: the steps it will go through, by name; units that sign in any order are listed together. */
-const PreviewList: React.FC<{ preview: CasePreview | null }> = ({ preview }) => {
+export const PreviewList: React.FC<{ preview: CasePreview | null; /** Steps the answers do not call for are listed too, as not needed. */ showSkipped?: boolean }> = ({ preview, showSkipped }) => {
   if (!preview) return <p className="text-xs text-muted">در حال دریافت مسیر…</p>;
   let n = 0;
   return (
     <ol className="space-y-1.5" aria-label="مسیر تأیید">
       {preview.steps
-        .filter((s) => s.passes !== 'skip')
+        .filter((s) => s.passes !== 'skip' || showSkipped)
         .map((s) => {
           n++;
+          if (s.passes === 'skip') {
+            return (
+              <li key={s.step} className="flex items-start gap-2 text-xs text-muted">
+                <span className="w-5 h-5 rounded-full border border-line flex items-center justify-center shrink-0">{toPersianDigits(n)}</span>
+                <span>
+                  {s.label}: {s.applies ? 'کسی این نقش را ندارد و رد می‌شود' : 'لازم نیست'}
+                </span>
+              </li>
+            );
+          }
           const nobody = s.parts?.filter((p) => p.approvers.length === 0) ?? [];
           return (
             <li key={s.step} className="flex items-start gap-2 text-xs">
@@ -56,19 +68,22 @@ const PreviewList: React.FC<{ preview: CasePreview | null }> = ({ preview }) => 
   );
 };
 
-/** A managers' form, new or returned for correction, drawn from its description in shared/hrCases.ts. */
+/** A managers' form, new or returned for correction, drawn from its description. */
 export const CaseFormModal: React.FC<{
-  form: CaseFormId;
+  def: CaseFormDef | StartableForm;
   summary: CaseSummary;
   existing?: CaseView;
   onClose: () => void;
   onSaved: (id: string) => void;
-}> = ({ form, summary, existing, onClose, onSaved }) => {
+}> = ({ def, summary, existing, onClose, onSaved }) => {
   const { currentUser, employees, appSettings } = usePortal();
   const id = useId();
-  const def = CASE_FORMS[form];
+  const form = def.id;
+  const mine = currentUser?.department;
+  // The units it may be sent for; an open form being corrected carries only its description.
+  const units = 'units' in def ? def.units : startersOf(def).who === 'managers' || !mine ? summary.units : [...new Set([mine, ...summary.units])];
   const [subjectId, setSubjectId] = useState(existing?.subject?.id ?? '');
-  const [values, setValues] = useState<CaseValues>(() => existing?.data ?? (form === 'training' && summary.units.length === 1 ? { department: summary.units[0] } : {}));
+  const [values, setValues] = useState<CaseValues>(() => existing?.data ?? (def.subject === 'none' && units.length === 1 && formFields(def).some((f) => f.key === 'department') ? { department: units[0] } : {}));
   const [comment, setComment] = useState('');
   const [busy, setBusy] = useState(false);
   const [preview, setPreview] = useState<CasePreview | null>(null);
@@ -90,11 +105,18 @@ export const CaseFormModal: React.FC<{
     if (!person) return;
     // Fields that start with the colleague's job title take it when they are still empty or untouched.
     const filled = { ...values };
-    for (const f of formFields(form)) if (f.prefill === 'position') filled[f.key] = person.position;
+    for (const f of formFields(def)) if (f.prefill === 'position') filled[f.key] = person.position;
     setValues(filled);
   };
 
-  const routeKey = `${subjectId}|${String(values.department ?? '')}|${String(values.toDepartment ?? '')}|${String(values.receiverId ?? '')}`;
+  // What decides whom it goes to: the units and people in it, and the answers its steps depend on.
+  const asked = new Set(def.steps.flatMap((s) => (s.when ? [s.when.field] : [])));
+  const route = Object.fromEntries(
+    formFields(def)
+      .filter((f) => f.type === 'department' || f.type === 'person' || asked.has(f.key))
+      .map((f) => [f.key, values[f.key]]),
+  );
+  const routeKey = `${subjectId}|${JSON.stringify(route)}`;
   useEffect(() => {
     let alive = true;
     const timer = window.setTimeout(() => {
@@ -102,7 +124,7 @@ export const CaseFormModal: React.FC<{
         .post<CasePreview>('/api/hr/cases/preview', {
           form,
           subjectId: subjectId || undefined,
-          data: { department: values.department, toDepartment: values.toDepartment, receiverId: values.receiverId },
+          data: route,
         })
         .then((p) => alive && setPreview(p))
         .catch(() => alive && setPreview(null));
@@ -117,7 +139,7 @@ export const CaseFormModal: React.FC<{
   const departments = appSettings?.departments ?? [];
   const send = async () => {
     // The same checks the server makes, so what is missing is pointed out at once, each under its field.
-    const problems = valueProblems(formFields(form), values, { departments, hasPerson: (pid) => employees.some((e) => e.id === pid) });
+    const problems = valueProblems(formFields(def), values, { departments, hasPerson: (pid) => employees.some((e) => e.id === pid) });
     const wrong = showFieldErrors({
       [`${id}-subject`]: def.subject === 'colleague' && !subjectId && `${def.subjectLabel ?? 'همکار'} را انتخاب کنید.`,
       ...Object.fromEntries(problems.map((p) => [`${id}-f-${p.path}`, p.error])),
@@ -140,8 +162,8 @@ export const CaseFormModal: React.FC<{
   return (
     <Modal
       title={existing ? `اصلاح ${def.label}` : def.label}
-      subtitle={`${def.title} · ${def.code}`}
-      icon={CASE_ICONS[form]('w-5 h-5')}
+      subtitle={[def.title === def.label ? '' : def.title, def.code].filter(Boolean).join(' · ') || undefined}
+      icon={caseIcon(form, 'w-5 h-5')}
       onClose={onClose}
       size="lg"
       footer={
@@ -156,7 +178,7 @@ export const CaseFormModal: React.FC<{
       }
     >
       <div className="space-y-6">
-        <p className="text-sm text-ink-soft">{def.hint}</p>
+        {def.hint && <p className="text-sm text-ink-soft">{def.hint}</p>}
         {def.subject === 'colleague' && (
           <section className="space-y-2">
             {existing ? (
@@ -193,7 +215,7 @@ export const CaseFormModal: React.FC<{
           groups={def.fields}
           values={values}
           onChange={setValues}
-          options={{ departments: (f) => (f.key === 'department' ? summary.units : departments.filter((d) => f.key !== 'toDepartment' || d !== subject?.department)) }}
+          options={{ departments: (f) => (f.key === 'department' ? units : departments.filter((d) => f.key !== 'toDepartment' || d !== subject?.department)) }}
         />
 
         {existing && (

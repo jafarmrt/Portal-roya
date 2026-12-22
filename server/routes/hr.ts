@@ -887,6 +887,7 @@ hrRouter.get(
     res.json({
       canManage: access.manage,
       canPrepareList: access.seesAll,
+      canBuildForms: can(viewer, 'forms.manage') || access.hrManager,
       seesLists: seesLists(access),
       approver: access.hrManager || access.financeManager || access.payer || access.headed.length > 0 || access.deputyOf.length > 0 || access.standsFor.length > 0,
       waiting: items.length,

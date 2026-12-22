@@ -1,5 +1,5 @@
 import React, { useEffect, useRef } from 'react';
-import { ClipboardList, Settings2, Smile } from 'lucide-react';
+import { ClipboardList, Settings2, Smile, Workflow } from 'lucide-react';
 import { usePortal } from '../../context/PortalContext';
 import { PageHeader } from '../common/PageHeader';
 import { secondaryButtonClass } from '../common/Modal';
@@ -68,6 +68,11 @@ export const HrFrame: React.FC<{
         {summary.canPrepareList && (
           <button type="button" onClick={() => setActiveTab('hr', 'ratings')} className={secondaryButtonClass}>
             <Smile className="w-4 h-4" /> رضایت همکاران
+          </button>
+        )}
+        {summary.canBuildForms && (
+          <button type="button" onClick={() => setActiveTab('hr', 'forms')} className={secondaryButtonClass}>
+            <Workflow className="w-4 h-4" /> فرم‌ساز
           </button>
         )}
         {summary.canManage && (

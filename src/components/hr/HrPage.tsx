@@ -14,10 +14,11 @@ import { HrFormModal } from './HrFormModal';
 import { HrRequestModal } from './HrRequestModal';
 import { AdvanceListsView, BatchModal } from './AdvanceListsView';
 import { HrSettingsView } from './HrSettingsView';
-import type { CaseFormId } from '../../../shared/hrCases';
+import type { CaseFormDef } from '../../../shared/hrCases';
 import type { CaseView } from './cases/caseStore';
 import { CaseFormModal } from './cases/CaseFormModal';
 import { CaseModal } from './cases/CaseModal';
+import { FormsPage } from './forms/FormsPage';
 import { CaseList, useManagerCases } from './cases/ManagerForms';
 import { HrFrame, type HrTab } from './HrFrame';
 import { InsuranceFormModal } from './InsuranceFormModal';
@@ -306,7 +307,7 @@ const HrHome: React.FC<{ summary: HrSummary }> = ({ summary }) => {
   const [form, setForm] = useState<{ form: HrFormId; request?: HrRequestView; forColleague?: boolean } | null>(null);
   // «ویژهٔ مدیران» (cases/): the forms managers start; they show next to the requests in each tab.
   const managers = useManagerCases(true);
-  const [caseForm, setCaseForm] = useState<{ form: CaseFormId; existing?: CaseView } | null>(null);
+  const [caseForm, setCaseForm] = useState<{ def: CaseFormDef; existing?: CaseView } | null>(null);
   const caseId = focusId?.startsWith('case-') ? focusId.slice(5) : null;
   const showInbox = summary.approver || summary.waiting > 0 || requests.some((r) => !r.mine) || Boolean(managers.summary?.approver) || managers.cases.some((c) => !c.mine);
   const myOpenCount = requests.filter((r) => r.mine && onItsWay(r)).length + managers.cases.filter((c) => c.mine && (c.status === 'pending' || c.status === 'returned')).length;
@@ -325,7 +326,7 @@ const HrHome: React.FC<{ summary: HrSummary }> = ({ summary }) => {
           : myOpen
             ? 'mine'
             : 'new');
-  const requestId = focusId && !['new', 'mine', 'inbox', 'list', 'settings', 'ratings', 'new-advance', 'new-mission', 'new-insurance'].includes(focusId) && !batchId && !caseId ? focusId : null;
+  const requestId = focusId && !['new', 'mine', 'inbox', 'list', 'settings', 'ratings', 'forms', 'new-advance', 'new-mission', 'new-insurance'].includes(focusId) && !focusId.startsWith('forms-') && !batchId && !caseId ? focusId : null;
   const newForm: HrFormId | null = focusId === 'new-advance' ? 'advance' : focusId === 'new-mission' ? 'mission' : focusId === 'new-insurance' ? 'insurance' : null;
   // A new insurance form starts from the colleague's last one: the family and the account rarely change.
   const lastInsurance = requests.find((r) => r.mine && r.form === 'insurance' && r.subject.id === r.requester.id);
@@ -348,7 +349,7 @@ const HrHome: React.FC<{ summary: HrSummary }> = ({ summary }) => {
           summary={summary}
           onStart={start}
           onStaffRequest={canRequestStaff ? () => setActiveTab('recruitment', 'new') : null}
-          cases={{ summary: managers.summary, onStart: (f) => setCaseForm({ form: f }) }}
+          cases={{ summary: managers.summary, onStart: (def) => setCaseForm({ def }) }}
         />
       ) : current === 'lists' ? (
         <AdvanceListsView openBatch={(id) => setActiveTab('hr', `list-${id}`)} />
@@ -374,10 +375,10 @@ const HrHome: React.FC<{ summary: HrSummary }> = ({ summary }) => {
           }}
         />
       )}
-      {caseId && <CaseModal id={caseId} onClose={() => setActiveTab('hr')} onEdit={(detail) => setCaseForm({ form: detail.form, existing: detail })} />}
+      {caseId && <CaseModal id={caseId} onClose={() => setActiveTab('hr')} onEdit={(detail) => setCaseForm({ def: detail.def, existing: detail })} />}
       {caseForm && managers.summary && (
         <CaseFormModal
-          form={caseForm.form}
+          def={caseForm.def}
           summary={managers.summary}
           existing={caseForm.existing}
           onClose={() => setCaseForm(null)}
@@ -433,5 +434,6 @@ export const HrPage: React.FC = () => {
   const summary = useHrSummary();
   if (isGuest) return null;
   if (summary === null) return <p className="text-sm text-muted text-center py-10" role="status">در حال دریافت…</p>;
+  if (summary.canBuildForms && (focusId === 'forms' || focusId?.startsWith('forms-'))) return <FormsPage formId={focusId === 'forms' ? null : focusId.slice(6)} />;
   return focusId === 'settings' ? <HrSettingsView /> : <HrHome summary={summary} />;
 };

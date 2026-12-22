@@ -1,15 +1,15 @@
-import React, { useMemo, useState } from 'react';
+import React, { useState } from 'react';
 import { AlertTriangle } from 'lucide-react';
 import { usePortal } from '../../../context/PortalContext';
 import { toPersianDigits } from '../../../lib/jalali';
+import { startersOf } from '../../../../shared/hrCases';
 import { type CaseView, useCases, useCaseSummary } from './caseStore';
 import { CaseProgress, CaseStatusPill, caseTitle, caseWhere } from './CaseModal';
 
 /** What the section's page needs of the managers' forms: what this person may start, and the cases they read. */
 export function useManagerCases(enabled: boolean) {
   const { data: summary } = useCaseSummary(enabled);
-  const { data } = useCases(enabled);
-  const cases = useMemo(() => data?.cases ?? [], [data]);
+  const { cases } = useCases(enabled);
   return { summary, cases };
 }
 
@@ -58,7 +58,7 @@ export const CaseList: React.FC<{ cases: CaseView[]; mode: 'inbox' | 'mine' }> =
     <section className="space-y-2" aria-labelledby={`hr-cases-${mode}`}>
       <div className="flex items-center gap-2">
         <h3 id={`hr-cases-${mode}`} className="text-sm font-black text-ink">
-          فرم‌های مدیران
+          {list.every((c) => startersOf(c.def).who === 'managers') ? 'فرم‌های مدیران' : 'فرم‌ها'}
         </h3>
         <span className="flex-1" />
         {list.length > open.length && (

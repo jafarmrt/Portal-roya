@@ -24,7 +24,7 @@ const ctx = { departments: [SALES, DESIGN], hasPerson: (id: string) => id === 'p
 describe('«ویژهٔ مدیران»: the form descriptions (shared)', () => {
   it('lists every problem with the path of its field, by the rows as they are on the page', () => {
     const ctx = { departments: ['فروش'], hasPerson: () => true };
-    const fields = formFields('training');
+    const fields = formFields(CASE_FORMS.training);
     const paths = (data: Record<string, unknown>) => valueProblems(fields, data, ctx).map((p) => p.path);
     expect(paths({})).toEqual(expect.arrayContaining(['department', 'items']));
     // The empty first row is dropped when saving, but the second one keeps its own place.
@@ -35,18 +35,18 @@ describe('«ویژهٔ مدیران»: the form descriptions (shared)', () => {
   });
 
   it('checks the fields: required ones, rows, scores, units and people', () => {
-    const training = formFields('training');
+    const training = formFields(CASE_FORMS.training);
     expect(checkValues(training, { department: SALES, items: [] }, ctx)).toEqual({ error: 'دست‌کم یک ردیف در «آموزش‌ها» بنویسید.' });
     const ok = checkValues(training, { department: SALES, items: [{ title: ' اکسل پیشرفته ', reason: 'گزارش‌ها', people: '' }, { title: '', reason: '' }], extra: 1 }, ctx);
     expect(ok).toEqual({ values: { department: SALES, items: [{ title: 'اکسل پیشرفته', reason: 'گزارش‌ها', people: '' }] } });
     expect(checkValues(training, { department: 'نامعلوم', items: [{ title: 'a', reason: 'b' }] }, ctx)).toHaveProperty('error');
     expect('error' in checkValues(training, { department: SALES, items: [{ title: 'a' }] }, ctx)).toBe(true);
-    const transfer = formFields('transfer');
+    const transfer = formFields(CASE_FORMS.transfer);
     const base = { currentTitle: 'کارشناس', toDepartment: DESIGN, newTitle: 'طراح', reason: 'درخواست شاغل' };
     expect(checkValues(transfer, { ...base, curGeneral: 11 }, ctx)).toEqual({ error: '«دانش عمومی» حداکثر ۱۰ است.' });
     expect(checkValues(transfer, { ...base, curGeneral: '۷' }, ctx)).toMatchObject({ values: { curGeneral: 7, newSkill: null } });
     expect(checkValues(transfer, { ...base, reason: 'هوس' }, ctx)).toHaveProperty('error');
-    expect(checkValues(formFields('handover'), { receiverId: 'p2' }, ctx)).toHaveProperty('error');
+    expect(checkValues(formFields(CASE_FORMS.handover), { receiverId: 'p2' }, ctx)).toHaveProperty('error');
   });
   it('adds up the salary boxes and the scores of F-HR-037', () => {
     expect(salaryTotal({ base: 100, attraction: 20, commute: 5, children: null, other: 1 })).toBe(126);

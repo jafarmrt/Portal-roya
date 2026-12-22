@@ -39,7 +39,7 @@ import type {
 } from '../../shared/candidates.js';
 import type { RecognitionTutorial } from '../../shared/recognitionTutorial.js';
 import type { BatchStatus, Delegation, HrAction, HrFormId, HrSettings, HrStatus, HrStep, StoredOrgStructure } from '../../shared/hrServices.js';
-import type { CaseFormId, CaseRoles, CaseSignature, CaseStatus, CaseValues } from '../../shared/hrCases.js';
+import type { CaseFormDef, CaseRoles, CaseSignature, CaseStatus, CaseValues } from '../../shared/hrCases.js';
 import type { ActionStatus, Approval, Attendance, FileTextSource, FileTextStatus, MeetingKind, MeetingRole, MeetingScreenState, MeetingSettings, MeetingStatus, OwnerKind, Rsvp, SeriesRecurrence } from '../../shared/meetings.js';
 import type { MonthlySummary } from '../../shared/reports.js';
 import type { EntryKind, EventEffects, EventLimits, EventOverall, EventPhase, EventStatus, EventTheme, Format, IdeaKind, QuizState, RankBy, ScheduleItem, Scoring, ScreenState, StagePolicy, TieRule, WishStatus } from '../../shared/specialEvents.js';
@@ -2225,6 +2225,45 @@ export const hrEvents = pgTable(
 );
 
 /**
+ * The forms of the process engine («موتور فرایند»): the ones the portal ships with (shared/hrCases.ts) and
+ * the ones made in the portal. What a form asks and whom it goes past is in its versions.
+ */
+export const processForms = pgTable('process_forms', {
+  id: text('id').primaryKey(),
+  /** Whether new requests may start on it. Those on their way go on either way. */
+  state: text('state').$type<'on' | 'off'>().notNull().default('on'),
+  createdById: text('created_by_id').references(() => employees.id, { onDelete: 'set null' }),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+});
+
+/**
+ * A version of a form. A published version never changes: every request keeps to the version it started
+ * with, so a later change of the form leaves it, its history and its print as they were. A version in pilot
+ * is published too, but only the pilot group starts on it; the others stay on the one before.
+ */
+export const processFormVersions = pgTable(
+  'process_form_versions',
+  {
+    formId: text('form_id').notNull().references(() => processForms.id, { onDelete: 'cascade' }),
+    version: integer('version').notNull(),
+    status: text('status').$type<'draft' | 'pilot' | 'published'>().notNull().default('draft'),
+    definition: jsonb('definition').$type<CaseFormDef>().notNull(),
+    publishedAt: timestamp('published_at', { withTimezone: true }),
+    publishedById: text('published_by_id').references(() => employees.id, { onDelete: 'set null' }),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.formId, t.version] })],
+);
+
+/** The roles made in the form builder, next to those of «ساختار سازمانی»: a name and who holds it. */
+export const processRoles = pgTable('process_roles', {
+  id: text('id').primaryKey(),
+  label: text('label').notNull(),
+  personIds: jsonb('person_ids').$type<string[]>().notNull().default([]),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+});
+
+/**
  * A managers' form of «اداری و منابع انسانی» (shared/hrCases.ts): unit training, transfer, salary change,
  * exit clearance or work handover, and where it is on its way. Its history is in hr_events (record type 'case').
  */
@@ -2232,7 +2271,9 @@ export const hrCases = pgTable(
   'hr_cases',
   {
     id: text('id').primaryKey(),
-    form: text('form').$type<CaseFormId>().notNull(),
+    form: text('form').notNull(),
+    /** The version of the form it started with and keeps to (process_form_versions). */
+    formVersion: integer('form_version').notNull().default(1),
     /** «۱۴۰۵/۰۰۳», unique for each form. */
     number: text('number').notNull(),
     requesterId: text('requester_id').references(() => employees.id, { onDelete: 'set null' }),
@@ -2266,6 +2307,25 @@ export const hrCases = pgTable(
     index('hr_cases_status_idx').on(t.status),
     index('hr_cases_subject_idx').on(t.subjectId),
   ],
+);
+
+/**
+ * A file attached to a form. It is kept in the private folder (config.privateDir/forms), never under
+ * /uploads, and served only to those who read its request; until the form is sent, only to its uploader.
+ */
+export const processFiles = pgTable(
+  'process_files',
+  {
+    id: text('id').primaryKey(),
+    caseId: text('case_id').references(() => hrCases.id, { onDelete: 'cascade' }),
+    uploadedById: text('uploaded_by_id').references(() => employees.id, { onDelete: 'set null' }),
+    name: text('name').notNull(),
+    mimeType: text('mime_type').notNull(),
+    size: integer('size').notNull(),
+    storedName: text('stored_name').notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index('process_files_case_idx').on(t.caseId)],
 );
 
 /**

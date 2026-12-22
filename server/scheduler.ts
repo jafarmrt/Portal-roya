@@ -18,6 +18,7 @@ import { processMeetingDigest } from './meetingsReports.js';
 import { processRecruitmentReminders } from './routes/recruitment.js';
 import { processHrReminders } from './routes/hr.js';
 import { processCaseReminders } from './routes/hrCases.js';
+import { removeUnsentCaseFiles } from './processFiles.js';
 import { processOnboardingReminders } from './routes/onboarding.js';
 import { startDueNotices } from './routes/notices.js';
 import { processSpecialEvents, removeStaleScreens } from './routes/specialEvents.js';
@@ -175,6 +176,7 @@ export function startScheduler() {
     processRecruitmentReminders().catch((err) => console.error('Recruitment reminder error:', err));
     processHrReminders().catch((err) => console.error('HR services reminder error:', err));
     processCaseReminders().catch((err) => console.error('HR managers\' forms reminder error:', err));
+    removeUnsentCaseFiles().catch((err) => console.error('Unsent form files cleanup error:', err));
     processOnboardingReminders().catch((err) => console.error('Onboarding reminder error:', err));
     startDueNotices().catch((err) => console.error('Notice board error:', err));
     deliverDueRecognitions().catch((err) => console.error('Recognition delivery error:', err));
