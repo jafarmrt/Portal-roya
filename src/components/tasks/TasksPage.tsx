@@ -113,12 +113,12 @@ export const TasksPage: React.FC = () => {
           </span>
         }
       >
-        <button type="button" onClick={() => setWriting(true)} className={primaryButtonClass} data-discover="tasks-assign">
+        <button type="button" onClick={() => setWriting(true)} className={primaryButtonClass}>
           <Send className="w-4 h-4" /> سپردن کار
         </button>
       </PageHeader>
 
-      <div className="flex gap-1.5" role="tablist" aria-label="کارهای ارجاعی" data-discover="tasks-tabs">
+      <div className="flex gap-1.5" role="tablist" aria-label="کارهای ارجاعی">
         {tabs.map((t) => (
           <button
             key={t.id}

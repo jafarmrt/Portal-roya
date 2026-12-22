@@ -165,7 +165,7 @@ export const employees = pgTable('employees', {
   acceptKudos: boolean('accept_kudos').notNull().default(true),
   /** Steps of «هفتهٔ اول من» the colleague ticked (and 'closed' once they closed the list). */
   firstWeekDone: text('first_week_done').array().notNull().default([]),
-  /** Parts of «کشف پرتال» (shared/discover.ts) the colleague has opened, where their own data cannot tell. */
+  /** Not used since «کشف پرتال» was taken off the dashboard (v3.34.0); kept for its data. */
   portalTried: text('portal_tried').array().notNull().default([]),
   /** Kinds of notification (shared/push.ts) the colleague does not want on their phone or computer; [] = all of them. */
   pushMuted: text('push_muted').array().notNull().default([]),
@@ -829,7 +829,7 @@ export const settings = pgTable('settings', {
   kudosEmojis: jsonb('kudos_emojis').$type<KudosEmoji[]>().notNull().default([]),
   // Steps the administrator adds to every new colleague's «هفتهٔ اول من» list.
   firstWeekSteps: text('first_week_steps').array().notNull().default([]),
-  // The order «یک قدم برای امروز» tries its steps in ([] = the built-in order, see shared/dayStep.ts).
+  // Not used since «یک قدم برای امروز» was taken off the dashboard (v3.34.0); kept for its data.
   dayStepOrder: text('day_step_order').array().notNull().default([]),
   // The portal's own key pair for notifications on phones and computers (Web Push, VAPID); made on first start.
   vapidPublicKey: text('vapid_public_key').notNull().default(''),

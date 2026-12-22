@@ -1,12 +1,12 @@
 import { devices, expect, test, type Browser, type BrowserContextOptions, type Page } from '@playwright/test';
 import moment from 'moment-jalaali';
-import { WEEK_END_DAY } from '../shared/dayStep';
 import { previousWeek } from '../shared/dayWeek';
 import { MOOD_REPLIES } from '../shared/mood';
 
-// «شروع روز»: the daily mood waits right under the welcome until it is answered; then the card says
-// how the organisation is today («حال‌وهوای ما», never with fewer than five answers) and shows the
-// colleague's own month («ماه من»). Each test has colleagues of its own, so nobody else's dashboard changes.
+// «شروع روز»: five faces inside the red welcome, one tap, and then a small button with the day's mood.
+// Nothing opens by itself: the reasons, the day's question, how the organisation is today («حال‌وهوای ما»,
+// never with fewer than five answers) and the colleague's own month («ماه من») are in a panel they open.
+// Each test has colleagues of its own, so nobody else's dashboard changes.
 
 type Colleague = { id: string; page: Page; close: () => Promise<void> };
 
@@ -43,18 +43,22 @@ async function pretendMood(page: Page, hour: number) {
     return route.fulfill({ json: { mood: mine[0] } });
   });
   await page.route('**/api/moods/me', (route) => route.fulfill({ json: mine }));
-  // No question that day: these tests are about the step that follows it.
+  // No question that day, unless a test says otherwise.
   await page.route('**/api/moods/question', (route) => route.fulfill({ json: { date: today, question: null, mine: null, results: null } }));
-  // Nothing to introduce either, so «می‌دانستید؟» does not take the step's place (the tests of «کشف پرتال» say otherwise).
-  await page.route('**/api/moods/discover', (route) => route.fulfill({ json: { parts: [] } }));
   await page.clock.setFixedTime(moment().hour(hour).minute(0).second(0).toDate());
 }
 
-const step = (page: Page) => page.getByTestId('day-step');
 const choose = (page: Page, mood: string) => card(page).getByRole('button', { name: mood, exact: true }).click();
 
 const answer = async (who: Colleague, mood: string) => expect((await who.page.request.post('/api/moods', { data: { mood } })).ok()).toBe(true);
 const card = (page: Page) => page.getByTestId('day-start');
+const panel = (page: Page) => page.getByTestId('day-start-panel');
+const chip = (page: Page) => card(page).getByRole('button', { name: /^حال امروز: / });
+/** Opens the panel behind the day's mood. */
+async function openPanel(page: Page) {
+  await chip(page).click();
+  await expect(panel(page)).toBeVisible();
+}
 const fa = (n: number) => String(n).replace(/\d/g, (d) => '۰۱۲۳۴۵۶۷۸۹'[Number(d)]);
 const MONTHS = ['فروردین', 'اردیبهشت', 'خرداد', 'تیر', 'مرداد', 'شهریور', 'مهر', 'آبان', 'آذر', 'دی', 'بهمن', 'اسفند'];
 
@@ -78,25 +82,38 @@ test.describe('with real answers to the day’s mood', () => {
       const page = first.page;
       await page.goto('/#dashboard');
 
-      // Unanswered: the first card after the welcome, above the organisation's apps.
-      await expect(page.getByTestId('day-start-top')).toBeVisible();
-      await expect(card(page)).toContainText('حال امروزتان چطور است؟');
-      await expect(card(page)).toContainText('محرمانه است؛ مدیران فقط آمار کلی را می‌بینند.');
-      const top = await card(page).boundingBox();
-      const systems = await page.getByRole('region', { name: 'سامانه‌های سازمان' }).boundingBox();
-      expect(top!.y).toBeLessThan(systems!.y);
+      // Unanswered: the faces are inside the welcome, above everything else.
+      await expect(card(page)).toContainText('حال امروزتان؟');
+      await expect(card(page)).toContainText('محرمانه؛ مدیران فقط آمار کلی را می‌بینند.');
+      const systems = page.getByRole('region', { name: 'سامانه‌های سازمان' });
+      const asked = await card(page).boundingBox();
+      const before = await systems.boundingBox();
+      expect(asked!.y + asked!.height).toBeLessThan(before!.y);
 
-      await card(page).getByRole('button', { name: 'خوب', exact: true }).click();
-      await expect(card(page).getByRole('heading', { name: 'حال امروز شما: خوب' })).toBeVisible();
+      // One tap: only a small button is left, nothing opens, and nothing on the page is pushed down.
+      await choose(page, 'خوب');
+      await expect(chip(page)).toHaveText('حال امروز: خوب');
+      await expect(chip(page)).toBeFocused();
+      await expect(panel(page)).toHaveCount(0);
+      expect((await systems.boundingBox())!.y).toBeLessThanOrEqual(before!.y);
+
+      await openPanel(page);
+      await expect(panel(page).getByRole('heading', { name: 'حال امروز شما: خوب' })).toBeVisible();
       // One of the ten sentences for «خوب».
       expect(MOOD_REPLIES['خوب']).toContain(await page.getByTestId('mood-reply').innerText());
       await expect(page.getByTestId('team-mood')).toContainText('هنوز پاسخ کافی نرسیده؛ بعداً سر بزنید.');
       await expect(page.getByTestId('team-mood')).not.toContainText('٪');
-      // The answer is read where the tap was: the card has not moved away.
-      await expect(page.getByTestId('day-start-top')).toBeVisible();
+      // It lies over the page, and Escape or a click elsewhere closes it.
+      expect((await systems.boundingBox())!.y).toBeLessThanOrEqual(before!.y);
+      await page.keyboard.press('Escape');
+      await expect(panel(page)).toHaveCount(0);
+      await expect(chip(page)).toBeFocused();
+      await openPanel(page);
+      await page.getByRole('heading', { name: 'آخرین اخبار و اطلاعیه‌ها' }).click();
+      await expect(panel(page)).toHaveCount(0);
     });
 
-    test('after the fifth answer: today’s share, the week, «ماه من», a changed answer, and its own place next time', async ({ browser }) => {
+    test('after the fifth answer: today’s share, the week, «ماه من», a changed answer, and the same next time', async ({ browser }) => {
       // «نگار» said «خوب» above; three more colleagues answer, and «مینا» is the fifth.
       for (const [i, mood] of ['عالی', 'خوب', 'بد'].entries()) {
         const one = await colleague(browser, `day.other${i}`, 'همکار');
@@ -107,7 +124,8 @@ test.describe('with real answers to the day’s mood', () => {
       others.push(mina);
       const page = mina.page;
       await page.goto('/#dashboard');
-      await card(page).getByRole('button', { name: 'عالی', exact: true }).click();
+      await choose(page, 'عالی');
+      await openPanel(page);
 
       const team = page.getByTestId('team-mood');
       await expect(team).toContainText('امروز ۸۰٪ همکاران حالشان خوب یا عالی است.');
@@ -129,22 +147,16 @@ test.describe('with real answers to the day’s mood', () => {
       // A mistaken tap is put right, and counted once.
       await card(page).getByRole('button', { name: 'تغییر', exact: true }).click();
       await card(page).getByRole('button', { name: 'بد', exact: true }).click();
-      await expect(card(page).getByRole('heading', { name: 'حال امروز شما: بد' })).toBeVisible();
+      await expect(panel(page).getByRole('heading', { name: 'حال امروز شما: بد' })).toBeVisible();
       await expect(team).toContainText('امروز ۶۰٪ همکاران حالشان خوب یا عالی است.');
       await expect(team).toContainText('۵ پاسخ تا این لحظه');
 
-      // On the next visit the card is still there, answered, in the side column and no longer on top.
-      // Also when the portal learns late who is signed in and shows a visitor's page for a moment first.
-      await page.route('**/api/auth/me', async (route) => {
-        await new Promise((resolve) => setTimeout(resolve, 500));
-        await route.continue();
-      });
+      // On the next visit the answer is there, closed, and no card of it anywhere else on the page.
       await page.reload();
-      await expect(card(page).getByRole('heading', { name: 'حال امروز شما: بد' })).toBeVisible();
-      await expect(page.getByTestId('day-start-top')).toHaveCount(0);
-      const news = await page.getByRole('heading', { name: 'آخرین اخبار و اطلاعیه‌ها' }).boundingBox();
-      const side = await card(page).boundingBox();
-      expect(side!.x).toBeLessThan(news!.x);
+      await expect(chip(page)).toHaveText('حال امروز: بد');
+      await expect(page.getByTestId('day-start')).toHaveCount(1);
+      await expect(panel(page)).toHaveCount(0);
+      await openPanel(page);
       await expect(page.getByTestId('team-mood')).toContainText('۶۰٪');
     });
 
@@ -163,8 +175,7 @@ test.describe('with real answers to the day’s mood', () => {
   });
 
   // «پرسش روز»: after the mood (and what affected it, if the colleague says), one question that is new
-  // every day. What everyone answered is shown after answering, never with fewer than five answers; then
-  // comes the day's step.
+  // every day. What everyone answered is shown after answering, never with fewer than five answers.
   test.describe('«پرسش روز»', () => {
     test.describe.configure({ mode: 'serial' });
 
@@ -174,7 +185,7 @@ test.describe('with real answers to the day’s mood', () => {
     });
     let asked = '';
 
-    test('reasons with one tap, the question, what everyone said, and then the day’s step', async ({ browser }) => {
+    test('reasons with one tap, the question, and what everyone said', async ({ browser }) => {
       const lead = await colleague(browser, 'ask.lead', 'لیلا');
       others.push(lead);
       const today = (await (await lead.page.request.get('/api/moods/question')).json()) as { question: { text: string; options: string[] } };
@@ -193,6 +204,7 @@ test.describe('with real answers to the day’s mood', () => {
       const page = lead.page;
       await page.goto('/#dashboard');
       await choose(page, 'خوب');
+      await openPanel(page);
 
       // What affected the day: optional, one tap each.
       const reasons = page.getByTestId('mood-reasons');
@@ -200,10 +212,8 @@ test.describe('with real answers to the day’s mood', () => {
       await expect(reasons.getByRole('button', { name: 'حجم کار' })).toHaveAttribute('aria-pressed', 'true');
       await expect(reasons.getByRole('button', { name: 'یک خبر خوب' })).toBeVisible();
 
-      // The question waits; the step does not come before it.
       const question = page.getByTestId('day-question');
       await expect(question).toContainText(asked);
-      await expect(step(page)).toHaveCount(0);
       await expect(page.getByTestId('day-question-results')).toHaveCount(0);
       await question.getByRole('button', { name: today.question.options[0], exact: true }).click();
 
@@ -214,18 +224,17 @@ test.describe('with real answers to the day’s mood', () => {
       await expect(results).toContainText('٪');
       await expect(results.getByLabel('پاسخ شما')).toHaveCount(1);
       await expect(question).toHaveCount(0);
-      // Now the day's step: every new colleague finds the circular waiting.
-      await expect(step(page)).toBeVisible();
 
       // Another answer is counted once.
       await results.getByRole('button', { name: 'تغییر پاسخ' }).click();
       await page.getByTestId('day-question').getByRole('button', { name: today.question.options[1], exact: true }).click();
       await expect(page.getByTestId('day-question-results')).toContainText('۵ پاسخ تا این لحظه');
 
-      // On the next visit the answers are there and the reasons are not offered again.
+      // On the next visit the answers are there.
       await page.reload();
+      await openPanel(page);
       await expect(page.getByTestId('day-question-results')).toContainText(asked);
-      await expect(page.getByTestId('mood-reasons')).toHaveCount(0);
+      await expect(reasons.getByRole('button', { name: 'حجم کار' })).toHaveAttribute('aria-pressed', 'true');
       await expect(page.getByTestId('day-question')).toHaveCount(0);
       const mine = (await (await page.request.get('/api/moods/me')).json()) as { reasons: string[] }[];
       expect(mine[0].reasons).toEqual(['load']);
@@ -237,13 +246,13 @@ test.describe('with real answers to the day’s mood', () => {
       const page = who.page;
       await page.goto('/#dashboard');
       await choose(page, 'معمولی');
+      await openPanel(page);
       await page.getByTestId('day-question').getByRole('button', { name: 'رد شدن' }).click();
       await expect(page.getByTestId('day-question')).toHaveCount(0);
-      await expect(step(page)).toBeVisible();
       // Nothing of what others said is shown to someone who did not answer.
       await expect(page.getByTestId('day-question-results')).toHaveCount(0);
       await page.reload();
-      await expect(page.getByTestId('day-question')).toHaveCount(0);
+      await openPanel(page);
       await page.getByTestId('day-question-skipped').getByRole('button', { name: 'پاسخ می‌دهم' }).click();
       await expect(page.getByTestId('day-question')).toContainText(asked);
     });
@@ -294,7 +303,7 @@ test.describe('with real answers to the day’s mood', () => {
       await admin.close();
     });
 
-    test('whoever looks after «شروع روز» adds, switches off and deletes a question, and orders the steps', async ({ browser }) => {
+    test('whoever looks after «شروع روز» adds, switches off and deletes a question', async ({ browser }) => {
       const admin = await browser.newContext({ storageState: 'e2e/.auth/admin.json' });
       const page = await admin.newPage();
       await page.goto('/#day-admin');
@@ -327,27 +336,12 @@ test.describe('with real answers to the day’s mood', () => {
       page.once('dialog', (dialog) => void dialog.accept());
       await row.getByRole('button', { name: /^حذف/ }).click();
       await expect(row).toHaveCount(0);
-
-      // The order of the steps: the last two change places, are saved, and are put back.
-      await page.getByRole('tab', { name: 'ترتیب پیشنهادها' }).click();
-      const order = page.getByTestId('step-order').getByRole('listitem');
-      await expect(order).toHaveCount(7);
-      await expect(order.last()).toContainText('سکه‌های مانده');
-      await page.getByRole('button', { name: '«سکه‌های مانده» بالاتر' }).click();
-      await expect(order.last()).toContainText('دورهٔ این هفته');
-      await page.getByRole('button', { name: 'ذخیره' }).click();
-      await expect.poll(async () => ((await (await page.request.get('/api/settings')).json()) as { dayStepOrder: string[] }).dayStepOrder.slice(-2)).toEqual(['coins', 'training']);
-      await page.getByRole('button', { name: 'ترتیب پیش‌فرض' }).click();
-      await page.getByRole('button', { name: 'ذخیره' }).click();
-      await expect.poll(async () => ((await (await page.request.get('/api/settings')).json()) as { dayStepOrder: string[] }).dayStepOrder).toEqual([]);
       await admin.close();
     });
   });
 });
 
-// «یک قدم برای امروز»: after the mood, one step from what really waits for the colleague. The rows of
-// the table are tested one by one in tests/dayStep.test.ts; here the steps are taken on the page.
-// With too few answers the card keeps to one line each: no week of empty bars, and the day's question
+// With too few answers the panel keeps to one line each: no week of empty bars, and the day's question
 // without its options again (the two answers are faked, so the day's real count is left alone).
 test('with too few answers, «حال‌وهوای ما» and the question keep to one line each', async ({ browser }) => {
   const who = await colleague(browser, 'few.lines', 'پریا');
@@ -360,6 +354,7 @@ test('with too few answers, «حال‌وهوای ما» and the question keep t
   await page.route('**/api/moods/question', (route) => route.fulfill({ json: { date: today, question, mine: 1, results: null } }));
   await page.goto('/#dashboard');
   await choose(page, 'خوب');
+  await openPanel(page);
 
   const team = page.getByTestId('team-mood');
   await expect(team).toContainText('هنوز پاسخ کافی نرسیده؛ بعداً سر بزنید.');
@@ -374,155 +369,16 @@ test('with too few answers, «حال‌وهوای ما» and the question keep t
   await who.close();
 });
 
-test.describe('«یک قدم برای امروز»', () => {
-  test('«سه کار امروز» writes the notes without leaving the dashboard, and that is the day’s one step', async ({ browser }) => {
-    const who = await colleague(browser, 'step.plan', 'پریا');
-    await confirmCirculars(who);
-    const page = who.page;
-    await pretendMood(page, 9);
-    await page.goto('/#dashboard');
-    await choose(page, 'معمولی');
-
-    await expect(step(page)).toHaveAttribute('data-step', 'plan');
-    await expect(step(page)).toContainText('سه کار مهم امروزتان چیست؟');
-    // Nothing to save yet.
-    await expect(step(page).getByRole('button', { name: 'ثبت' })).toBeDisabled();
-    await step(page).getByRole('textbox', { name: 'کار اول' }).fill('بستن گزارش فروش هفته');
-    await step(page).getByRole('textbox', { name: 'کار سوم' }).fill('تماس با تأمین‌کننده');
-    await step(page).getByRole('button', { name: 'ثبت' }).click();
-
-    await expect(page.getByTestId('day-step-done')).toContainText('۲ کار برای امروز در «یادداشت‌های من» ثبت شد.');
-    expect(page.url()).toContain('#dashboard');
-    // Both are in «یادداشت‌های من», due today.
-    const notes = page.getByRole('region', { name: 'یادداشت‌های من' }).getByRole('group', { name: 'امروز' });
-    await expect(notes).toContainText('بستن گزارش فروش هفته');
-    await expect(notes).toContainText('تماس با تأمین‌کننده');
-    // «کارهای ارجاعی» is still in preview for this colleague: nothing about handing work over.
-    await expect(step(page).getByRole('button', { name: /سپردن/ })).toHaveCount(0);
-
-    // Later the same day: the mood and «حال‌وهوای ما» are there, and no second step (a survey is open).
-    await page.reload();
-    await expect(card(page).getByRole('heading', { name: 'حال امروز شما: معمولی' })).toBeVisible();
-    await expect(page.getByTestId('team-mood')).toBeVisible();
-    await expect(step(page)).toHaveCount(0);
-    await who.close();
-  });
-
-  test('a note just written can be handed to a colleague, with its title', async ({ browser }) => {
-    // An administrator sees «کارهای ارجاعی» while it is in preview.
-    const who = await colleague(browser, 'step.boss', 'کاوه', {}, 'admin');
-    await confirmCirculars(who);
-    const page = who.page;
-    await pretendMood(page, 8);
-    await page.goto('/#dashboard');
-    await choose(page, 'معمولی');
-    await step(page).getByRole('textbox', { name: 'کار اول' }).fill('آماده‌سازی جلسهٔ فردا');
-    await step(page).getByRole('button', { name: 'ثبت' }).click();
-    await step(page).getByRole('button', { name: 'سپردن «آماده‌سازی جلسهٔ فردا» به یک همکار' }).click();
-    const form = page.getByRole('dialog', { name: 'سپردن کار به همکار' });
-    await expect(form.getByLabel('چه کاری؟')).toHaveValue('آماده‌سازی جلسهٔ فردا');
-    await who.close();
-  });
-
-  test('a waiting circular comes first; «امروز نه» closes the step for the day', async ({ browser }) => {
-    const who = await colleague(browser, 'step.acks', 'هومن');
-    const page = who.page;
-    await pretendMood(page, 9);
-    await page.goto('/#dashboard');
-    await choose(page, 'خوب');
-    await expect(step(page)).toHaveAttribute('data-step', 'acks');
-    await expect(step(page)).toContainText('۱ بخشنامه منتظر تأیید شماست.');
-    await expect(step(page)).toContainText('بخشنامهٔ ایمنی');
-    await step(page).getByRole('button', { name: 'امروز نه' }).click();
-    await expect(step(page)).toHaveCount(0);
-    await page.reload();
-    await expect(card(page).getByRole('heading', { name: 'حال امروز شما: خوب' })).toBeVisible();
-    await expect(page.getByTestId('team-mood')).toBeVisible();
-    await expect(step(page)).toHaveCount(0);
-    await who.close();
-  });
-
-  test('on a hard day no work is suggested, only a quiet way to be heard', async ({ browser }) => {
-    // A circular and a survey wait for this colleague too.
-    const who = await colleague(browser, 'step.care', 'ژیلا');
-    const page = who.page;
-    await pretendMood(page, 9);
-    await page.goto('/#dashboard');
-    await choose(page, 'خیلی بد');
-    await expect(step(page)).toHaveAttribute('data-step', 'care');
-    await expect(step(page)).toContainText('می‌توانید آن را ناشناس بنویسید');
-    await expect(step(page)).not.toContainText('بخشنامه');
-    await expect(step(page).getByRole('button', { name: 'ثبت' })).toHaveCount(0);
-    await step(page).getByRole('button', { name: 'نوشتن پیام ناشناس' }).click();
-    await expect(page).toHaveURL(/#suggestions/);
-    await who.close();
-  });
-
-  test('a kind switched off stays off on the following days', async ({ browser }) => {
-    const who = await colleague(browser, 'step.mute', 'بهار');
-    await confirmCirculars(who);
-    const page = who.page;
-    // The afternoon, so not «سه کار امروز»; a middling mood, so not a recognition: the open survey.
-    await pretendMood(page, 15);
-    await page.goto('/#dashboard');
-    await choose(page, 'معمولی');
-    await expect(step(page)).toHaveAttribute('data-step', 'poll');
-    await expect(step(page)).toContainText('ناهار جمعه');
-    await step(page).getByRole('button', { name: 'این را دیگر پیشنهاد نده' }).click();
-    await expect(step(page)).toHaveCount(0);
-
-    // The next day (the browser's memory moved a day back): the survey is still open, and not offered.
-    await page.evaluate((id) => {
-      const key = `roya.dayStep.${id}`;
-      const memory = JSON.parse(window.localStorage.getItem(key)!);
-      memory.last.date = '1400/01/01';
-      window.localStorage.setItem(key, JSON.stringify(memory));
-    }, who.id);
-    await page.reload();
-    await expect(page.getByTestId('team-mood')).toBeVisible();
-    // On the last working day of the week the coins left are offered next (this colleague has them); on other days nothing is.
-    // Either way, never the survey. The weekday is counted as the card counts it: Saturday is 0.
-    if ((moment().day() + 1) % 7 === WEEK_END_DAY) await expect(step(page)).toHaveAttribute('data-step', 'coins');
-    else await expect(step(page)).toHaveCount(0);
-    expect(await page.evaluate((id) => JSON.parse(window.localStorage.getItem(`roya.dayStep.${id}`)!).muted, who.id)).toEqual(['poll']);
-    await who.close();
-  });
-
-  test('work handed over is accepted from the card', async ({ browser }) => {
-    const who = await colleague(browser, 'step.task', 'آرش', {}, 'admin');
-    await confirmCirculars(who);
-    const admin = await browser.newContext({ storageState: 'e2e/.auth/admin.json' });
-    const handed = await admin.request.post('/api/tasks', {
-      data: { title: 'بازبینی فهرست قیمت', note: '', dueDate: moment().add(2, 'day').format('jYYYY/jMM/jDD'), assigneeIds: [who.id] },
-    });
-    expect(handed.ok(), await handed.text()).toBe(true);
-    await admin.close();
-    const page = who.page;
-    await pretendMood(page, 9);
-    await page.goto('/#dashboard');
-    await choose(page, 'خوب');
-    await expect(step(page)).toHaveAttribute('data-step', 'tasksWaiting');
-    await expect(step(page)).toContainText('۱ کار منتظر پاسخ شماست؛ می‌پذیرید؟');
-    await step(page).getByRole('button', { name: 'پذیرفتن بازبینی فهرست قیمت' }).click();
-    await expect(page.getByTestId('day-step-done')).toContainText('پذیرفتید؛ به همکارتان خبر داده شد.');
-    const mine = (await (await page.request.get('/api/tasks')).json()) as { mine: { title: string; status: string }[] };
-    expect(mine.mine.find((t) => t.title === 'بازبینی فهرست قیمت')?.status).toBe('accepted');
-    await who.close();
-  });
-
-  test('a good mood with coins left opens the recognition form', async ({ browser }) => {
-    const who = await colleague(browser, 'step.thanks', 'مهسا');
-    await confirmCirculars(who);
-    const page = who.page;
-    // The afternoon, so «سه کار امروز» is not asked.
-    await pretendMood(page, 15);
-    await page.goto('/#dashboard');
-    await choose(page, 'عالی');
-    await expect(step(page)).toHaveAttribute('data-step', 'thanks');
-    await step(page).getByRole('button', { name: 'قدردانی کن' }).click();
-    await expect(page.getByRole('dialog', { name: 'قدردانی از یک همکار' })).toBeVisible();
-    await who.close();
-  });
+test('on a hard day the panel offers a quiet way to be heard, and says nothing of work', async ({ browser }) => {
+  const who = await colleague(browser, 'hard.day', 'شیرین');
+  const page = who.page;
+  await pretendMood(page, 10);
+  await page.goto('/#dashboard');
+  await choose(page, 'خیلی بد');
+  await openPanel(page);
+  await panel(page).getByRole('button', { name: 'نوشتن پیام ناشناس' }).click();
+  await expect(page).toHaveURL(/#suggestions/);
+  await who.close();
 });
 
 // The other end of the day and of the week: the afternoon wrap-up of the day's notes, «هفتهٔ من»,
@@ -541,12 +397,11 @@ test.describe('«جمع‌بندی روز» و «هفتهٔ من»', () => {
     await pretendMood(page, 16);
     await page.goto('/#dashboard');
     await choose(page, 'خوب');
+    await openPanel(page);
 
-    // The wrap-up takes the place of the day's step.
     const wrap = page.getByTestId('day-wrap');
     await expect(wrap).toContainText('از ۲ کار امروز ۱ تا انجام شد. آن یکی را به فردا ببرم؟');
     await expect(wrap).toContainText('تماس با تأمین‌کننده');
-    await expect(step(page)).toHaveCount(0);
     await wrap.getByRole('button', { name: 'ببر به فردا' }).click();
     await expect(page.getByText('یادداشت به فردا رفت.')).toBeVisible();
     await expect(wrap).toHaveCount(0);
@@ -554,7 +409,7 @@ test.describe('«جمع‌بندی روز» و «هفتهٔ من»', () => {
     expect(notes.find((n) => n.title === 'تماس با تأمین‌کننده')!.dueDate).toBe(tomorrow);
     // Once a day: it does not come back.
     await page.reload();
-    await expect(card(page).getByRole('heading', { name: 'حال امروز شما: خوب' })).toBeVisible();
+    await openPanel(page);
     await expect(page.getByTestId('day-wrap')).toHaveCount(0);
     await who.close();
   });
@@ -568,16 +423,17 @@ test.describe('«جمع‌بندی روز» و «هفتهٔ من»', () => {
     await pretendMood(page, 10);
     await page.goto('/#dashboard');
     await choose(page, 'خوب');
-    await expect(card(page).getByRole('heading', { name: 'حال امروز شما: خوب' })).toBeVisible();
+    await openPanel(page);
     await expect(page.getByTestId('team-mood')).toBeVisible();
     await expect(page.getByTestId('day-wrap')).toHaveCount(0);
-    // The afternoon, and the day has turned hard: the quiet line takes the place of the step chosen
-    // in the morning, and the notes are not asked about.
+    // The afternoon, and the day has turned hard: the notes are not asked about.
     await page.clock.setFixedTime(moment().hour(16).minute(0).second(0).toDate());
     await page.reload();
+    await openPanel(page);
+    await expect(page.getByTestId('day-wrap')).toBeVisible();
     await card(page).getByRole('button', { name: 'تغییر', exact: true }).click();
     await choose(page, 'خیلی بد');
-    await expect(step(page)).toHaveAttribute('data-step', 'care');
+    await expect(page.getByTestId('mood-care')).toBeVisible();
     await expect(page.getByTestId('day-wrap')).toHaveCount(0);
     await who.close();
   });
@@ -633,6 +489,7 @@ test.describe('«جمع‌بندی روز» و «هفتهٔ من»', () => {
     await pretendMood(page, 9);
     await page.goto('/#dashboard');
     await choose(page, 'خوب');
+    await openPanel(page);
     const box = page.getByTestId('day-reminder').getByRole('checkbox');
     await expect(box).not.toBeChecked();
     expect(await wants()).toBe(false);
@@ -646,138 +503,13 @@ test.describe('«جمع‌بندی روز» و «هفتهٔ من»', () => {
   });
 });
 
-// «کشف پرتال»: once a week «می‌دانستید؟» takes the step's place, with a short tour on the part's own
-// page, and «پرتال من» lists the parts with a tick. Which parts are used is faked where the test is
-// about the card, and read from the server where it is about what the portal notes.
-test.describe('«کشف پرتال»', () => {
-  const fakeParts = (page: Page, parts: { part: string; used: boolean }[]) => page.route('**/api/moods/discover', (route) => route.fulfill({ json: { parts } }));
-  const tour = (page: Page) => page.locator('.sp-tour-box');
-
-  test('«می‌دانستید؟» takes the day’s step, opens the guides with their tour, and the guides count as opened', async ({ browser }) => {
-    const who = await colleague(browser, 'discover.try', 'رها');
-    await confirmCirculars(who);
-    const page = who.page;
-    await pretendMood(page, 14);
-    await fakeParts(page, [
-      { part: 'guides', used: false },
-      { part: 'layout', used: true },
-    ]);
-    await page.goto('/#dashboard');
-    await choose(page, 'خوب');
-
-    const discover = page.getByTestId('day-discover');
-    await expect(discover).toHaveAttribute('data-part', 'guides');
-    await expect(discover).toContainText('می‌دانستید؟');
-    await expect(step(page)).toHaveCount(0);
-    await discover.getByRole('button', { name: 'همین حالا امتحان کنید' }).click();
-
-    // The guides open with three steps; the first two light up the search and the categories.
-    await expect(page.getByRole('heading', { name: 'راهنماها و پرسش‌های رایج' })).toBeVisible();
-    const box = tour(page);
-    await expect(box).toContainText('اول جستجو کنید');
-    await expect(box).toContainText('۱ از ۳');
-    await expect(page.locator('[data-discover="guides-search"]')).toBeVisible();
-    await box.getByRole('button', { name: 'بعدی' }).click();
-    await expect(box).toContainText('یا از دسته‌ها');
-    await box.getByRole('button', { name: 'بعدی' }).click();
-    await expect(box).toContainText('پاسخ را پیدا نکردید؟');
-    await box.getByRole('button', { name: 'فهمیدم' }).click();
-    await expect(page.locator('.sp-tour-box')).toHaveCount(0);
-
-    // The portal noted the guides as opened (read from the server, past the faked list).
-    await expect
-      .poll(async () => ((await (await page.request.get('/api/moods/discover')).json()) as { parts: { part: string; used: boolean }[] }).parts.find((p) => p.part === 'guides')?.used)
-      .toBe(true);
-    // Back on the dashboard: that was the day's one step.
-    await page.goto('/#dashboard');
-    await expect(card(page).getByRole('heading', { name: 'حال امروز شما: خوب' })).toBeVisible();
-    await expect(page.getByTestId('day-discover')).toHaveCount(0);
-    await expect(step(page)).toHaveCount(0);
-    await who.close();
-  });
-
-  test('not on a hard day: the quiet line is the day’s step', async ({ browser }) => {
-    const who = await colleague(browser, 'discover.hard', 'کاوه');
-    await confirmCirculars(who);
-    const page = who.page;
-    await pretendMood(page, 14);
-    await fakeParts(page, [{ part: 'layout', used: false }]);
-    await page.goto('/#dashboard');
-    await choose(page, 'بد');
-    await expect(step(page)).toHaveAttribute('data-step', 'care');
-    await expect(page.getByTestId('day-discover')).toHaveCount(0);
-    await who.close();
-  });
-
-  test('«این را می‌دانم» puts a part aside for good', async ({ browser }) => {
-    const who = await colleague(browser, 'discover.known', 'ترانه');
-    await confirmCirculars(who);
-    const page = who.page;
-    await pretendMood(page, 14);
-    await fakeParts(page, [{ part: 'layout', used: false }]);
-    await page.goto('/#dashboard');
-    await choose(page, 'معمولی');
-    const discover = page.getByTestId('day-discover');
-    await expect(discover).toHaveAttribute('data-part', 'layout');
-    await discover.getByRole('button', { name: 'این را می‌دانم' }).click();
-    await expect(discover).toHaveCount(0);
-    expect(await page.evaluate((id) => JSON.parse(window.localStorage.getItem(`roya.discover.${id}`)!).known, who.id)).toEqual(['layout']);
-    await who.close();
-  });
-
-  test('«پرتال من» ticks what was used, and every part has its short tour', async ({ browser }) => {
-    // An administrator sees the parts still in preview («کارهای ارجاعی»).
-    const who = await colleague(browser, 'discover.list', 'نیما', {}, 'admin');
-    const page = who.page;
-    await pretendMood(page, 14);
-    await fakeParts(page, [
-      { part: 'tasks', used: false },
-      { part: 'guides', used: true },
-      { part: 'push', used: false },
-      { part: 'layout', used: false },
-      { part: 'unit', used: false },
-    ]);
-    await page.goto('/#dashboard');
-    await choose(page, 'خوب');
-    const open = page.getByRole('button', { name: /پرتال من/ });
-    await expect(open).toContainText('۱ از ۵');
-    await open.click();
-    const list = page.getByTestId('my-portal');
-    await expect(list.getByRole('listitem')).toHaveCount(5);
-    await expect(list.getByRole('listitem').filter({ hasText: 'راهنماها' }).getByRole('img', { name: 'استفاده کرده‌اید' })).toBeVisible();
-    await expect(list.getByRole('listitem').filter({ hasText: 'کارهای ارجاعی' }).getByRole('img', { name: 'هنوز امتحان نکرده‌اید' })).toBeVisible();
-
-    const parts = [
-      { label: 'کارهای ارجاعی', title: 'سپردن کار', target: 'tasks-assign' },
-      { label: 'راهنماها و پرسش‌های رایج', title: 'اول جستجو کنید', target: 'guides-search' },
-      { label: 'اعلان روی گوشی و کامپیوتر', title: 'اعلان روی همین دستگاه', target: null },
-      { label: 'چیدمان داشبورد', title: 'چیدمان داشبورد', target: 'layout-button' },
-      { label: 'صفحهٔ واحد شما', title: 'معرفی واحد', target: 'unit-about' },
-    ];
-    for (const part of parts) {
-      await page.goto('/#dashboard');
-      // The list stays open while the page does.
-      if (!(await page.getByTestId('my-portal').isVisible())) await page.getByRole('button', { name: /پرتال من/ }).click();
-      await page.getByTestId('my-portal').getByRole('listitem').filter({ hasText: part.label }).getByRole('button').click();
-      const box = tour(page);
-      await expect(box).toContainText(part.title);
-      await expect(box).toContainText('۱ از ۳');
-      if (part.target) await expect(page.locator(`[data-discover="${part.target}"]`)).toBeVisible();
-      // Escape ends it, as in the tutorials of «سپاس».
-      await page.keyboard.press('Escape');
-      await expect(page.locator('.sp-tour-box')).toHaveCount(0);
-    }
-    await who.close();
-  });
-});
-
 test.describe('«شروع روز» on a phone @mobile', () => {
-  test('the unanswered card is the first card and fits the screen @mobile', async ({ browser }) => {
+  test('the faces and the panel fit the screen @mobile', async ({ browser }) => {
     const { viewport, userAgent, deviceScaleFactor, isMobile, hasTouch } = devices['Pixel 7'];
     const leila = await colleague(browser, 'day.phone', 'لیلا', { viewport, userAgent, deviceScaleFactor, isMobile, hasTouch });
     const page = leila.page;
     await page.goto('/#dashboard');
-    await expect(page.getByTestId('day-start-top')).toBeVisible();
+    await expect(card(page)).toBeVisible();
     const box = await card(page).boundingBox();
     expect(box!.x).toBeGreaterThanOrEqual(0);
     expect(box!.x + box!.width).toBeLessThanOrEqual(viewport.width + 1);
@@ -788,7 +520,11 @@ test.describe('«شروع روز» on a phone @mobile', () => {
       route.fulfill({ json: { mood: { id: '1', userId: leila.id, date: moment().format('jYYYY/jMM/jDD'), mood: 'معمولی' } } }),
     );
     await card(page).getByRole('button', { name: 'معمولی', exact: true }).tap();
-    await expect(card(page).getByRole('heading', { name: 'حال امروز شما: معمولی' })).toBeVisible();
+    await expect(chip(page)).toHaveText('حال امروز: معمولی');
+    await chip(page).tap();
+    const open = await panel(page).boundingBox();
+    expect(open!.x).toBeGreaterThanOrEqual(0);
+    expect(open!.x + open!.width).toBeLessThanOrEqual(viewport.width + 1);
     expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(1);
     await leila.close();
   });
