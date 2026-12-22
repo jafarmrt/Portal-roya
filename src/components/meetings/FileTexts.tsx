@@ -1,12 +1,12 @@
 import React, { useEffect, useRef, useState } from 'react';
 import toast from 'react-hot-toast';
-import { Copy, FileText, Loader2, Paperclip, RefreshCw } from 'lucide-react';
+import { Copy, FileText, Loader2, RefreshCw } from 'lucide-react';
 import { api, errorMessage } from '../../lib/api';
 import { toPersianDigits } from '../../lib/jalali';
 import { FILE_TEXT_STATUS_LABELS, type FileTextSource, type FileTextStatus } from '../../../shared/meetings';
 import { Modal, secondaryButtonClass } from '../common/Modal';
 import { SkeletonRows } from '../common/Placeholder';
-import { pill } from './parts';
+import { FileLink, pill } from './parts';
 import { refreshMeetings, type FileTextState, type MeetingFileView } from './meetingsStore';
 
 const tone: Record<FileTextStatus, string> = {
@@ -90,9 +90,7 @@ export const MeetingFiles: React.FC<{ meetingId: string; files: MeetingFileView[
         const st = states.find((s) => s.url === f.url);
         return (
           <li key={f.url} className="flex flex-wrap items-center gap-1.5">
-            <a href={f.url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-surface border border-line text-xs text-ink hover:border-brand-deep">
-              <Paperclip className="w-3.5 h-3.5" /> {f.name}
-            </a>
+            <FileLink file={f} />
             {st && (
               <span className={`${pill} ${tone[st.status]} inline-flex items-center gap-1`} title={st.error || undefined}>
                 {(st.status === 'pending' || st.status === 'running') && <Loader2 className="w-3 h-3 animate-spin" />}
