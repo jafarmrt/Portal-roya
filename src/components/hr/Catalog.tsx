@@ -267,6 +267,7 @@ export const Catalog: React.FC<{
             tone: 'sky' as Tone,
             meta: formMeta(HR_FORMS.mission.code, HR_FORMS.mission.minutes),
             keywords: 'ماموریت همکار',
+            blocked: summary.forms.mission?.blocked ?? null,
             onOpen: () => onStart('mission', { forColleague: true }),
           },
         ]

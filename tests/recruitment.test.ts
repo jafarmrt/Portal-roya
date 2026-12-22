@@ -5,8 +5,9 @@ import { notifications, recruitmentEvents, staffingRequests } from '../server/db
 import { isDayOff } from '../server/dayWeek';
 import { processRecruitmentReminders, workdaysBetween } from '../server/routes/recruitment';
 import { toJalali } from '../shared/jalali';
-import { approvalChain, recruitmentSettings } from '../shared/recruitment';
-import { createEmployee, resetDatabase, setupAdmin } from './helpers';
+import { orgStructure } from '../shared/hrServices';
+import { recruitmentSettings } from '../shared/recruitment';
+import { createEmployee, pathFor, resetDatabase, setupAdmin } from './helpers';
 
 type Agent = Awaited<ReturnType<typeof setupAdmin>>;
 type Person = Awaited<ReturnType<typeof createEmployee>>;
@@ -37,11 +38,12 @@ const historyOf = async (id: string) =>
   ).map((e) => `${e.action}${e.step ? `:${e.step}` : ''}`);
 
 describe('the approval chain (shared)', () => {
-  const settings = recruitmentSettings({ deputies: [{ id: 'sales', title: 'معاونت فروش', personId: 'p1', departments: [SALES] }] });
+  const chain = (department: string, personId: string | null = 'p1') =>
+    pathFor('staffing', orgStructure({ deputies: [{ id: 'sales', title: 'معاونت فروش', personId, departments: [SALES] }], hrManagerIds: ['h'], ceoIds: ['c'] }), department, {});
   it('passes the deputy only for units under a deputyship with someone in it', () => {
-    expect(approvalChain(settings, SALES)).toEqual(['deputy', 'hr', 'final']);
-    expect(approvalChain(settings, DESIGN)).toEqual(['hr', 'final']);
-    expect(approvalChain(recruitmentSettings({ deputies: [{ id: 'x', title: 'x', personId: null, departments: [SALES] }] }), SALES)).toEqual(['hr', 'final']);
+    expect(chain(SALES)).toEqual(['deputy', 'hr', 'final']);
+    expect(chain(DESIGN)).toEqual(['hr', 'final']);
+    expect(chain(SALES, null)).toEqual(['hr', 'final']);
   });
   it('fills in the defaults: one sales deputyship, «یکی کافی است»', () => {
     expect(recruitmentSettings({})).toMatchObject({ finalRule: 'any', hrApproverIds: [], finalApproverIds: [] });

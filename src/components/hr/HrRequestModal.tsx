@@ -300,7 +300,8 @@ const DecisionBox: React.FC<{ detail: HrRequestDetail }> = ({ detail }) => {
     return (
       <Box title={`تأیید هزینه‌های مأموریت (${step.signer})`}>
         {behalf}
-        <p className="text-xs text-ink-soft">هزینه‌های گزارش‌شده و مستندهایشان پایین‌تر آمده است. اگر بخشی پذیرفته نیست، مبلغ تأییدشده را کم کنید و دلیلش را بنویسید.</p>
+        <p className="text-xs text-ink-soft">هزینه‌های گزارش‌شده و مستندهایشان پایین‌تر آمده است. {canChange && 'اگر بخشی پذیرفته نیست، مبلغ تأییدشده را کم کنید و دلیلش را بنویسید.'}</p>
+        {step.hint && <p className="text-xs text-ink-soft">{step.hint}</p>}
         {canChange && (
           <AmountInput id={`${id}-approved`} label="مجموع هزینه‌های تأییدشده" value={amount} onChange={setAmount} hint={`گزارش‌شده: ${formatRial(settlement.reportedTotal)} ریال`} />
         )}
@@ -315,11 +316,13 @@ const DecisionBox: React.FC<{ detail: HrRequestDetail }> = ({ detail }) => {
         </div>
         <div className="flex flex-wrap gap-2">
           <button type="button" onClick={() => decide('approve')} disabled={busy !== null} className={primaryButtonClass}>
-            <Check className="w-4 h-4" /> {amount !== base ? 'تأیید با مبلغ کمتر' : 'تأیید هزینه‌ها'}
+            <Check className="w-4 h-4" /> {amount !== base ? 'تأیید با مبلغ کمتر' : step.approveLabel || 'تأیید هزینه‌ها'}
           </button>
-          <button type="button" onClick={() => decide('return')} disabled={busy !== null} className={secondaryButtonClass}>
-            <RotateCcw className="w-4 h-4" /> برگشت به همکار برای اصلاح
-          </button>
+          {detail.can.decisions.includes('return') && (
+            <button type="button" onClick={() => decide('return')} disabled={busy !== null} className={secondaryButtonClass}>
+              <RotateCcw className="w-4 h-4" /> برگشت به همکار برای اصلاح
+            </button>
+          )}
         </div>
       </Box>
     );
