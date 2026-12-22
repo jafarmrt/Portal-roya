@@ -582,6 +582,13 @@
       "when": 1797922023898,
       "tag": "0082_rahkaran_leavers",
       "breakpoints": true
+    },
+    {
+      "idx": 83,
+      "version": "7",
+      "when": 1797924998916,
+      "tag": "0083_meeting_scan_text",
+      "breakpoints": true
     }
   ]
 }

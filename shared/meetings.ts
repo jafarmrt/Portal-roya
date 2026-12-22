@@ -214,6 +214,10 @@ export interface MeetingSettings {
   ocrDpi: number;
   /** Seconds one page may take before it is given up. */
   ocrPageTimeout: number;
+  /** Words read with less confidence than this (0 to 100) are left out. */
+  ocrMinConfidence: number;
+  /** Percent of a page's words that must be read with certainty; below it the page is taken for handwriting and left out. */
+  ocrMinSure: number;
   /** The weekly digest of open and late actions. */
   digestEnabled: boolean;
   /** The day it goes out: 0 Saturday … 6 Friday (the Iranian week). */
@@ -268,6 +272,8 @@ export const DEFAULT_MEETING_SETTINGS: MeetingSettings = {
   ocrMaxPages: 20,
   ocrDpi: 300,
   ocrPageTimeout: 120,
+  ocrMinConfidence: 60,
+  ocrMinSure: 60,
   digestEnabled: true,
   digestWeekday: 0,
   digestHour: 8,
@@ -317,6 +323,8 @@ export function meetingSettings(stored: Partial<MeetingSettings> | null | undefi
     ocrMaxPages: clampInt(s.ocrMaxPages, 1, 200, DEFAULT_MEETING_SETTINGS.ocrMaxPages),
     ocrDpi: clampInt(s.ocrDpi, 100, 600, DEFAULT_MEETING_SETTINGS.ocrDpi),
     ocrPageTimeout: clampInt(s.ocrPageTimeout, 10, 900, DEFAULT_MEETING_SETTINGS.ocrPageTimeout),
+    ocrMinConfidence: clampInt(s.ocrMinConfidence, 0, 95, DEFAULT_MEETING_SETTINGS.ocrMinConfidence),
+    ocrMinSure: clampInt(s.ocrMinSure, 0, 95, DEFAULT_MEETING_SETTINGS.ocrMinSure),
     digestEnabled: Boolean(s.digestEnabled),
     digestWeekday: clampInt(s.digestWeekday, 0, 6, 0),
     digestHour: clampInt(s.digestHour, 0, 23, 8),
@@ -344,7 +352,7 @@ export const FILE_TEXT_STATUS_LABELS: Record<FileTextStatus, string> = {
   pending: 'در صف خواندن متن',
   running: 'در حال خواندن متن',
   done: 'متن خوانده شد',
-  empty: 'متنی پیدا نشد',
+  empty: 'متن چاپی خوانا ندارد',
   failed: 'خواندن متن ناموفق بود',
   skipped: 'متن خوانده نمی‌شود',
 };

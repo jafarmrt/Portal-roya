@@ -24,8 +24,8 @@ export type MeetingRow = typeof meetings.$inferSelect;
 export type OwnerRow = typeof meetingActionOwners.$inferSelect;
 
 /** A meeting without the columns that grow large (stored versions, search text, big-screen state). */
-export type MeetingLight = Omit<MeetingRow, 'revisions' | 'searchText' | 'screen'>;
-const { revisions: _revisions, searchText: _searchText, screen: _screen, ...lightColumns } = getTableColumns(meetings);
+export type MeetingLight = Omit<MeetingRow, 'revisions' | 'searchText' | 'scanText' | 'screen'>;
+const { revisions: _revisions, searchText: _searchText, scanText: _scanText, screen: _screen, ...lightColumns } = getTableColumns(meetings);
 /** The columns of MeetingLight, for a select that reads many meetings (lists, reports, the digest). */
 export const MEETING_LIGHT = lightColumns;
 
@@ -183,7 +183,7 @@ export async function headsByUnit() {
   return unitHeads(await db.select({ department: departmentPages.department, headId: departmentPages.headId }).from(departmentPages));
 }
 
-/** The text a search looks through: everything written in the meeting. */
+/** The texts a search looks through: everything written in the meeting, and apart from it the words of its files. */
 export async function refreshSearchText(meetingId: string) {
   const [meeting] = await db.select().from(meetings).where(eq(meetings.id, meetingId));
   if (!meeting) return;
@@ -212,11 +212,11 @@ export async function refreshSearchText(meetingId: string) {
     ...owners.flatMap((o) => [o.label, o.result]),
     ...people.map((p) => p.guest || `${p.first ?? ''} ${p.last ?? ''}`),
     ...meeting.files.map((f) => f.name),
-    ...fileTexts,
   ]
     .filter(Boolean)
-    .join(' \n ');
-  await db.update(meetings).set({ searchText: normalizeForSearch(text).replace(/\s+/g, ' ').trim() }).where(eq(meetings.id, meetingId));
+    .join(' · ');
+  const searchable = (value: string) => normalizeForSearch(value).replace(/\s+/g, ' ').trim();
+  await db.update(meetings).set({ searchText: searchable(text), scanText: searchable(fileTexts.join(' \n ')) }).where(eq(meetings.id, meetingId));
 }
 
 // ── Reminders ───────────────────────────────────────────────────────────────────────────────────────

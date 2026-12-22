@@ -859,17 +859,24 @@ export async function listMeetings(viewer: SessionUser, f: z.infer<typeof listSc
   if (f.from && isValidJalaliDate(f.from)) conditions.push(sql`${meetings.date} >= ${f.from}`);
   if (f.to && isValidJalaliDate(f.to)) conditions.push(sql`${meetings.date} <= ${f.to}`);
   const words = normalizeForSearch(f.q).replace(/\s+/g, ' ').trim().split(' ').filter(Boolean);
-  for (const w of words) conditions.push(ilike(meetings.searchText, `%${w.replace(/[%_\\]/g, (c) => `\\${c}`)}%`));
-  // A line of text around the first word found, cut in the database so the whole text never travels.
+  for (const w of words) {
+    const pattern = `%${w.replace(/[%_\\]/g, (c) => `\\${c}`)}%`;
+    conditions.push(or(ilike(meetings.searchText, pattern), ilike(meetings.scanText, pattern)));
+  }
+  // A line of text around the first word found, cut in the database so the whole text never travels. What was
+  // written in the portal comes first; the words of a file only when the word is not there.
   const first = words[0] ?? '';
-  const at = sql<number>`strpos(${meetings.searchText}, ${first})`;
+  const written = sql<number>`strpos(${meetings.searchText}, ${first})`;
+  const inFile = sql<boolean>`${written} = 0`;
+  const source = sql`(case when ${inFile} then coalesce(${meetings.scanText}, '') else ${meetings.searchText} end)`;
+  const at = sql<number>`strpos(${source}, ${first})`;
   const picked = await db
-    .select({ ...MEETING_LIGHT, around: first ? sql<string>`substring(${meetings.searchText} from greatest(1, ${at} - 40) for ${first.length + 140})` : sql<string>`''`, aroundAt: first ? at : sql<number>`0` })
+    .select({ ...MEETING_LIGHT, around: first ? sql<string>`substring(${source} from greatest(1, ${at} - 40) for ${first.length + 140})` : sql<string>`''`, aroundAt: first ? at : sql<number>`0`, inFile: first ? inFile : sql<boolean>`false` })
     .from(meetings)
     .where(and(...conditions))
     .orderBy(desc(meetings.date), desc(meetings.createdAt))
     .limit(f.limit);
-  const found = picked.map((m) => ({ ...m, revisions: [], searchText: '', screen: null }) as MeetingRow & { around: string; aroundAt: number });
+  const found = picked.map((m) => ({ ...m, revisions: [], searchText: '', scanText: null, screen: null }) as MeetingRow & { around: string; aroundAt: number; inFile: boolean });
   const s = await loadMeetingSettings();
   const involvement = await involvementsOf(viewer.id, found);
   const accessById = new Map(found.map((m) => [m.id, accessOf(viewer, m, involvement.get(m.id)!, s)]));
@@ -941,6 +948,8 @@ export async function listMeetings(viewer: SessionUser, f: z.infer<typeof listSc
         late: m.status === 'final' ? own.filter((c) => actionOpen(c.status) && c.dueDate && c.dueDate < today).length : 0,
       },
       snippet: snippet(m),
+      // The line comes from an attached file, not from the minutes.
+      snippetFromFile: Boolean(m.inFile && !readable.has(m.id) && m.aroundAt > 0),
       myApproval: me?.approval ?? 'none',
       startTime: m.startTime,
       invited: Boolean(m.invitedAt),
@@ -977,7 +986,7 @@ export async function searchMeetingsFor(viewer: SessionUser, q: string) {
     })
     .slice(0, 8);
   return {
-    meetings: found.map((m) => ({ id: m.id, number: m.number, title: m.title, date: m.date, status: m.status, snippet: m.snippet })),
+    meetings: found.map((m) => ({ id: m.id, number: m.number, title: m.title, date: m.date, status: m.status, snippet: m.snippet, snippetFromFile: m.snippetFromFile })),
     actions: actions.map((a) => ({ id: a.id, decision: shorten(a.decision, 140), status: a.status, dueDate: a.dueDate, meeting: a.number || a.title })),
   };
 }
@@ -1219,6 +1228,8 @@ const settingsSchema = z.object({
   ocrMaxPages: z.number().int().min(1).max(200).default(DEFAULT_MEETING_SETTINGS.ocrMaxPages),
   ocrDpi: z.number().int().min(100).max(600).default(DEFAULT_MEETING_SETTINGS.ocrDpi),
   ocrPageTimeout: z.number().int().min(10).max(900).default(DEFAULT_MEETING_SETTINGS.ocrPageTimeout),
+  ocrMinConfidence: z.number().int().min(0).max(95).default(DEFAULT_MEETING_SETTINGS.ocrMinConfidence),
+  ocrMinSure: z.number().int().min(0).max(95).default(DEFAULT_MEETING_SETTINGS.ocrMinSure),
   digestEnabled: z.boolean().default(true),
   digestWeekday: z.number().int().min(0).max(6).default(0),
   digestHour: z.number().int().min(0).max(23).default(8),

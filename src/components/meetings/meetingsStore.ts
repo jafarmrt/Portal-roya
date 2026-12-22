@@ -38,6 +38,8 @@ export interface MeetingListItem {
   updatedAt: string;
   actions: { total: number; open: number; done: number; late: number };
   snippet: string;
+  /** The snippet comes from an attached file (a scan), not from the minutes. */
+  snippetFromFile: boolean;
   myApproval: Approval;
   startTime: string | null;
   invited: boolean;
@@ -89,7 +91,7 @@ export interface ActionRow extends ActionOwnerView {
   meeting: { id: string; number: string; title: string; date: string | null; kind: MeetingKind; secretary: MeetingPerson | null };
 }
 
-export interface MeetingDetail extends Omit<MeetingListItem, 'actions' | 'snippet' | 'myApproval' | 'startTime' | 'invited' | 'toRead'> {
+export interface MeetingDetail extends Omit<MeetingListItem, 'actions' | 'snippet' | 'snippetFromFile' | 'myApproval' | 'startTime' | 'invited' | 'toRead'> {
   agenda: string;
   place: string;
   startTime: string | null;

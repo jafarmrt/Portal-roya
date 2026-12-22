@@ -136,7 +136,7 @@ export const MeetingsList: React.FC<{ filters: MeetingFilters; onFilters: (f: Me
                     )}
                     {m.imported && <span className={`${pill} bg-stone-100 text-stone-700`}>از سوابق</span>}
                   </div>
-                  {m.snippet && <p className="text-xs text-ink-soft bg-surface rounded-lg px-2 py-1 truncate">{m.snippet}</p>}
+                  {m.snippet && <p className="text-xs text-ink-soft bg-surface rounded-lg px-2 py-1 truncate">{m.snippetFromFile && <b className="text-muted">در متن پیوست: </b>}{toPersianDigits(m.snippet)}</p>}
                 </button>
                 {m.secretary && (
                   <div className="px-4 pb-3">

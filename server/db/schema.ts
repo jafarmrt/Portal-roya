@@ -2378,8 +2378,10 @@ export const meetings = pgTable(
     sentAt: timestamp('sent_at', { withTimezone: true }),
     finalizedAt: timestamp('finalized_at', { withTimezone: true }),
     files: jsonb('files').$type<MeetingFile[]>().notNull().default([]),
-    // Everything a search looks through, normalized (shared/search.ts).
+    // Everything written in the meeting, normalized for search (shared/search.ts).
     searchText: text('search_text').notNull().default(''),
+    /** The words read from its files (scans above all), normalized; null until the meeting is written for search. */
+    scanText: text('scan_text'),
     importId: text('import_id').references(() => meetingImports.id, { onDelete: 'set null' }),
     seriesId: text('series_id').references(() => meetingSeries.id, { onDelete: 'set null' }),
     /** The attendees were invited (the meeting is on their calendars); null for minutes of a meeting held without one. */
@@ -2593,9 +2595,11 @@ export const meetingFileTexts = pgTable(
     fileName: text('file_name').notNull().default(''),
     status: text('status').$type<FileTextStatus>().notNull().default('pending'),
     source: text('source').$type<FileTextSource>().notNull().default(''),
-    // As read, for people to look at; the meeting's search text holds it normalized.
+    // As read, for people to look at; the meeting's `scan_text` holds it normalized.
     text: text('text').notNull().default(''),
     pages: integer('pages').notNull().default(0),
+    /** Scans: percent of the words read with certainty; null when the file is not a scan, or was read before v3.33. */
+    quality: integer('quality'),
     error: text('error').notNull().default(''),
     attempts: integer('attempts').notNull().default(0),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
