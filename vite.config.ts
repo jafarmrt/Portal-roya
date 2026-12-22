@@ -1,6 +1,8 @@
 import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
 import { randomBytes } from 'node:crypto';
+import { readdirSync, readFileSync } from 'node:fs';
+import path from 'node:path';
 import { defineConfig, type Plugin } from 'vite';
 
 /**
@@ -23,8 +25,39 @@ function buildId(): Plugin {
   };
 }
 
+/**
+ * The files pdf.js fetches by name while it draws a PDF (src/components/common/PdfViewer.tsx): character maps,
+ * the standard fonts a PDF may leave out, and the JavaScript decoders of scanned pictures. Their folder carries
+ * the version of pdf.js, because the server lets browsers keep files for a week.
+ */
+function pdfjsAssets(): Plugin {
+  const root = path.resolve('node_modules/pdfjs-dist');
+  const { version } = JSON.parse(readFileSync(path.join(root, 'package.json'), 'utf8')) as { version: string };
+  const base = `pdfjs-${version}/`;
+  const files = ['cmaps', 'standard_fonts', 'wasm'].flatMap((dir) =>
+    readdirSync(path.join(root, dir))
+      .filter((name) => dir !== 'wasm' || name.endsWith('_nowasm_fallback.js') || name.startsWith('LICENSE'))
+      .map((name) => `${dir}/${name}`),
+  );
+  return {
+    name: 'roya-pdfjs-assets',
+    config: () => ({ define: { __PDFJS_ASSETS__: JSON.stringify(base) } }),
+    configureServer(server) {
+      server.middlewares.use(`/${base}`, (req, res, next) => {
+        const file = files.find((f) => `/${f}` === req.url?.split('?')[0]);
+        if (!file) return next();
+        res.setHeader('Content-Type', file.endsWith('.js') ? 'text/javascript' : 'application/octet-stream');
+        res.end(readFileSync(path.join(root, file)));
+      });
+    },
+    generateBundle() {
+      for (const file of files) this.emitFile({ type: 'asset', fileName: base + file, source: readFileSync(path.join(root, file)) });
+    },
+  };
+}
+
 export default defineConfig({
-  plugins: [react(), tailwindcss(), buildId()],
+  plugins: [react(), tailwindcss(), buildId(), pdfjsAssets()],
   build: {
     chunkSizeWarningLimit: 700,
   },

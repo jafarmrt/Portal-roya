@@ -1,7 +1,7 @@
 {
   "name": "roya-portal",
   "private": true,
-  "version": "3.34.0",
+  "version": "3.35.0",
   "type": "module",
   "scripts": {
     "dev": "tsx watch --clear-screen=false --ignore 'src/**' server/index.ts",
@@ -37,6 +37,7 @@
     "mssql": "~12.7.14",
     "multer": "^2.5.0",
     "nodemailer": "^10.2.1",
+    "pdfjs-dist": "^6.5.438",
     "pg": "^8.22.0",
     "qrcode": "^1.5.4",
     "react": "^19.0.1",
