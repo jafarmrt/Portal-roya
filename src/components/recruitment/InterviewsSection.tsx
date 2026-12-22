@@ -26,9 +26,9 @@ import {
   verdictLabel,
   VERDICTS,
 } from '../../../shared/candidates';
-import { recruitmentChanged } from './recruitmentStore';
+import { recruitmentChanged, waitingNames } from './recruitmentStore';
 import { type ApplicationInterviews, type InterviewView, useApplicationInterviews } from './candidatesStore';
-import { PeoplePicker } from './parts';
+import { InPlaceOf, PeoplePicker } from './parts';
 
 async function send(method: 'post' | 'put', url: string, body: unknown, done: string) {
   try {
@@ -239,7 +239,7 @@ const InterviewCard: React.FC<{ interview: InterviewView; applicationId: string;
 };
 
 /** F-HR-003 «نظر نهایی»: hire, do not hire, or the waiting list. */
-const DecideBox: React.FC<{ applicationId: string; data: ApplicationInterviews }> = ({ applicationId, data }) => {
+const DecideBox: React.FC<{ applicationId: string; myId: string; data: ApplicationInterviews }> = ({ applicationId, myId, data }) => {
   const id = useId();
   const [comment, setComment] = useState('');
   const [busy, setBusy] = useState(false);
@@ -254,6 +254,7 @@ const DecideBox: React.FC<{ applicationId: string; data: ApplicationInterviews }
       <h3 className="text-sm font-black text-ink flex items-center gap-1.5">
         <Gavel className="w-4 h-4" /> تصمیم نهایی {data.grade === 1 ? '(ردهٔ ۱)' : '(ردهٔ ۲)'}
       </h3>
+      <InPlaceOf name={data.deciders.find((p) => p.id === myId)?.for} />
       <div>
         <label htmlFor={`${id}-comment`} className={labelClass}>توضیح <span className="font-normal text-faint">(برای عدم تأیید الزامی است)</span></label>
         <textarea id={`${id}-comment`} value={comment} onChange={(e) => setComment(e.target.value)} maxLength={REASON_MAX} rows={2} className={inputClass} />
@@ -325,7 +326,7 @@ export const InterviewsSection: React.FC<{ applicationId: string; myId: string }
   if (!data) return null;
   const toDecision = async () => {
     setBusy(true);
-    await send('post', `/api/recruitment/applications/${applicationId}/to-decision`, {}, `برای تصمیم نهایی نزد ${data.deciders.map((d) => d.name).join('، ') || 'تصمیم‌گیرنده'} رفت.`);
+    await send('post', `/api/recruitment/applications/${applicationId}/to-decision`, {}, `برای تصمیم نهایی نزد ${waitingNames(data.deciders) || 'تصمیم‌گیرنده'} رفت.`);
     setBusy(false);
   };
   if (data.interviews.length === 0 && !data.can.schedule && !data.decision && !data.hire) return null;
@@ -362,7 +363,7 @@ export const InterviewsSection: React.FC<{ applicationId: string; myId: string }
           {data.decision.comment && <span className="block text-xs text-muted">«{data.decision.comment}»</span>}
         </p>
       )}
-      {data.can.decide && <DecideBox applicationId={applicationId} data={data} />}
+      {data.can.decide && <DecideBox applicationId={applicationId} myId={myId} data={data} />}
       {data.can.hire && <HireForm applicationId={applicationId} probationMonths={data.plan?.probationMonths} />}
       {data.hire && (
         <p className="text-sm text-emerald-900 flex items-center gap-1.5">

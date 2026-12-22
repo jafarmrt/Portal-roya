@@ -75,6 +75,8 @@ export interface MeetingView {
   approvedBy: string;
   approvedAt: string | null;
   chair: NamedPerson | null;
+  /** Whom the approval waits on: the chair, and their substitute while they are away. */
+  waitingOn: NamedPerson[];
   updatedAt: string;
   can: { edit: boolean; submit: boolean; decide: boolean; remove: boolean };
 }

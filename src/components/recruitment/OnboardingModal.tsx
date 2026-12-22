@@ -27,11 +27,11 @@ import {
   type Responsible,
   RESPONSIBLES,
 } from '../../../shared/onboarding';
-import { recruitmentChanged } from './recruitmentStore';
+import { recruitmentChanged, useCloseWhenGone } from './recruitmentStore';
 import { type OnboardingDetail, type OnboardingItemView, useOnboardingPlan, useProbationReview } from './onboardingStore';
 import { ProbationSection, ReviewSheet } from './ProbationSection';
 import { PersonSelect } from './HiringPlanPanel';
-import { PeoplePicker } from './parts';
+import { InPlaceOf, PeoplePicker } from './parts';
 
 // Phase 3: one colleague's onboarding plan (F-HR-033): who does what by when, the documents to bring
 // (F-HR-002), the letter to the unit (F-HR-007), the colleague's concerns, and its history.
@@ -355,6 +355,7 @@ const Decision: React.FC<{ plan: OnboardingDetail }> = ({ plan }) => {
   return (
     <section className="p-3 rounded-2xl border border-amber-300 bg-amber-50 space-y-2">
       <p className="text-sm font-bold text-ink">این برنامه منتظر تأیید شماست.</p>
+      <InPlaceOf name={plan.approvesInPlaceOf} />
       <textarea aria-label="نظر" rows={2} value={comment} maxLength={NOTE_MAX} onChange={(e) => setComment(e.target.value)} placeholder="نظر (برای برگشت لازم است)" className={inputClass} />
       <div className="flex gap-2">
         <button type="button" onClick={() => act(`/api/recruitment/onboarding/${plan.id}/decision`, { decision: 'approve', comment }, 'برنامه تأیید شد.')} className={primaryButtonClass}>
@@ -468,7 +469,8 @@ const IntroSheet: React.FC<{ plan: OnboardingDetail }> = ({ plan }) => (
 // ---- The modal ----
 
 export const OnboardingModal: React.FC<{ id: string; onClose: () => void }> = ({ id, onClose }) => {
-  const { data: plan, error } = useOnboardingPlan(id);
+  const { data: plan, error, gone } = useOnboardingPlan(id);
+  useCloseWhenGone(gone, plan, onClose);
   // Phase 4: HR and the CEO read the review from the start; a reviewer once it opens.
   const reviewReadable = Boolean(plan?.review) && (plan?.can.full || plan?.review?.status !== 'none');
   const { data: review } = useProbationReview(reviewReadable ? id : null);

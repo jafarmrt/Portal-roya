@@ -23,8 +23,9 @@ import {
   type Verdict,
   verdictLabel,
 } from '../../../shared/candidates';
-import { recruitmentChanged } from './recruitmentStore';
+import { recruitmentChanged, useCloseWhenGone } from './recruitmentStore';
 import { type AccessLogEntry, type ApplicationDetail, fileUrl, useApplicationDetail } from './candidatesStore';
+import { InPlaceOf } from './parts';
 import { ApplicationStatusPill, formatSize, ReviewPill, ScreeningPill } from './candidateParts';
 import { InterviewsSection } from './InterviewsSection';
 import { OrgResumeSection } from './OrgResumeSection';
@@ -320,7 +321,8 @@ const AccessLog: React.FC<{ candidateId: string }> = ({ candidateId }) => {
 
 /** One candidate in one post: details, files, what HR or the unit's head can do now, and the history. */
 export const ApplicationModal: React.FC<{ id: string; onClose: () => void }> = ({ id, onClose }) => {
-  const { data: detail, error } = useApplicationDetail(id);
+  const { data: detail, error, gone } = useApplicationDetail(id);
+  useCloseWhenGone(gone, detail, onClose);
   const { currentUser } = usePortal();
   const [editing, setEditing] = useState(false);
   const [showLog, setShowLog] = useState(false);
@@ -385,6 +387,7 @@ export const ApplicationModal: React.FC<{ id: string; onClose: () => void }> = (
           )}
 
           {detail.can.screen && <ScreenBox detail={detail} />}
+          {detail.can.review && <InPlaceOf name={detail.reviewsInPlaceOf} />}
           {detail.can.review && <ReviewBox detail={detail} />}
           {(detail.can.stage || (detail.can.status && !detail.can.screen)) && <ProgressBox detail={detail} />}
 

@@ -96,6 +96,7 @@ import type { FormBook } from '../processForms.js';
 import { fullName } from '../serializers.js';
 import { ensureSettings } from '../settings.js';
 import { caseWaitingItems } from './hrCases.js';
+import { loadRecruitmentSettings } from './recruitment.js';
 
 // «اداری و منابع انسانی»: the forms colleagues send, their approval chains, and the advance list HR sends
 // to finance. Everyone who sees the part may send its forms; a request is read only by the people it is
@@ -854,6 +855,9 @@ hrRouter.get(
     const items = [...(await waitingItems(access)), ...(await caseWaitingItems(viewer))].sort((a, b) => a.since.localeCompare(b.since));
     const today = toJalali(new Date());
     const portal = await ensureSettings();
+    // Approvers of recruitment's stages name their substitute in the same inbox.
+    const { committees } = await loadRecruitmentSettings();
+    const approves = [...access.org.ceoIds, committees.technical.chairId, committees.high.chairId].includes(viewer.id);
     // The person's own requests still on their way, for the dashboard card.
     const own = await db
       .select()
@@ -867,7 +871,7 @@ hrRouter.get(
       canPrepareList: access.seesAll,
       canBuildForms: can(viewer, 'forms.manage') || access.hrManager,
       seesLists: seesLists(access),
-      approver: access.hrManager || access.financeManager || access.payer || access.headed.length > 0 || access.deputyOf.length > 0 || access.standsFor.length > 0,
+      approver: approves || access.hrManager || access.financeManager || access.payer || access.headed.length > 0 || access.deputyOf.length > 0 || access.standsFor.length > 0,
       waiting: items.length,
       items: items.slice(0, 20),
       forms: {

@@ -54,7 +54,7 @@ export const DelegationModal: React.FC<{ forOthers: boolean; onClose: () => void
   return (
     <Modal
       title={forOthers ? 'جانشین برای یک همکار' : 'جانشین من در مرخصی'}
-      subtitle="در این روزها هر چه منتظر تأیید است در کارتابل جانشین هم می‌آید؛ هر دو می‌توانند اقدام کنند."
+      subtitle="در این روزها هر چه منتظر تأیید است به جانشین هم می‌رسد، در همین کارتابل و در «جذب و استخدام»؛ هر دو می‌توانند اقدام کنند."
       icon={<UserRoundCheck className="w-5 h-5" />}
       onClose={onClose}
       footer={
@@ -121,7 +121,7 @@ export const DelegationBar: React.FC = () => {
         <p key={d.id} className="flex items-start gap-2 p-3 rounded-xl bg-sky-50 text-sky-950 text-sm">
           <UserRoundCheck className="w-4 h-4 shrink-0 mt-0.5" />
           <span>
-            جانشین <b>{d.person.name}</b> هستید ({days(d)}). کارهای او هم در همین کارتابل است و تأیید شما «به جانشینی از {d.person.name}» ثبت می‌شود.
+            جانشین <b>{d.person.name}</b> هستید ({days(d)}). کارهای او هم در همین کارتابل و در «جذب و استخدام» است و تأیید شما «به جانشینی از {d.person.name}» ثبت می‌شود.
             {d.note && <span className="block text-xs text-sky-900">«{d.note}»</span>}
           </span>
         </p>

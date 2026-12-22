@@ -5,7 +5,7 @@ import { applications, onboardingItems, onboardingPlans, notifications } from '.
 import { processOnboardingReminders } from '../server/routes/onboarding';
 import { toJalali } from '../shared/jalali';
 import { DEFAULT_TEMPLATE, probationEndOf } from '../shared/onboarding';
-import { createEmployee, resetDatabase, setupAdmin } from './helpers';
+import { createEmployee, resetDatabase, setupAdmin, workMorning } from './helpers';
 
 type Agent = Awaited<ReturnType<typeof setupAdmin>>;
 type Person = Awaited<ReturnType<typeof createEmployee>>;
@@ -171,9 +171,8 @@ describe('«جذب و استخدام» 3: the onboarding plan', () => {
     expect(forNewcomer.concerns[0]).toMatchObject({ text: 'هنوز میز ندارم.', answer: 'فردا تحویل می‌شود.' });
   });
 
-  it('reminds late items once, and a week before the probation ends', async () => {
-    const morning = new Date();
-    morning.setHours(10, 0, 0, 0);
+  it('reminds late items again every few working days, and a week before the probation ends', async () => {
+    const morning = await workMorning(1);
     await db.update(onboardingItems).set({ dueDate: day(-3) }).where(eq(onboardingItems.planId, planId));
     const early = new Date(morning);
     early.setHours(6);
@@ -181,6 +180,8 @@ describe('«جذب و استخدام» 3: the onboarding plan', () => {
     const first = await processOnboardingReminders(morning);
     expect(first).toBeGreaterThan(0);
     expect(await processOnboardingReminders(morning)).toBe(0);
+    expect(await processOnboardingReminders(await workMorning(2))).toBe(0);
+    expect(await processOnboardingReminders(await workMorning(3))).toBe(first);
     await db.update(onboardingPlans).set({ probationEnd: day(5) }).where(eq(onboardingPlans.id, planId));
     await processOnboardingReminders(morning);
     const [plan] = await db.select().from(onboardingPlans).where(eq(onboardingPlans.id, planId));

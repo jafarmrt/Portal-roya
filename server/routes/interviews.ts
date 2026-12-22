@@ -2,7 +2,6 @@ import { and, arrayContains, asc, desc, eq, inArray, isNull, ne } from 'drizzle-
 import { Router } from 'express';
 import { z } from 'zod';
 import {
-  decidersOf,
   DURATION_MAX,
   DURATION_MIN,
   givesVerdict,
@@ -32,7 +31,9 @@ import type { SessionUser } from '../auth.js';
 import { fullName } from '../serializers.js';
 import { addEvent, handles, requireHandler, requireOpenPost, serializeAll, visibleApplication } from './candidates.js';
 import { planDecider, planDefaults } from '../hiringPlan.js';
-import { type Access, accessOf, activePeople, type People, shorten, titleOf } from './recruitment.js';
+import { standingNote, withStanding, withSubstitutes } from '../processEngine.js';
+import { finalDeciders } from '../recruitmentWaiting.js';
+import { type Access, accessOf, activePeople, namedWaiting, type People, seesRequest, shorten, signs, titleOf } from './recruitment.js';
 import { createPlanForHire } from './onboarding.js';
 
 // «جذب و استخدام», phase 2.2: the interviews of a candidate (on the portal calendar of their interviewers),
@@ -46,8 +47,6 @@ type RequestRow = typeof staffingRequests.$inferSelect;
 type ApplicationRow = typeof applications.$inferSelect;
 type InterviewRow = typeof interviews.$inferSelect;
 type ResultRow = typeof interviewResults.$inferSelect;
-
-export { decidersOf };
 
 /** The psychologist's result is for HR's manager and the CEO / deputy CEO, besides the psychologist. */
 const seesPsych = (access: Access) =>
@@ -271,10 +270,6 @@ const serializeResult = (x: ResultRow) => ({
   updatedAt: x.updatedAt.toISOString(),
 });
 
-/** Whether the viewer sees the request itself (not only the candidates they interview). */
-const seesUnit = (access: Access, r: RequestRow) =>
-  access.seesAll || access.committees.length > 0 || r.requesterId === access.viewer.id || access.headed.includes(r.department) || access.deputyOf.includes(r.department);
-
 /** A candidate's interviews with the results this viewer may read, the final decision and the hire. */
 interviewsRouter.get(
   '/recruitment/applications/:id/interviews',
@@ -287,7 +282,7 @@ interviewsRouter.get(
     const results = rows.length
       ? await db.select().from(interviewResults).where(inArray(interviewResults.interviewId, rows.map((i) => i.id))).orderBy(asc(interviewResults.createdAt))
       : [];
-    const unit = seesUnit(access, r);
+    const unit = seesRequest(access, r);
     const [decided] = await db
       .select()
       .from(recruitmentEvents)
@@ -295,7 +290,7 @@ interviewsRouter.get(
       .orderBy(desc(recruitmentEvents.id))
       .limit(1);
     const handler = handles(viewer);
-    const deciders = (await decidersFor(access, r)).filter((id) => people.has(id));
+    const deciders = await decidersFor(access, r);
     const open = r.status === 'approved';
     const interviewable = open && a.status === 'active' && a.managerReview === 'approved' && a.stage !== 'decision' && a.stage !== 'hired';
     res.json({
@@ -322,14 +317,14 @@ interviewsRouter.get(
         ? { verdict: a.finalDecision, label: verdictLabel(a.finalDecision), by: decided?.actorName ?? '', at: a.decidedAt?.toISOString() ?? null, comment: unit ? (decided?.comment ?? '') : '' }
         : null,
       hire: a.status === 'hired' ? { startDate: a.hireStartDate, probationMonths: a.probationMonths, degreeVerified: a.degreeVerified } : null,
-      deciders: deciders.map((id) => ({ id, name: fullName(people.get(id)!) })),
+      deciders: namedWaiting(access, people, deciders),
       grade: r.grade ?? r.proposedGrade,
       /** The approved hiring plan's interviewers, psychologist and probation, offered as defaults. */
       plan: handler ? await planDefaults(r.id) : null,
       can: {
         schedule: handler && interviewable,
         toDecision: handler && interviewable && rows.some((i) => i.status === 'done'),
-        decide: deciders.includes(viewer.id) && open && a.stage === 'decision' && a.status === 'active' && !a.finalDecision,
+        decide: signs(access, deciders) && open && a.stage === 'decision' && a.status === 'active' && !a.finalDecision,
         hire: handler && open && a.status === 'active' && a.finalDecision === 'approve',
       },
     });
@@ -387,8 +382,7 @@ interviewsRouter.post(
     requireInterviewable(a);
     const [done] = await db.select({ id: interviews.id }).from(interviews).where(and(eq(interviews.applicationId, a.id), eq(interviews.status, 'done'))).limit(1);
     if (!done) throw new HttpError(409, 'دست‌کم یک مصاحبه باید با نتیجهٔ کامل انجام شده باشد.');
-    const people = await activePeople();
-    const reachable = (await decidersFor(access, r)).filter((id) => people.has(id));
+    const reachable = withSubstitutes(access.engine, await decidersFor(access, r));
     if (reachable.length === 0) {
       throw new HttpError(400, (r.grade ?? r.proposedGrade) === 1 ? 'تأییدکنندهٔ نهایی (مدیرعامل / قائم‌مقام) در تنظیمات جذب تعیین نشده است.' : 'مدیر منابع انسانی در تنظیمات جذب تعیین نشده است.');
     }
@@ -425,7 +419,7 @@ const decideSchema = z.object({
  * Records the final decision on a candidate waiting for it, tells HR and the requester, and returns the
  * updated application, or null when it is no longer waiting (decided meanwhile, withdrawn, …).
  */
-export async function applyDecision(a: ApplicationRow, c: { fullName: string }, r: RequestRow, actor: SessionUser, decision: Verdict, comment: string) {
+export async function applyDecision(a: ApplicationRow, c: { fullName: string }, r: RequestRow, actor: SessionUser, decision: Verdict, comment: string, note = '') {
   const now = new Date();
   const [row] = await db
     .update(applications)
@@ -440,7 +434,7 @@ export async function applyDecision(a: ApplicationRow, c: { fullName: string }, 
     .where(and(eq(applications.id, a.id), eq(applications.stage, 'decision'), eq(applications.status, 'active'), isNull(applications.finalDecision)))
     .returning();
   if (!row) return null;
-  await addEvent(a.id, actor, 'decided', { value: decision, comment });
+  await addEvent(a.id, actor, 'decided', { value: decision, comment: withStanding(note, comment) });
   const [sent] = await db
     .select({ actorId: recruitmentEvents.actorId })
     .from(recruitmentEvents)
@@ -461,12 +455,7 @@ export async function applyDecision(a: ApplicationRow, c: { fullName: string }, 
 }
 
 /** Who may take the final decision on this post: by its grade, and the high committee's chair where its plan says so. */
-export async function decidersFor(access: Access, r: RequestRow) {
-  const ids = [...decidersOf(access.settings, r)];
-  const chair = access.settings.committees.high.chairId;
-  if (chair && (await planDecider(r.id)) === 'committee') ids.push(chair);
-  return [...new Set(ids)];
-}
+const decidersFor = async (access: Access, r: RequestRow) => finalDeciders(access.settings, r, (await planDecider(r.id)) === 'committee');
 
 /** F-HR-003 «نظر نهایی»: hire, do not hire, or the waiting list. */
 interviewsRouter.post(
@@ -476,11 +465,12 @@ interviewsRouter.post(
     const access = await accessOf(viewer);
     const { a, c, r } = await visibleApplication(access, req.params.id);
     requireOpenPost(r);
-    if (!(await decidersFor(access, r)).includes(viewer.id)) throw new HttpError(403, 'تصمیم نهایی با مدیرعامل / قائم‌مقام (ردهٔ ۱) یا مدیر منابع انسانی (ردهٔ ۲) است.');
+    const deciders = await decidersFor(access, r);
+    if (!signs(access, deciders)) throw new HttpError(403, 'تصمیم نهایی با مدیرعامل / قائم‌مقام (ردهٔ ۱) یا مدیر منابع انسانی (ردهٔ ۲) است.');
     if (a.stage !== 'decision' || a.status !== 'active' || a.finalDecision) throw new HttpError(409, 'این پرونده منتظر تصمیم نهایی نیست.');
     const input = parse(decideSchema, req.body);
     if (input.decision === 'reject' && !input.comment) throw new HttpError(400, 'علت را بنویسید؛ در ممیزی لازم است.');
-    const row = await applyDecision(a, c, r, viewer, input.decision, input.comment);
+    const row = await applyDecision(a, c, r, viewer, input.decision, input.comment, standingNote(access.engine, viewer.id, deciders));
     if (!row) throw new HttpError(409, 'وضعیت این متقاضی همین حالا عوض شد. صفحه را تازه کنید.');
     broadcastChange('recruitment');
     const [out] = await serializeAll(access, [{ a: row, c, r }]);

@@ -64,6 +64,8 @@ export interface OnboardingDetail extends OnboardingSummary {
   items: OnboardingItemView[];
   concerns: { id: string; text: string; byName: string; at: string; answer: string; answeredBy: string; answeredAt: string | null }[];
   events: { id: number; action: OnboardingAction; actorName: string; comment: string; at: string }[];
+  /** Whose place this person takes in approving the plan, when they are a substitute. */
+  approvesInPlaceOf: string;
   can: { edit: boolean; submit: boolean; decide: boolean; finish: boolean; cancel: boolean; reopen: boolean; concern: boolean; answer: boolean; full: boolean };
 }
 
@@ -104,9 +106,10 @@ export interface ProbationReviewView {
   extendedMonths: number;
   probationEnd: string;
   extensionRoom: number;
-  roles: { role: ReviewerRole; people: NamedPerson[]; mine: boolean; canWrite: boolean; review: ProbationReviewEntry | null }[];
+  roles: { role: ReviewerRole; people: NamedPerson[]; mine: boolean; canWrite: boolean; inPlaceOf: string; /** Written, but not for this reader. */ hidden: boolean; review: ProbationReviewEntry | null }[];
   missing: ReviewerRole[];
   decisions: { round: number; outcome: Outcome; extendMonths: number | null; contractType: ContractType | null; contractMonths: number | null; comment: string; decidedByName: string; at: string }[];
+  decidesInPlaceOf: string;
   can: { open: boolean; send: boolean; decide: boolean; reopen: boolean };
 }
 

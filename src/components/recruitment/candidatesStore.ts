@@ -15,7 +15,7 @@ import type {
   Verdict,
 } from '../../../shared/candidates';
 import type { RequestStatus } from '../../../shared/recruitment';
-import { useLive } from './recruitmentStore';
+import { type NamedPerson, useLive } from './recruitmentStore';
 
 export interface ApplicationView {
   id: string;
@@ -63,6 +63,8 @@ export interface ApplicationDetail extends Omit<ApplicationView, 'files'> {
   events: ApplicationEventView[];
   others: { id: string; number: string; jobTitle: string; department: string; stage: ApplicationStage; status: ApplicationStatus }[];
   sources: string[];
+  /** Whose place this person takes in reviewing the resume, when they are a substitute. */
+  reviewsInPlaceOf: string;
   can: { edit: boolean; screen: boolean; review: boolean; stage: boolean; status: boolean; files: boolean; accessLog: boolean };
 }
 
@@ -129,7 +131,7 @@ export interface ApplicationInterviews {
   interviews: InterviewView[];
   decision: { verdict: Verdict; label: string; by: string; at: string | null; comment: string } | null;
   hire: { startDate: string | null; probationMonths: number | null; degreeVerified: boolean } | null;
-  deciders: { id: string; name: string }[];
+  deciders: NamedPerson[];
   grade: 1 | 2;
   /** The approved hiring plan's people and probation, offered as defaults (HR only). */
   plan: { interviewerIds: string[]; psychologistIds: string[]; probationMonths: number; decider: 'ceo' | 'committee' } | null;

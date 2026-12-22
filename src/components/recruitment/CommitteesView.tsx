@@ -5,15 +5,16 @@ import { EmptyState } from '../common/Placeholder';
 import { JalaliDateInput } from '../common/JalaliDateInput';
 import { inputClass, labelClass, Modal, primaryButtonClass, secondaryButtonClass } from '../common/Modal';
 import { Letterhead, PrintPortal } from '../common/PrintSheet';
+import { usePortal } from '../../context/PortalContext';
 import { api, errorMessage } from '../../lib/api';
 import { formatDateTime, toPersianDigits } from '../../lib/jalali';
 import { REASON_MAX, type Verdict, verdictLabel, VERDICTS } from '../../../shared/candidates';
 import { type CommitteeId, committeeLabel, GUESTS_MAX, MINUTES_STATUS_LABELS, MINUTES_TEXT_MAX, type MinutesStatus } from '../../../shared/hiring';
 import { COMMENT_MAX } from '../../../shared/recruitment';
-import { recruitmentChanged, useRequestList } from './recruitmentStore';
+import { recruitmentChanged, useRequestList, waitingNames } from './recruitmentStore';
 import { useRequestApplications } from './candidatesStore';
 import { type CommitteeView, type MeetingView, useCommittees } from './hiringStore';
-import { PeoplePicker } from './parts';
+import { InPlaceOf, PeoplePicker } from './parts';
 
 const TONES: Record<MinutesStatus, string> = {
   draft: 'bg-stone-200 text-stone-700',
@@ -230,6 +231,7 @@ const MinutesSheet: React.FC<{ m: MeetingView }> = ({ m }) => (
 );
 
 const MeetingCard: React.FC<{ m: MeetingView; onEdit: () => void; onPrint: () => void }> = ({ m, onEdit, onPrint }) => {
+  const { currentUser } = usePortal();
   const [comment, setComment] = useState('');
   const [busy, setBusy] = useState(false);
   const act = async (fn: () => Promise<unknown>, done: string) => {
@@ -273,8 +275,10 @@ const MeetingCard: React.FC<{ m: MeetingView; onEdit: () => void; onPrint: () =>
         </ul>
       )}
       {m.status === 'returned' && m.returnNote && <p className="text-xs font-bold text-orange-800">برگشت رئیس کمیته: «{m.returnNote}»</p>}
+      {m.waitingOn.length > 0 && <p className="text-xs font-bold text-amber-800">منتظر {waitingNames(m.waitingOn)}</p>}
       {m.can.decide && (
         <div className="p-3 rounded-xl bg-amber-50 space-y-2">
+          <InPlaceOf name={m.waitingOn.find((p) => p.id === currentUser?.id)?.for} />
           <label className="sr-only" htmlFor={`note-${m.id}`}>نظر رئیس کمیته</label>
           <input id={`note-${m.id}`} placeholder="برای برگشت بنویسید چه چیزی اصلاح شود" value={comment} onChange={(e) => setComment(e.target.value)} maxLength={COMMENT_MAX} className={inputClass} />
           <div className="flex gap-2">
