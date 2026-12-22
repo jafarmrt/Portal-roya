@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { RECRUITMENT_EVENT, usePortal } from '../../context/PortalContext';
 import { api } from '../../lib/api';
-import type { ApprovalStep, EventAction, FinalRule, Grade, RecruitmentSettings, RequestOrigin, RequestStatus } from '../../../shared/recruitment';
+import type { Decision, EventAction, FinalRule, Grade, RecruitmentSettings, RequestOrigin, RequestStatus } from '../../../shared/recruitment';
 
 export interface RecruitmentSummary {
   canSee: boolean;
@@ -22,11 +22,18 @@ export interface RecruitmentSummary {
 export interface NamedPerson {
   id: string;
   name: string;
+  /** Whose place they take while that person is away. */
+  for?: string;
 }
 
 export interface RequestStepView {
-  step: ApprovalStep;
-  state: 'done' | 'current' | 'later';
+  step: string;
+  label: string;
+  signer: string;
+  hint: string;
+  approveLabel: string;
+  /** Skipped: a step whose condition this request does not meet. */
+  state: 'done' | 'current' | 'later' | 'skipped';
   approvers: NamedPerson[];
   rule: FinalRule;
   approvedBy: string[];
@@ -47,7 +54,10 @@ export interface StaffingRequestView {
   grade: Grade | null;
   status: RequestStatus;
   steps: RequestStepView[];
-  currentStep: ApprovalStep | null;
+  /** The form's steps for the printed sheet; one this unit has nobody for is not present. */
+  formSteps: { step: string; label: string; signer: string; present: boolean }[];
+  currentStep: string | null;
+  currentSigner: string | null;
   stepSince: string;
   waitingOn: NamedPerson[];
   waitingOnMe: boolean;
@@ -61,7 +71,8 @@ export interface StaffingRequestView {
 
 export interface RequestEventView {
   id: number;
-  step: ApprovalStep | null;
+  step: string | null;
+  signer: string | null;
   action: EventAction;
   actorId: string | null;
   actorName: string;
@@ -73,7 +84,11 @@ export interface RequestEventView {
 
 export interface StaffingRequestDetail extends StaffingRequestView {
   events: RequestEventView[];
-  can: { decide: boolean; setGrade: boolean; edit: boolean; cancel: boolean; close: boolean };
+  can: { decide: boolean; decisions: Decision[]; setGrade: boolean; edit: boolean; cancel: boolean; close: boolean };
+}
+
+export interface PathPreview {
+  steps: { step: string; signer: string; approvers: NamedPerson[]; passes: boolean }[];
 }
 
 export interface RequestList {

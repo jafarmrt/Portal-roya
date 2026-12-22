@@ -1,5 +1,5 @@
 {
-  "id": "4044d0d6-39e1-42de-b17a-9fe1e8c0a88b",
+  "id": "e60dedc5-22ed-4097-9383-79c130527fe3",
   "prevId": "f0843a95-f404-458b-86c5-21693b5965c1",
   "version": "7",
   "dialect": "postgresql",
@@ -3698,142 +3698,6 @@
       "checkConstraints": {},
       "isRLSEnabled": false
     },
-    "public.event_honors": {
-      "name": "event_honors",
-      "schema": "",
-      "columns": {
-        "event_id": {
-          "name": "event_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "key": {
-          "name": "key",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "employee_id": {
-          "name": "employee_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "icon": {
-          "name": "icon",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "label": {
-          "name": "label",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "event_name": {
-          "name": "event_name",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "event_date": {
-          "name": "event_date",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "status": {
-          "name": "status",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'waiting'"
-        },
-        "decided_by_id": {
-          "name": "decided_by_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "decided_at": {
-          "name": "decided_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "notified_at": {
-          "name": "notified_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {
-        "event_honors_event_id_special_events_id_fk": {
-          "name": "event_honors_event_id_special_events_id_fk",
-          "tableFrom": "event_honors",
-          "tableTo": "special_events",
-          "columnsFrom": [
-            "event_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "event_honors_employee_id_employees_id_fk": {
-          "name": "event_honors_employee_id_employees_id_fk",
-          "tableFrom": "event_honors",
-          "tableTo": "employees",
-          "columnsFrom": [
-            "employee_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "event_honors_decided_by_id_employees_id_fk": {
-          "name": "event_honors_decided_by_id_employees_id_fk",
-          "tableFrom": "event_honors",
-          "tableTo": "employees",
-          "columnsFrom": [
-            "decided_by_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "set null",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {
-        "event_honors_event_id_key_employee_id_pk": {
-          "name": "event_honors_event_id_key_employee_id_pk",
-          "columns": [
-            "event_id",
-            "key",
-            "employee_id"
-          ]
-        }
-      },
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {},
-      "isRLSEnabled": false
-    },
     "public.event_idea_likes": {
       "name": "event_idea_likes",
       "schema": "",
@@ -6742,6 +6606,19 @@
           "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": false
+        },
+        "form_version": {
+          "name": "form_version",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "signatures": {
+          "name": "signatures",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'{}'::jsonb"
         },
         "form_code": {
           "name": "form_code",
@@ -13816,12 +13693,6 @@
           "primaryKey": false,
           "notNull": false
         },
-        "honors_kept_at": {
-          "name": "honors_kept_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
         "activated_at": {
           "name": "activated_at",
           "type": "timestamp with time zone",
@@ -13995,6 +13866,19 @@
           "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": false
+        },
+        "form_version": {
+          "name": "form_version",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "signatures": {
+          "name": "signatures",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'{}'::jsonb"
         },
         "form_code": {
           "name": "form_code",

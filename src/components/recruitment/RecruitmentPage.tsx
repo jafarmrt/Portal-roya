@@ -6,7 +6,7 @@ import { EmptyState } from '../common/Placeholder';
 import { primaryButtonClass, secondaryButtonClass } from '../common/Modal';
 import { featureInPreview } from '../../lib/features';
 import { toPersianDigits } from '../../lib/jalali';
-import { gradeLabel, STEP_SIGNERS } from '../../../shared/recruitment';
+import { gradeLabel } from '../../../shared/recruitment';
 import { useRecruitmentSummary, useRequestList, type StaffingRequestView } from './recruitmentStore';
 import { RequestStatusPill } from './parts';
 import { RequestFormModal } from './RequestFormModal';
@@ -51,7 +51,7 @@ const RequestCard: React.FC<{ request: StaffingRequestView; onOpen: () => void; 
         {r.status === 'pending' && r.currentStep && (
           <span className={`flex items-center gap-1 ${r.waitingOnMe ? 'text-amber-800 font-bold' : ''}`}>
             <Clock className="w-3.5 h-3.5" />
-            {r.waitingOnMe ? 'منتظر تصمیم شما' : `نزد ${STEP_SIGNERS[r.currentStep]}${r.waitingOn.length ? ` (${r.waitingOn.map((p) => p.name).join('، ')})` : ''}`}
+            {r.waitingOnMe ? 'منتظر تصمیم شما' : `نزد ${r.currentSigner}${r.waitingOn.length ? ` (${r.waitingOn.map((p) => p.name).join('، ')})` : ''}`}
             {r.daysWaiting > 0 && ` · ${toPersianDigits(r.daysWaiting)} روز`}
           </span>
         )}

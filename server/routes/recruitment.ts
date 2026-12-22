@@ -3,8 +3,6 @@ import { Router } from 'express';
 import { z } from 'zod';
 import { toJalali, toPersianDigits } from '../../shared/jalali.js';
 import {
-  type ApprovalStep,
-  approvalChain,
   APPROVERS_MAX,
   COMMENT_MAX,
   DECISIONS,
@@ -12,9 +10,11 @@ import {
   DEPUTY_TITLE_MAX,
   type EventAction,
   type Grade,
+  gradeLabel,
   HEADCOUNT_MAX,
   JOB_TITLE_MAX,
   OPEN_STATUSES,
+  originLabel,
   ORIGINS,
   committeePeople,
   type RecruitmentSettings,
@@ -23,12 +23,10 @@ import {
   REMIND_HOUR,
   requestNumber,
   requestNumberLabel,
-  STAFFING_FORM,
-  STEP_SIGNERS,
-  stepApprovers,
-  stepRule,
   TEXT_MAX,
 } from '../../shared/recruitment.js';
+import { inPilotGroup } from '../../shared/features.js';
+import { type CaseFormDef, stepApplies, stepDef } from '../../shared/hrCases.js';
 import { SOURCE_MAX, SOURCES_MAX } from '../../shared/candidates.js';
 import { COMMITTEE_MEMBERS_MAX, COMMITTEES, type CommitteeId, RETENTION_YEARS_MAX, RETENTION_YEARS_MIN } from '../../shared/hiring.js';
 import { LINK_DAYS_MAX } from '../../shared/orgResume.js';
@@ -37,10 +35,31 @@ import { audit } from '../audit.js';
 import { can, type SessionUser } from '../auth.js';
 import { isDayOff } from '../dayWeek.js';
 import { db } from '../db/index.js';
-import { applications, committeeMeetings, departmentPages, employees, hiringPlans, interviewResults, interviews, onboardingPlans, recruitmentEvents, settings, staffingRequests } from '../db/schema.js';
+import { applications, committeeMeetings, departmentPages, hiringPlans, interviewResults, interviews, onboardingPlans, recruitmentEvents, settings, staffingRequests } from '../db/schema.js';
 import { broadcastChange } from '../events.js';
+import { featureConfig } from '../features.js';
 import { HttpError, currentUser, newId, parse, route } from '../http.js';
 import { createNotifications } from '../notify.js';
+import { activePeople, type People, person, shorten, workdaysBetween } from '../people.js';
+import {
+  currentDef,
+  type Engine,
+  loadEngine,
+  missingSigner,
+  nextStep,
+  type OnItsWay,
+  partsOf,
+  passesItself,
+  signerName,
+  signParts,
+  standingFor,
+  standsFor,
+  stepSigners,
+  stepsFor,
+  waitingOn as engineWaitsOn,
+  withStanding,
+} from '../processEngine.js';
+import type { FormBook } from '../processForms.js';
 import { reviewsFor } from '../probationOpen.js';
 import { fullName } from '../serializers.js';
 import { ensureSettings } from '../settings.js';
@@ -53,6 +72,9 @@ import { orgStructure } from '../../shared/hrServices.js';
 // checked here; the pages only show what these answers allow.
 
 export const recruitmentRouter = Router();
+
+// The other parts of the portal take these from here.
+export { activePeople, type People, person, shorten, workdaysBetween };
 
 const RECORD = 'staffing_request';
 type RequestRow = typeof staffingRequests.$inferSelect;
@@ -68,6 +90,23 @@ export async function loadRecruitmentSettings(): Promise<RecruitmentSettings> {
   return { ...own, deputies: org.deputies, hrApproverIds: org.hrManagerIds, finalApproverIds: org.ceoIds };
 }
 
+/**
+ * The process engine for the staffing request. Whether the CEO and the deputy CEO both sign its final step is
+ * a setting of recruitment («یکی کافی است» or «همه»), not of the form.
+ */
+interface StaffingEngine extends Engine {
+  book: FormBook;
+}
+async function staffingEngine(recruitment: RecruitmentSettings, now = new Date()): Promise<StaffingEngine> {
+  const { forms: book, ...engine } = await loadEngine(now);
+  const everyone = recruitment.finalRule === 'all' || undefined;
+  const of = (c: Parameters<FormBook['of']>[0]): CaseFormDef => {
+    const def = book.of(c);
+    return { ...def, steps: def.steps.map((s) => (s.key === 'final' && !s.parts ? { ...s, everyone } : s)) };
+  };
+  return { ...engine, book, forms: { roles: book.roles, of } };
+}
+
 /** What one person may do in this part, worked out once per request. */
 export interface Access {
   viewer: SessionUser;
@@ -80,13 +119,21 @@ export interface Access {
   manage: boolean;
   /** Sees every request: the managers of recruitment, its experts and the HR and final approvers. */
   seesAll: boolean;
+  /** The staffing request's path and its people (server/processEngine.ts). */
+  engine: StaffingEngine;
+  /** In the pilot group: sends on a version of the form in pilot. */
+  pilot: boolean;
   /** The HR committees this person sits on (chair, secretary or member); they read every post too. */
   committees: CommitteeId[];
 }
 
 export async function accessOf(viewer: SessionUser): Promise<Access> {
   const recruitment = await loadRecruitmentSettings();
-  const pages = await db.select({ department: departmentPages.department }).from(departmentPages).where(eq(departmentPages.headId, viewer.id));
+  const [pages, engine, features] = await Promise.all([
+    db.select({ department: departmentPages.department }).from(departmentPages).where(eq(departmentPages.headId, viewer.id)),
+    staffingEngine(recruitment),
+    featureConfig(),
+  ]);
   const manage = can(viewer, 'recruitment.manage');
   return {
     viewer,
@@ -94,6 +141,8 @@ export async function accessOf(viewer: SessionUser): Promise<Access> {
     headed: pages.map((p) => p.department),
     deputyOf: recruitment.deputies.filter((d) => d.personId === viewer.id).flatMap((d) => d.departments),
     manage,
+    engine,
+    pilot: inPilotGroup(features, viewer),
     seesAll:
       manage ||
       can(viewer, 'recruitment.view') ||
@@ -214,54 +263,51 @@ async function requestableDepartments(access: Access) {
 export const seesRequest = (access: Access, r: RequestRow) =>
   access.seesAll || access.committees.length > 0 || r.requesterId === access.viewer.id || access.headed.includes(r.department) || access.deputyOf.includes(r.department);
 
-/** Active colleagues who can sign in; an approver who left cannot hold up a request. */
-export async function activePeople() {
-  const rows = await db
-    .select({ id: employees.id, firstName: employees.firstName, lastName: employees.lastName, position: employees.position })
-    .from(employees)
-    .where(and(eq(employees.isActive, true), eq(employees.hasAccount, true)));
-  return new Map(rows.map((r) => [r.id, r]));
-}
-export type People = Awaited<ReturnType<typeof activePeople>>;
+type Placed = Omit<OnItsWay, 'form'> & { form: 'staffing' };
 
-const currentStep = (r: Pick<RequestRow, 'status' | 'steps' | 'stepIndex'>): ApprovalStep | null =>
-  r.status === 'pending' ? (r.steps[r.stepIndex] ?? null) : null;
+type PathRow = Pick<
+  RequestRow,
+  'formVersion' | 'department' | 'requesterId' | 'headcount' | 'grade' | 'proposedGrade' | 'origin' | 'status' | 'steps' | 'stepIndex' | 'stepApprovedBy' | 'signatures'
+>;
+/** Where a request stands before it is sent. */
+const UNSENT = { status: 'pending', grade: null, steps: [], stepIndex: 0, stepApprovedBy: [], signatures: {} } satisfies Partial<PathRow>;
 
-/** Who acts on a step of this request now: the people the settings name, if they can still sign in. */
-const approversOf = (recruitment: RecruitmentSettings, people: People, r: Pick<RequestRow, 'department'>, step: ApprovalStep) =>
-  stepApprovers(recruitment, step, r.department).filter((id) => people.has(id));
-
-/** Who the request waits on now: the approvers of its step who have not approved it yet, or its requester. */
-function waitingOn(recruitment: RecruitmentSettings, people: People, r: RequestRow): string[] {
-  if (r.status === 'returned') return r.requesterId ? [r.requesterId] : [];
-  const step = currentStep(r);
-  if (!step) return [];
-  return approversOf(recruitment, people, r, step).filter((id) => !r.stepApprovedBy.includes(id));
-}
-
-/** Working days after `from`'s day, up to and including `to`'s day (Fridays and holidays left out). */
-export async function workdaysBetween(from: Date, to: Date, cache = new Map<string, boolean>()) {
-  const start = toJalali(from);
-  let count = 0;
-  const day = new Date(to);
-  // A month back is plenty: the reminder goes every couple of working days.
-  for (let i = 0; i < 31 && toJalali(day) > start; i++) {
-    const key = toJalali(day);
-    if (!cache.has(key)) cache.set(key, await isDayOff(day));
-    if (!cache.get(key)) count++;
-    day.setDate(day.getDate() - 1);
-  }
-  return count;
+/** A request as the engine reads it. */
+function shapeOf(r: PathRow): Placed {
+  // Who approved the last step before v3.38.0, where every approver must.
+  const before = Object.fromEntries(r.stepApprovedBy.map((id) => [id, { id, name: '', position: '', at: '', comment: '' }]));
+  return {
+    form: 'staffing',
+    formVersion: r.formVersion,
+    department: r.department,
+    subjectId: null,
+    requesterId: r.requesterId,
+    data: { headcount: r.headcount, grade: gradeLabel(r.grade ?? r.proposedGrade), origin: originLabel(r.origin) },
+    status: r.status,
+    steps: r.steps,
+    stepIndex: r.stepIndex,
+    signatures: { ...before, ...r.signatures },
+  };
 }
 
-export const person = (people: People, id: string | null) => {
-  const p = id ? people.get(id) : undefined;
-  return p ? { id: p.id, name: fullName(p) } : null;
-};
+const currentStep = (access: Pick<Access, 'engine'>, r: RequestRow) => currentDef(access.engine, shapeOf(r));
+
+/** Who the request waits on now: those of its step who have not approved it yet, or its requester. */
+const waitingOn = (access: Pick<Access, 'engine'>, r: RequestRow) => engineWaitsOn(access.engine, shapeOf(r));
 
 export function serialize(r: RequestRow, access: Access, people: People, now = new Date()) {
-  const step = currentStep(r);
-  const waiting = waitingOn(access.settings, people, r);
+  const { engine } = access;
+  const shape = shapeOf(r);
+  const def = engine.forms.of(shape);
+  const step = currentStep(access, r);
+  const waiting = waitingOn(access, r);
+  const through = r.status === 'approved' || r.status === 'closed';
+  // A substitute is named with whose place they take.
+  const waits = (id: string) => {
+    const p = person(people, id);
+    const away = p && step ? standsFor(engine, id, shape, step.parts ? step.parts.flatMap((x) => x.who) : step.who) : [];
+    return p && away.length ? { ...p, for: away.map((x) => person(people, x)?.name ?? '').join('، ') } : p;
+  };
   return {
     id: r.id,
     number: r.number,
@@ -276,19 +322,30 @@ export function serialize(r: RequestRow, access: Access, people: People, now = n
     proposedGrade: r.proposedGrade,
     grade: r.grade,
     status: r.status,
-    steps: r.steps.map((s, i) => ({
-      step: s,
-      state: r.status === 'approved' || r.status === 'closed' || i < r.stepIndex ? 'done' : i === r.stepIndex && r.status === 'pending' ? 'current' : 'later',
-      approvers: approversOf(access.settings, people, r, s).map((id) => person(people, id)!),
-      rule: stepRule(access.settings, s),
-      approvedBy: i === r.stepIndex ? r.stepApprovedBy : [],
-    })),
-    currentStep: step,
+    steps: r.steps.map((key, i) => {
+      const s = stepDef(def, key)!;
+      const parts = partsOf(engine, shape, s);
+      return {
+        step: key,
+        label: s.label,
+        signer: s.signer,
+        hint: s.hint ?? '',
+        approveLabel: s.approveLabel ?? '',
+        state: !stepApplies(def, s, shape.data) ? 'skipped' : through || i < r.stepIndex ? 'done' : i === r.stepIndex && r.status === 'pending' ? 'current' : 'later',
+        approvers: [...new Set(parts ? parts.flatMap((p) => p.signers) : stepSigners(engine, shape, s))].map((id) => person(people, id)!),
+        rule: parts ? 'all' : 'any',
+        approvedBy: i === r.stepIndex ? Object.keys(shape.signatures) : [],
+      };
+    }),
+    /** Every step of the form for the printed sheet, those this unit has nobody for included. */
+    formSteps: def.steps.map((s) => ({ step: s.key, label: s.label, signer: s.signer, present: r.steps.includes(s.key) })),
+    currentStep: step?.key ?? null,
+    currentSigner: step?.signer ?? null,
     stepSince: r.stepSince.toISOString(),
-    waitingOn: waiting.map((id) => person(people, id)).filter(Boolean),
+    waitingOn: waiting.map(waits).filter(Boolean),
     waitingOnMe: waiting.includes(access.viewer.id),
     // A step nobody can act on (no approver set, or they left) is shown so it is fixed in the settings.
-    stuck: r.status === 'pending' && waiting.length === 0 && step !== null,
+    stuck: r.status === 'pending' && waiting.length === 0,
     daysWaiting: Math.floor((now.getTime() - r.stepSince.getTime()) / 86_400_000),
     formCode: r.formCode,
     formRevision: r.formRevision,
@@ -298,12 +355,14 @@ export function serialize(r: RequestRow, access: Access, people: People, now = n
 }
 
 /** What the viewer may do with a request, beyond reading it. */
-function allowed(access: Access, people: People, r: RequestRow) {
+function allowed(access: Access, r: RequestRow) {
   const mine = r.requesterId === access.viewer.id;
-  const step = currentStep(r);
+  const step = currentStep(access, r);
+  const decide = Boolean(step) && waitingOn(access, r).includes(access.viewer.id);
   return {
-    decide: step !== null && waitingOn(access.settings, people, r).includes(access.viewer.id),
-    setGrade: step === 'hr',
+    decide,
+    decisions: decide ? step!.decisions : [],
+    setGrade: step?.sets === 'grade',
     edit: r.status === 'returned' && (mine || access.manage),
     cancel: (OPEN_STATUSES.includes(r.status) && mine) || (access.manage && [...OPEN_STATUSES, 'approved'].includes(r.status)),
     close: access.manage && r.status === 'approved',
@@ -319,7 +378,8 @@ async function requestOf(id: string) {
 export async function visibleRequest(access: Access, id: string) {
   const r = await requestOf(id);
   if (!r) throw new HttpError(404, 'این درخواست پیدا نشد.');
-  if (seesRequest(access, r)) return r;
+  // Whoever a step is with reads it for as long as it waits on them (a substitute, a role of the form's own).
+  if (seesRequest(access, r) || waitingOn(access, r).includes(access.viewer.id)) return r;
   // Someone who once acted on it (e.g. a deputy since replaced) keeps reading what they signed.
   const [acted] = await db
     .select({ id: recruitmentEvents.id })
@@ -330,7 +390,7 @@ export async function visibleRequest(access: Access, id: string) {
   return r;
 }
 
-async function addEvent(r: Pick<RequestRow, 'id'>, actor: SessionUser, action: EventAction, extra: { step?: ApprovalStep | null; comment?: string; grade?: Grade | null } = {}) {
+async function addEvent(r: Pick<RequestRow, 'id'>, actor: SessionUser, action: EventAction, extra: { step?: string | null; comment?: string; grade?: Grade | null } = {}) {
   await db.insert(recruitmentEvents).values({
     recordType: RECORD,
     recordId: r.id,
@@ -344,7 +404,6 @@ async function addEvent(r: Pick<RequestRow, 'id'>, actor: SessionUser, action: E
   });
 }
 
-export const shorten = (text: string, max = 50) => (text.length > max ? `${text.slice(0, max - 1)}…` : text);
 export const titleOf = (r: Pick<RequestRow, 'jobTitle' | 'department' | 'number'>) =>
   `«${shorten(r.jobTitle)}» برای ${r.department} (شمارهٔ ${requestNumberLabel(r.number)})`;
 
@@ -359,46 +418,35 @@ async function tell(ids: (string | null | undefined)[], r: RequestRow, title: st
  * The update only lands while the request is still where `expected` says, so two quick taps never move it twice.
  */
 async function enterStep(
+  access: Access,
   r: RequestRow,
   index: number,
   actor: SessionUser,
-  recruitment: RecruitmentSettings,
-  people: People,
   expected: { status: RequestRow['status']; stepIndex: number },
   extra: Partial<RequestRow> = {},
   /** The event that moved it (an approval, a resubmission), written before the steps signed with it. */
-  lead?: { action: EventAction; step?: ApprovalStep | null; comment?: string; grade?: Grade | null },
+  lead?: { action: EventAction; step?: string | null; comment?: string; grade?: Grade | null },
 ) {
-  let i = index;
-  let approvedBy: string[] = [];
-  const auto: ApprovalStep[] = [];
-  const requesterId = r.requesterId;
-  while (i < r.steps.length && requesterId) {
-    const step = r.steps[i];
-    const approvers = approversOf(recruitment, people, r, step);
-    if (!approvers.includes(requesterId)) break;
-    auto.push(step);
-    // Where every approver must sign, the requester's own signature is one of them.
-    if (stepRule(recruitment, step) === 'all' && approvers.some((id) => id !== requesterId)) {
-      approvedBy = [requesterId];
-      break;
-    }
-    i++;
-  }
-  const done = i >= r.steps.length;
+  const next = { ...r, ...extra, stepApprovedBy: [], signatures: {} };
+  const { index: i, done, passed, signatures } = nextStep(access.engine, shapeOf(next), index, actor);
+  // What the requester's sending signed; where every approver must sign, theirs is one of them.
+  const auto = [...passed.filter((p) => p.how === 'self').map((p) => p.key), ...(Object.keys(signatures).length > 0 ? [next.steps[i]] : [])];
+  const def = access.engine.forms.of(shapeOf(next));
+  const setsGrade = (key: string) => stepDef(def, key)?.sets === 'grade';
   const now = new Date();
   const values: Partial<RequestRow> = {
     ...extra,
     status: done ? 'approved' : 'pending',
-    stepIndex: done ? r.steps.length : i,
-    stepApprovedBy: approvedBy,
+    stepIndex: i,
+    signatures,
+    stepApprovedBy: Object.values(signatures).map((s) => s.id),
     stepSince: now,
     remindedAt: null,
     updatedAt: now,
   };
   // HR settles the grade; where HR signed by sending the request, its grade is the one proposed.
-  if (auto.includes('hr')) values.grade = r.proposedGrade;
-  if (done) values.grade = values.grade ?? r.grade ?? r.proposedGrade;
+  if (auto.some(setsGrade)) values.grade = next.proposedGrade;
+  if (done) values.grade = values.grade ?? next.grade ?? next.proposedGrade;
   const [moved] = await db
     .update(staffingRequests)
     .set(values)
@@ -406,17 +454,15 @@ async function enterStep(
     .returning();
   if (!moved) throw new HttpError(409, 'وضعیت این درخواست همین حالا عوض شد. صفحه را تازه کنید.');
   if (lead) await addEvent(moved, actor, lead.action, lead);
-  for (const step of auto) {
-    await addEvent(moved, actor, 'auto_approved', { step, grade: step === 'hr' ? moved.proposedGrade : null });
-  }
+  for (const step of auto) await addEvent(moved, actor, 'auto_approved', { step, grade: setsGrade(step) ? moved.proposedGrade : null });
   return moved;
 }
 
 /** Tells whoever the request now waits on, or everyone concerned once it is approved. */
-async function announce(r: RequestRow, actor: SessionUser, recruitment: RecruitmentSettings, people: People) {
+async function announce(access: Access, r: RequestRow, actor: SessionUser) {
   if (r.status === 'approved') {
     await tell(
-      [r.requesterId, ...recruitment.hrApproverIds],
+      [r.requesterId, ...access.settings.hrApproverIds],
       r,
       `درخواست نیرو تأیید شد: ${shorten(r.jobTitle)}`,
       `درخواست ${titleOf(r)} همهٔ تأییدها را گرفت و پست باز است.`,
@@ -424,10 +470,9 @@ async function announce(r: RequestRow, actor: SessionUser, recruitment: Recruitm
     );
     return;
   }
-  const step = currentStep(r);
-  if (!step) return;
+  if (!currentStep(access, r)) return;
   await tell(
-    waitingOn(recruitment, people, r),
+    waitingOn(access, r),
     r,
     `درخواست نیرو منتظر تأیید شما: ${shorten(r.jobTitle)}`,
     `${r.requesterName} درخواست ${titleOf(r)} را فرستاده است. برای بررسی و تأیید، رد یا برگشت، «جذب و استخدام» را باز کنید.`,
@@ -436,15 +481,14 @@ async function announce(r: RequestRow, actor: SessionUser, recruitment: Recruitm
   );
 }
 
-/** Every step of the chain needs someone who can act on it before a request is sent. */
-function requireApprovers(recruitment: RecruitmentSettings, people: People, department: string) {
-  for (const step of approvalChain(recruitment, department)) {
-    const approvers = stepApprovers(recruitment, step, department).filter((id) => people.has(id));
-    if (approvers.length === 0) {
-      throw new HttpError(400, `در تنظیمات جذب برای «${STEP_SIGNERS[step]}» کسی تعیین نشده است. لطفاً به منابع انسانی خبر دهید.`);
-    }
-  }
+/** Every step the request will need someone for has someone who can act on it before it is sent. */
+function requireApprovers(access: Access, r: Parameters<typeof missingSigner>[1]) {
+  const missing = missingSigner(access.engine, r);
+  if (missing) throw new HttpError(400, `در تنظیمات جذب برای «${missing.name}» کسی تعیین نشده است. لطفاً به منابع انسانی خبر دهید.`);
 }
+
+/** The version of the form a new request is sent on; none while it is switched off in the form builder. */
+const startable = (access: Access) => access.engine.book.startable('staffing', access.pilot);
 
 const requestFields = z.object({
   department: z.string().trim().min(1, 'واحد را انتخاب کنید.').max(100),
@@ -522,7 +566,7 @@ recruitmentRouter.get(
     const mine = await interviewsOf(viewer.id);
     const reviews = await reviewsFor(viewer.id, access.settings);
     const waiting =
-      open.filter((r) => waitingOn(access.settings, people, r).includes(viewer.id)).length +
+      open.filter((r) => waitingOn(access, r).includes(viewer.id)).length +
       (await reviewsWaiting(access)) +
       (await decisionsWaiting(access)) +
       mine.due +
@@ -539,7 +583,7 @@ recruitmentRouter.get(
     res.json({
       canSee,
       canManage: access.manage,
-      canCreate: departments.length > 0,
+      canCreate: departments.length > 0 && startable(access) !== null,
       waiting,
       interviews: mine.count,
       // The committees' minutes: their members and those who see every post.
@@ -559,7 +603,7 @@ recruitmentRouter.get(
     const access = await accessOf(currentUser(req));
     const people = await activePeople();
     const rows = await db.select().from(staffingRequests).orderBy(sql`${staffingRequests.createdAt} desc`);
-    const visible = rows.filter((r) => seesRequest(access, r)).map((r) => serialize(r, access, people));
+    const visible = rows.filter((r) => seesRequest(access, r) || waitingOn(access, r).includes(access.viewer.id)).map((r) => serialize(r, access, people));
     res.json({ requests: visible, departments: await requestableDepartments(access), canManage: access.manage });
   }),
 );
@@ -580,6 +624,7 @@ recruitmentRouter.get(
       events: events.map((e) => ({
         id: e.id,
         step: e.step,
+        signer: signerName(access.engine, shapeOf(r), e.step),
         action: e.action,
         actorId: e.actorId,
         actorName: e.actorName,
@@ -588,7 +633,41 @@ recruitmentRouter.get(
         grade: e.grade,
         at: e.createdAt.toISOString(),
       })),
-      can: allowed(access, people, r),
+      can: allowed(access, r),
+    });
+  }),
+);
+
+/** Where a request of this unit would go, by name, before it is sent (or sent again, on its own version). */
+recruitmentRouter.get(
+  '/recruitment/preview',
+  route(async (req, res) => {
+    const access = await accessOf(currentUser(req));
+    const q = parse(
+      z.object({ id: z.string().max(100).optional(), department: z.string().min(1).max(100), grade: z.coerce.number().int().min(1).max(2).optional(), headcount: z.coerce.number().int().min(1).max(HEADCOUNT_MAX).optional(), origin: z.enum(['unit', 'committee']).optional() }),
+      req.query,
+    );
+    const sent = q.id ? await visibleRequest(access, q.id) : null;
+    const version = sent ? sent.formVersion : startable(access)?.version;
+    if (version === undefined || (!sent && !(await requestableDepartments(access)).includes(q.department))) return void res.json({ steps: [] });
+    const shape = shapeOf({
+      ...UNSENT,
+      department: q.department,
+      requesterId: sent ? sent.requesterId : access.viewer.id,
+      formVersion: version,
+      headcount: q.headcount ?? 1,
+      proposedGrade: q.grade === 1 ? 1 : 2,
+      origin: q.origin ?? 'unit',
+    });
+    const def = access.engine.forms.of(shape);
+    res.json({
+      steps: stepsFor(access.engine, shape).flatMap((key) => {
+        const s = stepDef(def, key)!;
+        if (!stepApplies(def, s, shape.data)) return [];
+        const parts = partsOf(access.engine, shape, s);
+        const ids = parts ? [...new Set(parts.flatMap((p) => p.signers))] : stepSigners(access.engine, shape, s);
+        return [{ step: key, signer: s.signer, approvers: ids.map((id) => person(access.engine.people, id)!), passes: passesItself(access.engine, shape, s) === 'self' }];
+      }),
     });
   }),
 );
@@ -612,7 +691,11 @@ recruitmentRouter.post(
       throw new HttpError(403, 'فقط مسئول همین واحد، معاون آن یا مدیر جذب می‌تواند برای این واحد درخواست نیرو بفرستد.');
     }
     const people = await activePeople();
-    requireApprovers(access.settings, people, input.department);
+    const form = startable(access);
+    if (!form) throw new HttpError(400, 'فرم درخواست نیرو فعلاً خاموش است و درخواست تازه نمی‌گیرد.');
+    const unsent = shapeOf({ ...UNSENT, ...input, requesterId: viewer.id, formVersion: form.version });
+    const steps = stepsFor(access.engine, unsent);
+    requireApprovers(access, { ...unsent, steps });
     const now = new Date();
     const year = toJalali(now, 'jYYYY');
     let created: RequestRow | undefined;
@@ -634,10 +717,11 @@ recruitmentRouter.post(
             reason: input.reason,
             origin: input.origin,
             proposedGrade: input.proposedGrade,
-            steps: approvalChain(access.settings, input.department),
+            steps,
             stepIndex: 0,
-            formCode: STAFFING_FORM.code,
-            formRevision: STAFFING_FORM.revision,
+            formVersion: form.version,
+            formCode: form.def.code,
+            formRevision: form.def.revision,
           })
           .returning();
       } catch (err) {
@@ -646,8 +730,8 @@ recruitmentRouter.post(
       }
     }
     if (!created) throw new HttpError(409, 'ثبت درخواست همین حالا ممکن نشد. دوباره بفرستید.');
-    const moved = await enterStep(created, 0, viewer, access.settings, people, { status: 'pending', stepIndex: 0 }, {}, { action: 'submitted' });
-    await announce(moved, viewer, access.settings, people);
+    const moved = await enterStep(access, created, 0, viewer, { status: 'pending', stepIndex: 0 }, {}, { action: 'submitted' });
+    await announce(access, moved, viewer);
     broadcastChange('recruitment');
     res.status(201).json(serialize(moved, access, people));
   }),
@@ -662,24 +746,17 @@ recruitmentRouter.put(
     const access = await accessOf(viewer);
     const r = await visibleRequest(access, req.params.id);
     const people = await activePeople();
-    if (!allowed(access, people, r).edit) throw new HttpError(400, 'فقط درخواستی که برای اصلاح برگشته است ویرایش و دوباره فرستاده می‌شود.');
+    if (!allowed(access, r).edit) throw new HttpError(400, 'فقط درخواستی که برای اصلاح برگشته است ویرایش و دوباره فرستاده می‌شود.');
     if (input.department !== r.department && !(await requestableDepartments(access)).includes(input.department)) {
       throw new HttpError(403, 'برای این واحد نمی‌توانید درخواست نیرو بفرستید.');
     }
-    requireApprovers(access.settings, people, input.department);
     const { comment, ...fields } = input;
-    const base = { ...r, ...fields, steps: approvalChain(access.settings, input.department), grade: null };
-    const moved = await enterStep(
-      base,
-      0,
-      viewer,
-      access.settings,
-      people,
-      { status: 'returned', stepIndex: r.stepIndex },
-      { ...fields, steps: base.steps, grade: null },
-      { action: 'resubmitted', comment },
-    );
-    await announce(moved, viewer, access.settings, people);
+    const base = { ...r, ...fields, grade: null };
+    // The version it was first sent on, with the steps its unit has now.
+    const steps = stepsFor(access.engine, shapeOf(base));
+    requireApprovers(access, { ...shapeOf(base), steps });
+    const moved = await enterStep(access, r, 0, viewer, { status: 'returned', stepIndex: r.stepIndex }, { ...fields, steps, grade: null }, { action: 'resubmitted', comment });
+    await announce(access, moved, viewer);
     broadcastChange('recruitment');
     res.json(serialize(moved, access, people));
   }),
@@ -694,8 +771,9 @@ recruitmentRouter.post(
     const access = await accessOf(viewer);
     const r = await visibleRequest(access, req.params.id);
     const people = await activePeople();
-    const step = currentStep(r);
-    if (!step || !allowed(access, people, r).decide) throw new HttpError(403, 'این درخواست الان منتظر تصمیم شما نیست.');
+    const step = currentStep(access, r);
+    if (!step || !allowed(access, r).decide) throw new HttpError(403, 'این درخواست الان منتظر تصمیم شما نیست.');
+    if (!step.decisions.includes(input.decision)) throw new HttpError(400, 'این تصمیم در این مرحله نیست.');
     if (input.decision !== 'approve' && !input.comment) {
       throw new HttpError(400, input.decision === 'reject' ? 'علت رد را بنویسید.' : 'بنویسید چه چیزی باید اصلاح شود.');
     }
@@ -703,32 +781,47 @@ recruitmentRouter.post(
     const now = new Date();
     let updated: RequestRow;
 
+    const shape = shapeOf(r);
+    const comment = withStanding(standingFor(access.engine, viewer.id, shape, step.who), input.comment);
+
     if (input.decision === 'approve') {
-      const grade = step === 'hr' ? (input.grade ?? r.proposedGrade) : null;
-      const approvers = approversOf(access.settings, people, r, step);
-      const approvedBy = [...new Set([...r.stepApprovedBy, viewer.id])];
-      const complete = stepRule(access.settings, step) === 'any' || approvers.every((id) => approvedBy.includes(id));
-      const lead = { action: 'approved' as const, step, comment: input.comment, grade };
-      if (complete) {
-        updated = await enterStep(r, r.stepIndex + 1, viewer, access.settings, people, { status: 'pending', stepIndex: r.stepIndex }, grade ? { grade } : {}, lead);
-        await announce(updated, viewer, access.settings, people);
-      } else {
-        const [row] = await db.update(staffingRequests).set({ stepApprovedBy: approvedBy, updatedAt: now }).where(expected).returning();
+      const parts = partsOf(access.engine, shape, step);
+      if (parts) {
+        const mine = signParts(access.engine, shape, step, parts, viewer, input.comment);
+        const add = Object.fromEntries(mine.map((p) => [p.key, p.signature]));
+        const [row] = await db
+          .update(staffingRequests)
+          .set({
+            signatures: sql`${staffingRequests.signatures} || ${JSON.stringify(add)}::jsonb`,
+            stepApprovedBy: sql`array_append(${staffingRequests.stepApprovedBy}, ${viewer.id})`,
+            updatedAt: now,
+          })
+          .where(expected)
+          .returning();
         if (!row) throw new HttpError(409, 'وضعیت این درخواست همین حالا عوض شد. صفحه را تازه کنید.');
         updated = row;
-        await addEvent(updated, viewer, 'approved', lead);
+        for (const p of mine) await addEvent(row, viewer, 'approved', { step: step.everyone ? step.key : `${step.key}:${p.key}`, comment: p.comment });
+        const signed = shapeOf(row).signatures;
+        if (parts.every((p) => signed[p.key])) {
+          updated = await enterStep(access, row, row.stepIndex + 1, viewer, { status: 'pending', stepIndex: row.stepIndex });
+          await announce(access, updated, viewer);
+        }
+      } else {
+        const grade = step.sets === 'grade' ? (input.grade ?? r.proposedGrade) : null;
+        updated = await enterStep(access, r, r.stepIndex + 1, viewer, { status: 'pending', stepIndex: r.stepIndex }, grade ? { grade } : {}, { action: 'approved', step: step.key, comment, grade });
+        await announce(access, updated, viewer);
       }
     } else {
       const status = input.decision === 'reject' ? 'rejected' : 'returned';
-      const [row] = await db.update(staffingRequests).set({ status, stepApprovedBy: [], updatedAt: now }).where(expected).returning();
+      const [row] = await db.update(staffingRequests).set({ status, stepApprovedBy: [], signatures: {}, updatedAt: now }).where(expected).returning();
       if (!row) throw new HttpError(409, 'وضعیت این درخواست همین حالا عوض شد. صفحه را تازه کنید.');
       updated = row;
-      await addEvent(updated, viewer, status, { step, comment: input.comment });
+      await addEvent(updated, viewer, status, { step: step.key, comment });
       await tell(
         [r.requesterId],
         r,
         status === 'rejected' ? `درخواست نیرو رد شد: ${shorten(r.jobTitle)}` : `درخواست نیرو برای اصلاح برگشت: ${shorten(r.jobTitle)}`,
-        `${fullName(viewer)} (${STEP_SIGNERS[step]}): «${shorten(input.comment, 200)}»`,
+        `${fullName(viewer)} (${step.signer}): «${shorten(input.comment, 200)}»`,
         viewer.id,
       );
     }
@@ -746,8 +839,8 @@ recruitmentRouter.post(
     const access = await accessOf(viewer);
     const r = await visibleRequest(access, req.params.id);
     const people = await activePeople();
-    if (!allowed(access, people, r).cancel) throw new HttpError(403, 'این درخواست را نمی‌توانید لغو کنید.');
-    const waiting = waitingOn(access.settings, people, r);
+    if (!allowed(access, r).cancel) throw new HttpError(403, 'این درخواست را نمی‌توانید لغو کنید.');
+    const waiting = waitingOn(access, r);
     const [row] = await db
       .update(staffingRequests)
       .set({ status: 'cancelled', updatedAt: new Date() })
@@ -770,7 +863,7 @@ recruitmentRouter.post(
     const access = await accessOf(viewer);
     const r = await visibleRequest(access, req.params.id);
     const people = await activePeople();
-    if (!allowed(access, people, r).close) throw new HttpError(403, 'فقط پستِ تأییدشده را مدیر جذب می‌بندد.');
+    if (!allowed(access, r).close) throw new HttpError(403, 'فقط پستِ تأییدشده را مدیر جذب می‌بندد.');
     const [row] = await db
       .update(staffingRequests)
       .set({ status: 'closed', updatedAt: new Date() })
@@ -883,13 +976,13 @@ export async function processRecruitmentReminders(now = new Date()) {
   if (now.getHours() < REMIND_HOUR) return 0;
   const pending = await db.select().from(staffingRequests).where(eq(staffingRequests.status, 'pending'));
   if (pending.length === 0 || (await isDayOff(now))) return 0;
-  const recruitment = await loadRecruitmentSettings();
-  const people = await activePeople();
+  const access = { engine: await staffingEngine(await loadRecruitmentSettings(), now) };
   const cache = new Map<string, boolean>();
   let reminded = 0;
   for (const r of pending) {
     const since = r.remindedAt ?? r.stepSince;
-    if ((await workdaysBetween(since, now, cache)) < REMIND_AFTER_WORKDAYS) continue;
+    const after = access.engine.forms.of(shapeOf(r)).remindAfter ?? REMIND_AFTER_WORKDAYS;
+    if (after === 0 || (await workdaysBetween(since, now, cache)) < after) continue;
     const [claimed] = await db
       .update(staffingRequests)
       .set({ remindedAt: now })
@@ -898,7 +991,7 @@ export async function processRecruitmentReminders(now = new Date()) {
     if (!claimed) continue;
     const days = await workdaysBetween(r.stepSince, now, cache);
     await tell(
-      waitingOn(recruitment, people, r),
+      waitingOn(access, r),
       r,
       `یادآوری: درخواست نیرو منتظر تأیید شما است`,
       `درخواست ${titleOf(r)} ${toPersianDigits(days)} روز کاری است منتظر تصمیم شما است.`,

@@ -58,10 +58,36 @@ export async function loadTutorialProgress() {
   }
 }
 
+// Steps go to the server one after another: sent side by side, an earlier step could arrive after «done» and
+// bring a finished tour back on the next visit. Steps taken while one is on its way are sent together.
+let unsent: RecognitionTutorial | null = null;
+let sending = false;
+
+async function sendSteps() {
+  if (sending) return;
+  sending = true;
+  while (unsent) {
+    const change = unsent;
+    unsent = null;
+    await api.put('/api/recognitions/tutorial', change).catch(() => undefined);
+  }
+  sending = false;
+}
+
+/** The page is closing or reloading: what is not sent yet goes in a request that outlives it. */
+function sendBeforeLeaving() {
+  if (!unsent) return;
+  const body = JSON.stringify(unsent);
+  unsent = null;
+  void fetch('/api/recognitions/tutorial', { method: 'PUT', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body, keepalive: true }).catch(() => undefined);
+}
+if (typeof window !== 'undefined') window.addEventListener('pagehide', sendBeforeLeaving);
+
 /** Keeps a step: at once on this page, and on the server for the next visit (quietly; a lost step is no loss). */
 export function saveTutorial(change: RecognitionTutorial) {
   set({ progress: withTutorialChange(state.progress, change) });
-  void api.put('/api/recognitions/tutorial', change).catch(() => undefined);
+  unsent = withTutorialChange(unsent ?? {}, change);
+  void sendSteps();
 }
 
 export function startTour(kind: TourKind, step = 0) {
@@ -107,5 +133,6 @@ export const missionsDone = (missions: RecognitionMissions | null) => (missions 
 
 /** Signing out, or «سپاس» switched off. */
 export function resetTutorial() {
+  unsent = null;
   set({ loaded: false, progress: {}, missions: null, active: null, askingSkip: false, missionsShown: false, laterNote: false, ownerAsked: false });
 }

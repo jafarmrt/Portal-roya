@@ -1,8 +1,8 @@
 import React from 'react';
 import { Letterhead } from '../common/PrintSheet';
 import { formatDateTime, toPersianDigits } from '../../lib/jalali';
-import { type ApprovalStep, gradeLabel, originLabel, STAFFING_FORM, STATUS_LABELS, STEP_LABELS } from '../../../shared/recruitment';
-import { currentRound, signaturesOf } from './parts';
+import { gradeLabel, originLabel, STAFFING_FORM, STATUS_LABELS } from '../../../shared/recruitment';
+import { currentRound, isAt } from './parts';
 import type { RequestEventView, StaffingRequestDetail } from './recruitmentStore';
 
 /** The box of a step: the comments of this round, and the electronic signatures in place of the paper ones. */
@@ -36,7 +36,8 @@ const StepBox: React.FC<{ index: number; title: string; events: RequestEventView
   );
 };
 
-const SIGNERS: Record<ApprovalStep, string> = { deputy: 'معاونت واحد', hr: 'مدیر منابع انسانی', final: 'مدیریت عامل / قائم مقام' };
+/** The paper form's own words for its three signatures. */
+const SIGNERS: Record<string, string> = { deputy: 'معاونت واحد', hr: 'مدیر منابع انسانی', final: 'مدیریت عامل / قائم مقام' };
 
 /**
  * The request as the paper F-HR-010 lays it out, with the names and times of the electronic approvals
@@ -45,13 +46,12 @@ const SIGNERS: Record<ApprovalStep, string> = { deputy: 'معاونت واحد',
 export const StaffingRequestSheet: React.FC<{ detail: StaffingRequestDetail }> = ({ detail }) => {
   const round = currentRound(detail);
   const sent = round[0];
-  const stepEvents = (step: ApprovalStep) => round.filter((e) => e.step === step && e.action !== 'submitted');
-  const boxes: ApprovalStep[] = ['deputy', 'hr', 'final'];
+  const boxes = detail.formSteps.filter((s) => detail.steps.find((x) => x.step === s.step)?.state !== 'skipped');
   return (
     <div className="sheet-page staff-form">
       <Letterhead title={STAFFING_FORM.title} />
       <div className="staff-meta">
-        شمارهٔ سند: {STAFFING_FORM.code} · شمارهٔ بازنگری: {toPersianDigits(detail.formRevision)} · شمارهٔ درخواست: {toPersianDigits(detail.number)} · وضعیت: {STATUS_LABELS[detail.status]}
+        شمارهٔ سند: {detail.formCode} · شمارهٔ بازنگری: {toPersianDigits(detail.formRevision)} · شمارهٔ درخواست: {toPersianDigits(detail.number)} · وضعیت: {STATUS_LABELS[detail.status]}
       </div>
       <table className="staff-head">
         <tbody>
@@ -84,21 +84,21 @@ export const StaffingRequestSheet: React.FC<{ detail: StaffingRequestDetail }> =
           </span>
         </div>
       </section>
-      {boxes.map((step, i) =>
-        detail.steps.some((s) => s.step === step) ? (
-          <StepBox key={step} index={i + 2} title={STEP_LABELS[step]} events={stepEvents(step)} signer={SIGNERS[step]} />
+      {boxes.map((s, i) =>
+        s.present ? (
+          <StepBox key={s.step} index={i + 2} title={s.label} events={round.filter((e) => isAt(e, s.step) && e.action !== 'submitted')} signer={SIGNERS[s.step] ?? s.signer} />
         ) : (
-          <section key={step} className="staff-box">
+          <section key={s.step} className="staff-box">
             <div className="staff-box-title">
-              {toPersianDigits(i + 2)}- {STEP_LABELS[step]}:
+              {toPersianDigits(i + 2)}- {s.label}:
             </div>
             <div className="staff-box-body">
-              <p>این واحد زیر نظر معاونتی نیست؛ این مرحله ندارد.</p>
+              <p>{s.step === 'deputy' ? 'این واحد زیر نظر معاونتی نیست؛ این مرحله ندارد.' : 'این مرحله برای این واحد نیست.'}</p>
             </div>
           </section>
         ),
       )}
-      {signaturesOf(round, 'final').length === 0 && detail.status !== 'pending' && detail.status !== 'approved' && detail.status !== 'closed' && (
+      {detail.status !== 'pending' && detail.status !== 'approved' && detail.status !== 'closed' && (
         <p className="staff-meta">وضعیت پایانی: {STATUS_LABELS[detail.status]}</p>
       )}
       <p className="staff-foot">این برگه از پرتال رویا چاپ شده است. تأییدها به‌صورت الکترونیکی و با نام، زمان و نظر هر تأییدکننده در پرتال ثبت شده‌اند.</p>

@@ -2,6 +2,7 @@
 // one before it is published. Shared by the server, which refuses a broken form, and the builder, which points
 // each problem out where it is.
 
+import { codedProblems } from './codedForms.js';
 import {
   CASE_ROLES,
   type CaseCondition,
@@ -63,6 +64,8 @@ export function conditionKind(f: CaseField): 'number' | 'choice' | null {
 const WHO_LABELS: Record<string, string> = {
   head: 'مدیر یا معاون واحد',
   unitHead: 'مدیر واحد',
+  deputy: 'معاون واحد',
+  owner: 'خود همکار',
   toHead: 'مدیر واحد مقصد',
   receiverHead: 'مدیر واحد تحویل‌گیرنده',
   subject: 'خود همکار موضوع فرم',
@@ -89,6 +92,7 @@ export function whoChoices(def: CaseFormDef, roles: FormRole[]): CaseWho[] {
   return [
     'head',
     'unitHead',
+    'deputy',
     ...(def.subject === 'colleague' ? (['subject'] as CaseWho[]) : []),
     ...(has('toDepartment', 'department') ? (['toHead'] as CaseWho[]) : []),
     ...(has('receiverId', 'person') ? (['receiverHead'] as CaseWho[]) : []),
@@ -174,6 +178,7 @@ export function formProblems(def: CaseFormDef, ctx: { roles: FormRole[]; departm
   if (starters.who === 'units' && starters.units.length === 0) out.push({ at: 'starters', error: 'واحدهایی را که این فرم را می‌فرستند انتخاب کنید.' });
   if (starters.who === 'units' && starters.units.some((u) => !ctx.departments.includes(u))) out.push({ at: 'starters', error: 'یکی از واحدها دیگر در پرتال نیست.' });
 
+  out.push(...codedProblems(def));
   const choices = whoChoices(def, ctx.roles);
   const keys = new Set<string>();
   for (const s of def.steps) {
@@ -181,6 +186,8 @@ export function formProblems(def: CaseFormDef, ctx: { roles: FormRole[]; departm
     const say = (error: string) => out.push({ at, error });
     if (keys.has(s.key)) say('دو مرحله یک شناسه دارند.');
     keys.add(s.key);
+    // A job in code is as the code has it.
+    if (s.task) continue;
     if (!s.label.trim()) say('نام مرحله را بنویسید.');
     if (!s.decisions.includes('approve')) say('هر مرحله باید «تأیید» داشته باشد.');
     if (s.parts) {

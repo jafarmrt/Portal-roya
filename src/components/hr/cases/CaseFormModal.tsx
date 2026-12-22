@@ -1,6 +1,6 @@
 import React, { useEffect, useId, useMemo, useState } from 'react';
 import toast from 'react-hot-toast';
-import { ArrowLeftRight, ClipboardCheck, FileText, GraduationCap, LogOut, Send, TrendingUp } from 'lucide-react';
+import { ArrowLeftRight, ClipboardCheck, FileText, GraduationCap, HeartPulse, LogOut, Send, TrendingUp, UserPlus } from 'lucide-react';
 import { usePortal } from '../../../context/PortalContext';
 import { Modal, inputClass, labelClass, primaryButtonClass, secondaryButtonClass } from '../../common/Modal';
 import { SearchableSelect } from '../../common/SearchableSelect';
@@ -20,7 +20,7 @@ const CASE_ICONS: Record<CaseFormId, (cls: string) => React.ReactNode> = {
   handover: (cls) => <ClipboardCheck className={cls} />,
 };
 /** A form's icon; those made in the portal share one. */
-export const caseIcon = (form: string, cls: string) => (isCaseForm(form) ? CASE_ICONS[form](cls) : <FileText className={cls} />);
+export const caseIcon = (form: string, cls: string) => (isCaseForm(form) ? CASE_ICONS[form](cls) : form === 'insurance' ? <HeartPulse className={cls} /> : form === 'staffing' ? <UserPlus className={cls} /> : <FileText className={cls} />);
 
 /** Before a form is sent: the steps it will go through, by name; units that sign in any order are listed together. */
 export const PreviewList: React.FC<{ preview: CasePreview | null; /** Steps the answers do not call for are listed too, as not needed. */ showSkipped?: boolean }> = ({ preview, showSkipped }) => {
