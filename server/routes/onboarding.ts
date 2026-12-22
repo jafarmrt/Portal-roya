@@ -28,14 +28,17 @@ import { type Grade, REMIND_HOUR } from '../../shared/recruitment.js';
 import type { SessionUser } from '../auth.js';
 import { db } from '../db/index.js';
 import { departmentPages, employees, onboardingConcerns, onboardingItems, onboardingPlans, recruitmentEvents } from '../db/schema.js';
+import { isDayOff } from '../dayWeek.js';
 import { broadcastChange } from '../events.js';
 import { approvedPlan } from '../hiringPlan.js';
 import { currentUser, HttpError, newId, parse, route } from '../http.js';
 import { createNotifications } from '../notify.js';
-import { openReview, reviewersOf, reviewsFor, rolesOf } from '../probationOpen.js';
+import { loadEngine, standingNote, withStanding } from '../processEngine.js';
+import { openReview, reviewersOf, reviewPlansOf, rolesOf } from '../probationOpen.js';
+import { waitsOn } from '../recruitmentWaiting.js';
 import { fullName } from '../serializers.js';
 import { handles, requireHandler } from './candidates.js';
-import { type Access, accessOf, activePeople, loadRecruitmentSettings, type People, person, shorten } from './recruitment.js';
+import { type Access, accessOf, activePeople, loadRecruitmentSettings, type People, person, placeOf, shorten, signedAs, signs, workdaysBetween } from './recruitment.js';
 
 // «جذب و استخدام», phase 3: the onboarding plan (W-HR-007, F-HR-033) of each new colleague, and of an
 // existing colleague who needs it again. HR drafts it (from the template, when the hire is recorded), the
@@ -61,6 +64,8 @@ export async function addOnboardingEvent(planId: string, actor: SessionUser, act
 }
 
 const isCeo = (access: Access) => access.settings.finalApproverIds.includes(access.viewer.id);
+/** The CEO's approval of a plan is theirs, or their substitute's; never the colleague's own as a substitute. */
+const approves = (access: Access, p: PlanRow) => isCeo(access) || (p.employeeId !== access.viewer.id && signs(access, access.settings.finalApproverIds));
 
 /** Everyone a plan concerns: HR and the CEO, the unit's head and deputy, its people, and the colleague. */
 export function readsPlan(access: Access, p: PlanRow) {
@@ -69,7 +74,8 @@ export function readsPlan(access: Access, p: PlanRow) {
     access.seesAll ||
     access.headed.includes(p.department) ||
     access.deputyOf.includes(p.department) ||
-    [p.ownerId, p.buddyId, p.followUpId, p.employeeId].includes(me)
+    [p.ownerId, p.buddyId, p.followUpId, p.employeeId].includes(me) ||
+    (p.status === 'pending' && access.covering.onboarding.has(p.id))
   );
 }
 
@@ -88,7 +94,7 @@ async function visiblePlan(access: Access, id: string) {
     .limit(1);
   if (mine && p.status === 'active') return p;
   // A reviewer of the probation (phase 4) sees the plan while the review runs.
-  if (!p.renewal && (p.reviewStatus === 'open' || p.reviewStatus === 'ceo') && rolesOf(await reviewersOf(p, access.settings), access.viewer.id).length > 0) return p;
+  if (!p.renewal && (p.reviewStatus === 'open' || p.reviewStatus === 'ceo') && (rolesOf(access.engine, p, await reviewersOf(p, access.settings), access.viewer.id).length > 0 || access.covering.onboarding.has(p.id))) return p;
   throw new HttpError(404, 'این برنامه پیدا نشد.');
 }
 
@@ -174,7 +180,7 @@ function progressOf(items: ItemRow[], today = todayJalali()) {
 
 function waitingOnMe(access: Access, p: PlanRow, items: ItemRow[]) {
   const me = access.viewer.id;
-  if (p.status === 'pending') return isCeo(access);
+  if (p.status === 'pending') return approves(access, p);
   if ((p.status === 'draft' || p.status === 'returned') && handles(access.viewer)) return true;
   if (p.status !== 'active') return false;
   return items.some((i) => (i.assigneeId === me && !i.doneAt) || (p.employeeId === me && i.doneAt && !i.confirmedAt));
@@ -213,7 +219,7 @@ onboardingRouter.get(
   route(async (req, res) => {
     const access = await accessOf(currentUser(req));
     const all = await db.select().from(onboardingPlans).orderBy(desc(onboardingPlans.createdAt));
-    const reviewing = new Set((await reviewsFor(access.viewer.id, access.settings)).planIds);
+    const reviewing = new Set(await reviewPlansOf(access.viewer.id, access.settings, access.engine));
     const plans = all.filter((p) => readsPlan(access, p) || reviewing.has(p.id));
     const items = await itemsOf(plans.map((p) => p.id));
     const people = await activePeople();
@@ -325,10 +331,11 @@ onboardingRouter.get(
         answeredAt: c.answeredAt?.toISOString() ?? null,
       })),
       events: events.map((e) => ({ id: e.id, action: e.action, actorName: e.actorName, comment: e.comment, at: e.createdAt.toISOString() })),
+      approvesInPlaceOf: placeOf(access, people, access.settings.finalApproverIds),
       can: {
         edit: editable,
         submit: handles(viewer) && (p.status === 'draft' || p.status === 'returned'),
-        decide: p.status === 'pending' && isCeo(access),
+        decide: p.status === 'pending' && approves(access, p),
         finish: handles(viewer) && p.status === 'active',
         cancel: handles(viewer) && p.status !== 'done' && p.status !== 'cancelled',
         reopen: handles(viewer) && (p.status === 'done' || p.status === 'cancelled'),
@@ -503,7 +510,7 @@ onboardingRouter.post(
         .returning();
       if (!moved) throw new HttpError(409, 'وضعیت برنامه همین حالا عوض شد.');
       await addOnboardingEvent(p.id, viewer, 'submitted');
-      await createNotifications(access.settings.finalApproverIds, {
+      await createNotifications(waitsOn(access.engine, { holders: access.settings.finalApproverIds, personal: false, about: p.employeeId }).filter((id) => id !== viewer.id), {
         title: `برنامهٔ جامعه‌پذیری منتظر تأیید شما`,
         message: `${p.personName}، ${p.jobTitle} (${p.department})، شروع ${toPersianDigits(p.startDate)}`,
         type: 'recruitment',
@@ -517,14 +524,14 @@ onboardingRouter.post(
 );
 
 /** The plan starts: everyone with an item hears what is theirs, and the colleague hears of their plan. */
-async function approve(p: PlanRow, actor: SessionUser, now: Date, comment: string) {
+async function approve(p: PlanRow, actor: SessionUser, now: Date, comment: string, note = '') {
   const [moved] = await db
     .update(onboardingPlans)
-    .set({ status: 'active', approvedById: actor.id, approvedByName: fullName(actor), approvedAt: now, returnNote: '', updatedAt: now })
+    .set({ status: 'active', approvedById: actor.id, approvedByName: signedAs(actor, note), approvedAt: now, returnNote: '', updatedAt: now })
     .where(and(eq(onboardingPlans.id, p.id), inArray(onboardingPlans.status, ['draft', 'returned', 'pending'])))
     .returning();
   if (!moved) throw new HttpError(409, 'وضعیت برنامه همین حالا عوض شد.');
-  await addOnboardingEvent(p.id, actor, 'approved', comment);
+  await addOnboardingEvent(p.id, actor, 'approved', withStanding(note, comment));
   const items = (await itemsOf([p.id])).get(p.id) ?? [];
   const byPerson = new Map<string, ItemRow[]>();
   for (const i of items) if (i.assigneeId && i.assigneeId !== actor.id) byPerson.set(i.assigneeId, [...(byPerson.get(i.assigneeId) ?? []), i]);
@@ -560,12 +567,13 @@ onboardingRouter.post(
     const viewer = currentUser(req);
     const access = await accessOf(viewer);
     const p = await visiblePlan(access, req.params.id);
-    if (!isCeo(access)) throw new HttpError(403, 'برنامهٔ جامعه‌پذیری را مدیرعامل یا قائم‌مقام تأیید می‌کند.');
+    if (!approves(access, p)) throw new HttpError(403, 'برنامهٔ جامعه‌پذیری را مدیرعامل یا قائم‌مقام تأیید می‌کند.');
     if (p.status !== 'pending') throw new HttpError(409, 'این برنامه منتظر تأیید نیست.');
     const input = parse(z.object({ decision: z.enum(['approve', 'return']), comment: z.string().trim().max(NOTE_MAX).optional().default('') }), req.body);
     const now = new Date();
+    const note = standingNote(access.engine, viewer.id, access.settings.finalApproverIds);
     if (input.decision === 'approve') {
-      await approve(p, viewer, now, input.comment);
+      await approve(p, viewer, now, input.comment, note);
     } else {
       if (!input.comment) throw new HttpError(400, 'علت برگشت را بنویسید.');
       const [moved] = await db
@@ -574,7 +582,7 @@ onboardingRouter.post(
         .where(and(eq(onboardingPlans.id, p.id), eq(onboardingPlans.status, 'pending')))
         .returning();
       if (!moved) throw new HttpError(409, 'وضعیت برنامه همین حالا عوض شد.');
-      await addOnboardingEvent(p.id, viewer, 'returned', input.comment);
+      await addOnboardingEvent(p.id, viewer, 'returned', withStanding(note, input.comment));
       if (p.followUpId && p.followUpId !== viewer.id) {
         await createNotifications([p.followUpId], {
           title: `برنامهٔ جامعه‌پذیری ${shorten(p.personName, 40)} برای اصلاح برگشت`,
@@ -742,24 +750,28 @@ onboardingRouter.post(
 // ---- Reminders ----
 
 /**
- * Daily: an item past its date and not done reminds its person and the follow-up person once; a week
+ * Daily: an item past its date and not done reminds its person and the follow-up person, on a working day,
+ * and again every as many working days as the recruitment settings say (once, where they say none); a week
  * before the probation ends, HR and the unit's head are told to check the onboarding before the review.
  */
 export async function processOnboardingReminders(now = new Date()) {
   if (now.getHours() < REMIND_HOUR) return 0;
   const today = toJalali(now);
-  const late = await db
+  const settings = await loadRecruitmentSettings();
+  const cache = new Map<string, boolean>();
+  const late = (await isDayOff(now)) ? [] : await db
     .select({ item: onboardingItems, plan: onboardingPlans })
     .from(onboardingItems)
     .innerJoin(onboardingPlans, eq(onboardingPlans.id, onboardingItems.planId))
-    .where(and(eq(onboardingPlans.status, 'active'), isNull(onboardingItems.doneAt), isNull(onboardingItems.remindedAt), lt(onboardingItems.dueDate, today)));
+    .where(and(eq(onboardingPlans.status, 'active'), isNull(onboardingItems.doneAt), lt(onboardingItems.dueDate, today)));
   let reminded = 0;
   for (const { item, plan } of late) {
+    if (item.remindedAt && (settings.remindAfterDays === 0 || (await workdaysBetween(item.remindedAt, now, cache)) < settings.remindAfterDays)) continue;
     // Claimed first, so two servers (or two ticks) never remind twice.
     const [claimed] = await db
       .update(onboardingItems)
       .set({ remindedAt: now })
-      .where(and(eq(onboardingItems.id, item.id), isNull(onboardingItems.remindedAt)))
+      .where(and(eq(onboardingItems.id, item.id), item.remindedAt ? eq(onboardingItems.remindedAt, item.remindedAt) : isNull(onboardingItems.remindedAt)))
       .returning({ id: onboardingItems.id });
     if (!claimed) continue;
     reminded++;
@@ -775,7 +787,6 @@ export async function processOnboardingReminders(now = new Date()) {
       { email: true },
     );
   }
-  const settings = await loadRecruitmentSettings();
   const { hrApproverIds } = settings;
   const ending = await db
     .select()
@@ -808,9 +819,10 @@ export async function processOnboardingReminders(now = new Date()) {
     .select()
     .from(onboardingPlans)
     .where(and(inArray(onboardingPlans.status, REVIEWABLE), eq(onboardingPlans.renewal, false), eq(onboardingPlans.reviewStatus, 'none')));
+  const engine = reviewing.length > 0 ? await loadEngine(now) : null;
   for (const p of reviewing) {
     if (addDaysJalali(p.probationEnd, -7) > today) continue;
-    await openReview(p, settings, now);
+    await openReview(p, settings, engine!, now);
   }
   return reminded;
 }

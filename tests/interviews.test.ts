@@ -2,7 +2,7 @@ import { and, eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { db, pool } from '../server/db/index';
 import { calendarEvents, interviews, notifications } from '../server/db/schema';
-import { decidersOf } from '../server/routes/interviews';
+import { decidersOf } from '../shared/candidates';
 import { toJalali } from '../shared/jalali';
 import { recruitmentSettings } from '../shared/recruitment';
 import { createEmployee, resetDatabase, setupAdmin } from './helpers';

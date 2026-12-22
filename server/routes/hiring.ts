@@ -32,17 +32,18 @@ import { broadcastChange } from '../events.js';
 import { approvedPlan } from '../hiringPlan.js';
 import { currentUser, HttpError, newId, parse, route } from '../http.js';
 import { createNotifications } from '../notify.js';
+import { inPlaceOf, signsFor, standingNote, withStanding, withSubstitutes } from '../processEngine.js';
+import { planSigners } from '../recruitmentWaiting.js';
 import { fullName } from '../serializers.js';
 import { handles, requireHandler } from './candidates.js';
 import { applyDecision } from './interviews.js';
-import { type Access, accessOf, activePeople, type People, person, seesRequest, shorten, titleOf, visibleRequest } from './recruitment.js';
+import { type Access, accessOf, activePeople, namedWaiting, type People, person, PLAN_RECORD, seesRequest, shorten, signedAs, signs, titleOf, visibleRequest } from './recruitment.js';
 
 // «جذب و استخدام», phase 2.3: the hiring plan of a grade-1 post (F-HR-011), the minutes of the HR
 // committees, and the tracker that replaces the F-HR-024 workbook. Every rule is checked here.
 
 export const hiringRouter = Router();
 
-const PLAN_RECORD = 'hiring_plan';
 type RequestRow = typeof staffingRequests.$inferSelect;
 type PlanRow = typeof hiringPlans.$inferSelect;
 type MeetingRow = typeof committeeMeetings.$inferSelect;
@@ -51,14 +52,18 @@ const gradeOf = (r: Pick<RequestRow, 'grade' | 'proposedGrade'>): Grade => r.gra
 
 // ---- The hiring plan (F-HR-011) ----
 
-/** Who the plan waits on now: the technical committee's chair, then the CEO / deputy CEO not yet signed. */
-function planWaitingOn(access: Access, people: People, p: Pick<PlanRow, 'status' | 'stepApprovedBy'>): string[] {
-  if (p.status === 'chair') {
-    const chair = access.settings.committees.technical.chairId;
-    return chair && people.has(chair) ? [chair] : [];
-  }
-  if (p.status === 'final') return access.settings.finalApproverIds.filter((id) => people.has(id) && !p.stepApprovedBy.includes(id));
-  return [];
+/** Who the plan waits on now: those of its step who have yet to sign it, and their substitutes. */
+const planWaitingOn = (access: Access, p: Pick<PlanRow, 'status' | 'stepApprovedBy'>) => withSubstitutes(access.engine, planSigners(access.settings, p));
+
+/**
+ * What an approval of the plan is written as: once, or, where every final approver must sign, once for each
+ * of them this person signs for (their own, and the one they stand in for).
+ */
+function planSignatures(access: Access, p: PlanRow): string[] {
+  const me = access.viewer.id;
+  const holders = planSigners(access.settings, p);
+  if (p.status !== 'final' || access.settings.finalRule !== 'all') return [standingNote(access.engine, me, holders)];
+  return signsFor(access.engine, me, holders).map((id) => (id === me ? '' : inPlaceOf(access.engine, [id])));
 }
 
 async function addPlanEvent(requestId: string, actor: SessionUser, action: PlanAction, comment = '', step: string | null = null) {
@@ -96,7 +101,8 @@ async function advance(plan: PlanRow, from: PlanStatus, actor: SessionUser, acce
     status = 'final';
   } else {
     status = 'final';
-    approvedBy = [...new Set([...plan.stepApprovedBy, actor.id])];
+    // A substitute's signature is that of the one they stand in for.
+    approvedBy = [...new Set([...plan.stepApprovedBy, ...signsFor(access.engine, actor.id, finals)])];
   }
   if (status === 'final' && from !== 'final' && finals.includes(actor.id)) {
     auto.push('final');
@@ -126,14 +132,14 @@ async function tellPlan(ids: string[], r: RequestRow, actorId: string, title: st
 }
 
 /** Tells whoever the plan waits on now, or HR and the requester once it is approved. */
-async function announcePlan(plan: PlanRow, r: RequestRow, actor: SessionUser, access: Access, people: People) {
+async function announcePlan(plan: PlanRow, r: RequestRow, actor: SessionUser, access: Access) {
   if (plan.status === 'approved') {
     const authors = plan.createdById ? [plan.createdById] : [];
     await tellPlan([...authors, ...access.settings.hrApproverIds], r, actor.id, `طرح‌ریزی مسیر جذب تأیید شد: ${shorten(r.jobTitle)}`, `طرح‌ریزی ${titleOf(r)} همهٔ تأییدها را گرفت.`);
     return;
   }
   await tellPlan(
-    planWaitingOn(access, people, plan),
+    planWaitingOn(access, plan),
     r,
     actor.id,
     `طرح‌ریزی مسیر جذب منتظر تأیید شما: ${shorten(r.jobTitle)}`,
@@ -214,7 +220,7 @@ function serializePlan(p: PlanRow, access: Access, people: People) {
       technicalEvaluator: p.data.technicalEvaluatorId ? names([p.data.technicalEvaluatorId])[0] : null,
       psychEvaluator: p.data.psychEvaluatorId ? names([p.data.psychEvaluatorId])[0] : null,
     },
-    waitingOn: planWaitingOn(access, people, p).map((id) => person(people, id)!),
+    waitingOn: namedWaiting(access, people, planSigners(access.settings, p)),
     stepApprovedBy: p.stepApprovedBy,
     formCode: p.formCode,
     formRevision: p.formRevision,
@@ -239,7 +245,7 @@ hiringRouter.get(
       .orderBy(asc(recruitmentEvents.createdAt), asc(recruitmentEvents.id));
     const handler = handles(viewer);
     const open = r.status === 'approved';
-    const waiting = plan ? planWaitingOn(access, people, plan) : [];
+    const waiting = plan ? planWaitingOn(access, plan) : [];
     res.json({
       applies: gradeOf(r) === 1,
       plan: plan ? serializePlan(plan, access, people) : null,
@@ -308,7 +314,7 @@ hiringRouter.post(
     const { comment } = parse(z.object({ comment: z.string().trim().max(COMMENT_MAX).optional().default('') }), req.body ?? {});
     await addPlanEvent(r.id, viewer, 'plan_submitted', comment);
     const row = await advance(plan, plan.status, viewer, access, people);
-    await announcePlan(row, r, viewer, access, people);
+    await announcePlan(row, r, viewer, access);
     broadcastChange('recruitment');
     res.json(serializePlan(row, access, people));
   }),
@@ -328,7 +334,7 @@ hiringRouter.post(
     const r = await visibleRequest(access, req.params.id);
     const people = await activePeople();
     const plan = await planOf(r.id);
-    if (!plan || r.status !== 'approved' || !planWaitingOn(access, people, plan).includes(viewer.id)) throw new HttpError(403, 'این طرح‌ریزی الان منتظر تأیید شما نیست.');
+    if (!plan || r.status !== 'approved' || !planWaitingOn(access, plan).includes(viewer.id)) throw new HttpError(403, 'این طرح‌ریزی الان منتظر تأیید شما نیست.');
     const input = parse(planDecisionSchema, req.body);
     if (input.decision === 'return') {
       if (!input.comment) throw new HttpError(400, 'بنویسید چه چیزی باید اصلاح شود.');
@@ -338,7 +344,7 @@ hiringRouter.post(
         .where(and(eq(hiringPlans.id, plan.id), eq(hiringPlans.status, plan.status)))
         .returning();
       if (!row) throw new HttpError(409, 'وضعیت این طرح‌ریزی همین حالا عوض شد. صفحه را تازه کنید.');
-      await addPlanEvent(r.id, viewer, 'plan_returned', input.comment, plan.status);
+      await addPlanEvent(r.id, viewer, 'plan_returned', withStanding(standingNote(access.engine, viewer.id, planSigners(access.settings, plan)), input.comment), plan.status);
       await tellPlan(
         [plan.createdById, ...access.settings.hrApproverIds].filter((id): id is string => Boolean(id)),
         r,
@@ -350,9 +356,9 @@ hiringRouter.post(
       res.json(serializePlan(row, access, people));
       return;
     }
-    await addPlanEvent(r.id, viewer, 'plan_approved', input.comment, plan.status);
+    for (const note of planSignatures(access, plan)) await addPlanEvent(r.id, viewer, 'plan_approved', withStanding(note, input.comment), plan.status);
     const row = await advance(plan, plan.status, viewer, access, people);
-    if (row.status !== plan.status) await announcePlan(row, r, viewer, access, people);
+    if (row.status !== plan.status) await announcePlan(row, r, viewer, access);
     broadcastChange('recruitment');
     res.json(serializePlan(row, access, people));
   }),
@@ -388,8 +394,8 @@ hiringRouter.post(
 const writesFor = (access: Access, committee: CommitteeId) => access.manage || committeePeople(access.settings.committees[committee]).includes(access.viewer.id);
 
 /** Who reads a committee's minutes: the committee, its attendees, and those who see every post. */
-const readsMinutes = (access: Access, m: Pick<MeetingRow, 'committee' | 'attendeeIds'>) =>
-  access.seesAll || access.committees.includes(m.committee) || m.attendeeIds.includes(access.viewer.id);
+const readsMinutes = (access: Access, m: Pick<MeetingRow, 'id' | 'committee' | 'attendeeIds' | 'approvedById'>) =>
+  access.seesAll || access.committees.includes(m.committee) || m.attendeeIds.includes(access.viewer.id) || m.approvedById === access.viewer.id || access.covering.minutes.has(m.id);
 
 const chairOf = (access: Access, committee: CommitteeId) => access.settings.committees[committee].chairId;
 
@@ -413,11 +419,12 @@ function serializeMeeting(m: MeetingRow, access: Access, people: People, names: 
     approvedBy: m.approvedByName,
     approvedAt: m.approvedAt?.toISOString() ?? null,
     chair: person(people, chair),
+    waitingOn: m.status === 'pending' ? namedWaiting(access, people, [chair]) : [],
     updatedAt: m.updatedAt.toISOString(),
     can: {
       edit: editable && (mine || access.manage),
       submit: editable && (mine || access.manage),
-      decide: m.status === 'pending' && chair === access.viewer.id,
+      decide: m.status === 'pending' && signs(access, [chair]),
       remove: editable && (mine || access.manage),
     },
   };
@@ -572,7 +579,7 @@ hiringRouter.delete(
  * The high committee's opinion on candidates is their final decision where the post's approved plan says
  * the committee decides (F-HR-011 stage 9). Applied as the chair, for candidates still waiting for it.
  */
-async function applyCommitteeDecisions(m: MeetingRow, chair: SessionUser) {
+async function applyCommitteeDecisions(m: MeetingRow, chair: SessionUser, note = '') {
   if (m.committee !== 'high' || !m.requestId || m.candidateDecisions.length === 0) return 0;
   const plan = await approvedPlan(m.requestId);
   if (plan?.data.decider !== 'committee') return 0;
@@ -587,7 +594,7 @@ async function applyCommitteeDecisions(m: MeetingRow, chair: SessionUser) {
       .where(eq(applications.id, d.applicationId));
     if (!row || row.a.stage !== 'decision' || row.a.status !== 'active' || row.a.finalDecision) continue;
     const comment = [`صورتجلسهٔ کمیتهٔ عالی ${toJalali(new Date(m.approvedAt ?? Date.now()))}`, d.comment].filter(Boolean).join(': ');
-    if (await applyDecision(row.a, row.c, r, chair, d.verdict, d.verdict === 'reject' ? d.comment || comment : comment)) applied++;
+    if (await applyDecision(row.a, row.c, r, chair, d.verdict, d.verdict === 'reject' ? d.comment || comment : comment, note)) applied++;
   }
   return applied;
 }
@@ -619,7 +626,7 @@ hiringRouter.post(
       await applyCommitteeDecisions(row, viewer);
     } else {
       await createNotifications(
-        [chair],
+        withSubstitutes(access.engine, [chair]).filter((id) => id !== viewer.id),
         {
           title: `صورتجلسهٔ ${committeeLabel(m.committee)} منتظر تأیید شما`,
           message: `${fullName(viewer)} صورتجلسهٔ جلسهٔ ${m.date} را فرستاده است.`,
@@ -642,21 +649,23 @@ hiringRouter.post(
     const viewer = currentUser(req);
     const access = await accessOf(viewer);
     const m = await meetingOf(access, req.params.id);
-    if (m.status !== 'pending' || chairOf(access, m.committee) !== viewer.id) throw new HttpError(403, 'این صورتجلسه منتظر تأیید شما نیست.');
+    const chair = chairOf(access, m.committee);
+    if (m.status !== 'pending' || !signs(access, [chair])) throw new HttpError(403, 'این صورتجلسه منتظر تأیید شما نیست.');
     const input = parse(planDecisionSchema, req.body);
     if (input.decision === 'return' && !input.comment) throw new HttpError(400, 'بنویسید چه چیزی باید اصلاح شود.');
     const now = new Date();
+    const note = standingNote(access.engine, viewer.id, [chair]);
     const [row] = await db
       .update(committeeMeetings)
       .set(
         input.decision === 'approve'
-          ? { status: 'approved', approvedById: viewer.id, approvedByName: fullName(viewer), approvedAt: now, updatedAt: now }
+          ? { status: 'approved', approvedById: viewer.id, approvedByName: signedAs(viewer, note), approvedAt: now, updatedAt: now }
           : { status: 'returned', returnNote: input.comment, updatedAt: now },
       )
       .where(and(eq(committeeMeetings.id, m.id), eq(committeeMeetings.status, 'pending')))
       .returning();
     if (!row) throw new HttpError(409, 'این صورتجلسه همین حالا تغییر کرد. صفحه را تازه کنید.');
-    if (input.decision === 'approve') await applyCommitteeDecisions(row, viewer);
+    if (input.decision === 'approve') await applyCommitteeDecisions(row, viewer, note);
     if (m.createdById) {
       await createNotifications(
         [m.createdById].filter((id) => id !== viewer.id),

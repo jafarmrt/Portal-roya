@@ -28,11 +28,13 @@ import { onboardingPlans, probationDecisions, probationReviews } from '../db/sch
 import { broadcastChange } from '../events.js';
 import { currentUser, HttpError, newId, parse, route } from '../http.js';
 import { createNotifications } from '../notify.js';
-import { openReview, reviewersOf, rolesOf } from '../probationOpen.js';
+import { standingNote, withStanding } from '../processEngine.js';
+import { openReview, reviewersOf, rolesOf, standsInFor } from '../probationOpen.js';
+import { waitsOn } from '../recruitmentWaiting.js';
 import { fullName } from '../serializers.js';
 import { handles } from './candidates.js';
 import { addOnboardingEvent } from './onboarding.js';
-import { type Access, accessOf, activePeople, person, shorten } from './recruitment.js';
+import { type Access, accessOf, activePeople, namedWaiting, person, placeOf, shorten, signedAs, signs } from './recruitment.js';
 
 // «جذب و استخدام», phase 4: the probation review (F-HR-005) of a new colleague, on their onboarding plan.
 // The reviewers score and recommend; HR sends the results to the CEO; the CEO decides. An extension never
@@ -43,6 +45,8 @@ export const probationRouter = Router();
 type PlanRow = typeof onboardingPlans.$inferSelect;
 
 const isCeo = (access: Access) => access.settings.finalApproverIds.includes(access.viewer.id);
+/** The CEO's decision is theirs, or their substitute's; never the colleague's own as a substitute. */
+const decides = (access: Access, p: PlanRow) => isCeo(access) || (p.employeeId !== access.viewer.id && signs(access, access.settings.finalApproverIds));
 const isHrManager = (access: Access) => access.settings.hrApproverIds.includes(access.viewer.id);
 /** HR (and the CEO) read every review; a reviewer reads their own. */
 const readsAll = (access: Access) => handles(access.viewer) || isCeo(access) || isHrManager(access);
@@ -51,9 +55,11 @@ async function planWithRoles(access: Access, id: string) {
   const [p] = await db.select().from(onboardingPlans).where(eq(onboardingPlans.id, id));
   if (!p || p.renewal) throw new HttpError(404, 'این ارزیابی پیدا نشد.');
   const roles = await reviewersOf(p, access.settings);
-  const mine = rolesOf(roles, access.viewer.id);
-  if (!readsAll(access) && (mine.length === 0 || p.reviewStatus === 'none')) throw new HttpError(404, 'این ارزیابی پیدا نشد.');
-  return { p, roles, mine };
+  const mine = rolesOf(access.engine, p, roles, access.viewer.id);
+  // Whoever decides in the CEO's place reads the reviews while the decision waits on them.
+  const covers = !readsAll(access) && p.reviewStatus === 'ceo' && decides(access, p);
+  if (!readsAll(access) && !covers && (mine.length === 0 || p.reviewStatus === 'none')) throw new HttpError(404, 'این ارزیابی پیدا نشد.');
+  return { p, roles, mine, covers };
 }
 
 /** The review of a plan's current round, as this person may read it, with the past rounds' decisions. */
@@ -62,8 +68,8 @@ probationRouter.get(
   route(async (req, res) => {
     const viewer = currentUser(req);
     const access = await accessOf(viewer);
-    const { p, roles, mine } = await planWithRoles(access, req.params.id);
-    const all = readsAll(access);
+    const { p, roles, mine, covers } = await planWithRoles(access, req.params.id);
+    const all = readsAll(access) || covers;
     const reviews = await db
       .select()
       .from(probationReviews)
@@ -84,10 +90,15 @@ probationRouter.get(
       roles: present
         .filter((r) => all || mine.includes(r.id))
         .map((r) => {
-          const review = reviews.find((x) => x.role === r.id);
+          const written = reviews.find((x) => x.role === r.id);
+          // The psychologist's opinion is for the CEO and HR's manager, not for a substitute.
+          const closed = covers && r.id === 'psych' && !mine.includes(r.id);
+          const review = closed ? undefined : written;
           return {
             role: r.id,
-            people: (roles[r.id] ?? []).map((id) => person(people, id)).filter(Boolean),
+            people: standsInFor(r.id) && open && !written ? namedWaiting(access, people, roles[r.id] ?? []).filter((x) => x.id !== p.employeeId || !x.for) : (roles[r.id] ?? []).map((id) => person(people, id)).filter(Boolean),
+            hidden: closed && Boolean(written),
+            inPlaceOf: mine.includes(r.id) ? placeOf(access, people, roles[r.id] ?? []) : '',
             mine: mine.includes(r.id),
             canWrite: open && mine.includes(r.id),
             review: review
@@ -116,10 +127,11 @@ probationRouter.get(
             at: d.createdAt.toISOString(),
           }))
         : [],
+      decidesInPlaceOf: placeOf(access, people, access.settings.finalApproverIds),
       can: {
         open: handles(viewer) && p.reviewStatus === 'none' && REVIEWABLE.includes(p.status),
         send: handles(viewer) && open && missing.length === 0,
-        decide: isCeo(access) && p.reviewStatus === 'ceo',
+        decide: p.reviewStatus === 'ceo' && decides(access, p),
         reopen: handles(viewer) && p.reviewStatus === 'ceo',
       },
     });
@@ -135,7 +147,7 @@ probationRouter.post(
     if (!handles(viewer)) throw new HttpError(403, 'ارزیابی را منابع انسانی شروع می‌کند.');
     const { p } = await planWithRoles(access, req.params.id);
     if (!REVIEWABLE.includes(p.status)) throw new HttpError(409, 'برنامهٔ این همکار در جریان نیست.');
-    if (!(await openReview(p, access.settings, new Date(), { id: viewer.id, name: fullName(viewer), position: viewer.position }))) throw new HttpError(409, 'ارزیابی این دوره قبلاً شروع شده است.');
+    if (!(await openReview(p, access.settings, access.engine, new Date(), { id: viewer.id, name: fullName(viewer), position: viewer.position }))) throw new HttpError(409, 'ارزیابی این دوره قبلاً شروع شده است.');
     broadcastChange('recruitment');
     res.json({ ok: true });
   }),
@@ -155,7 +167,7 @@ probationRouter.put(
   route(async (req, res) => {
     const viewer = currentUser(req);
     const access = await accessOf(viewer);
-    const { p, mine } = await planWithRoles(access, req.params.id);
+    const { p, roles, mine } = await planWithRoles(access, req.params.id);
     const role = req.params.role as ReviewerRole;
     if (!REVIEWER_ROLES.some((r) => r.id === role) || !mine.includes(role)) throw new HttpError(403, 'این بخش از ارزیابی با شما نیست.');
     if (p.reviewStatus !== 'open') throw new HttpError(409, 'ارزیابی باز نیست.');
@@ -164,12 +176,13 @@ probationRouter.put(
     const scores = Object.fromEntries(Object.entries(input.scores).filter(([k]) => known.has(k)));
     if (Object.keys(scores).length === 0) throw new HttpError(400, 'دست‌کم یک معیار را امتیاز دهید.');
     const now = new Date();
-    const values = { scores, workRelated: input.workRelated, workUnrelated: input.workUnrelated, recommendation: input.recommendation, comment: input.comment, reviewerId: viewer.id, reviewerName: fullName(viewer), updatedAt: now };
+    const note = standingNote(access.engine, viewer.id, roles[role] ?? []);
+    const values = { scores, workRelated: input.workRelated, workUnrelated: input.workUnrelated, recommendation: input.recommendation, comment: input.comment, reviewerId: viewer.id, reviewerName: signedAs(viewer, note), updatedAt: now };
     await db
       .insert(probationReviews)
       .values({ id: newId('preview'), planId: p.id, round: p.reviewRound, role, ...values })
       .onConflictDoUpdate({ target: [probationReviews.planId, probationReviews.round, probationReviews.role], set: values });
-    await addOnboardingEvent(p.id, viewer, 'review_written', reviewerLabel(role));
+    await addOnboardingEvent(p.id, viewer, 'review_written', withStanding(note, reviewerLabel(role)));
     broadcastChange('recruitment');
     res.json({ ok: true });
   }),
@@ -196,7 +209,7 @@ probationRouter.post(
     if (!moved) throw new HttpError(409, 'وضعیت ارزیابی همین حالا عوض شد.');
     await addOnboardingEvent(p.id, viewer, 'review_sent');
     await createNotifications(
-      access.settings.finalApproverIds.filter((id) => id !== viewer.id),
+      waitsOn(access.engine, { holders: access.settings.finalApproverIds, personal: false, about: p.employeeId }).filter((id) => id !== viewer.id),
       {
         title: `تصمیم پایان دورهٔ آزمایشی ${shorten(p.personName, 40)}`,
         message: `${p.jobTitle} (${p.department})، پایان دوره ${toPersianDigits(p.probationEnd)}. نتیجهٔ ارزیابی‌ها منتظر تصمیم شماست.`,
@@ -248,8 +261,11 @@ probationRouter.post(
   route(async (req, res) => {
     const viewer = currentUser(req);
     const access = await accessOf(viewer);
-    if (!isCeo(access)) throw new HttpError(403, 'دربارهٔ پایان دورهٔ آزمایشی مدیرعامل یا قائم‌مقام تصمیم می‌گیرد.');
+    const refused = 'دربارهٔ پایان دورهٔ آزمایشی مدیرعامل یا قائم‌مقام تصمیم می‌گیرد.';
+    if (!signs(access, access.settings.finalApproverIds)) throw new HttpError(403, refused);
     const { p } = await planWithRoles(access, req.params.id);
+    if (!decides(access, p)) throw new HttpError(403, refused);
+    const note = standingNote(access.engine, viewer.id, access.settings.finalApproverIds);
     if (p.reviewStatus !== 'ceo') throw new HttpError(409, 'ارزیابی این همکار منتظر تصمیم نیست.');
     const input = parse(decisionSchema, req.body);
     const room = extensionRoom(p.probationMonths, p.extendedMonths);
@@ -297,14 +313,14 @@ probationRouter.post(
         contractMonths: input.outcome === 'hire' && input.contractType === 'temporary' ? (input.contractMonths ?? null) : null,
         comment: input.comment,
         decidedById: viewer.id,
-        decidedByName: fullName(viewer),
+        decidedByName: signedAs(viewer, note),
       });
     });
     const summary =
       input.outcome === 'extend'
         ? `تمدید ${input.extendMonths!.toLocaleString('fa-IR')} ماه، تا ${toPersianDigits(probationEndOf(p.startDate, p.probationMonths + p.extendedMonths + input.extendMonths!))}`
         : outcomeLabel(input.outcome) + (input.contractType ? ` (${CONTRACT_TYPES.find((c) => c.id === input.contractType)?.label})` : '');
-    await addOnboardingEvent(p.id, viewer, 'review_decided', [summary, input.comment].filter(Boolean).join('، '));
+    await addOnboardingEvent(p.id, viewer, 'review_decided', withStanding(note, [summary, input.comment].filter(Boolean).join('، ')));
     await tellOutcome(p, viewer, access, summary);
     broadcastChange('recruitment');
     res.json({ ok: true });

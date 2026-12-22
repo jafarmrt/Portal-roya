@@ -22,8 +22,9 @@ import {
   SCORES,
   WORK_TEXT_MAX,
 } from '../../../shared/probation';
-import { recruitmentChanged } from './recruitmentStore';
+import { recruitmentChanged, waitingNames } from './recruitmentStore';
 import type { OnboardingDetail, ProbationReviewEntry, ProbationReviewView } from './onboardingStore';
+import { InPlaceOf } from './parts';
 
 // Phase 4: the probation review of a new colleague (F-HR-005): each reviewer scores and recommends, HR sends
 // the results to the CEO, and the CEO hires, extends the probation (never past three months) or ends it.
@@ -149,6 +150,7 @@ const CeoDecision: React.FC<{ planId: string; view: ProbationReviewView }> = ({ 
   return (
     <section className="p-3 rounded-2xl border border-amber-300 bg-amber-50 space-y-3">
       <p className="text-sm font-bold text-ink">نتیجهٔ ارزیابی منتظر تصمیم شماست.</p>
+      <InPlaceOf name={view.decidesInPlaceOf} />
       <div className="flex flex-wrap gap-3 text-sm">
         {OUTCOMES.map((o) => (
           <label key={o.id} className="flex items-center gap-1.5">
@@ -235,9 +237,10 @@ export const ProbationSection: React.FC<{ plan: OnboardingDetail; view: Probatio
           {view.roles.map((r) => (
             <li key={r.role} className="p-3 rounded-xl bg-surface space-y-2">
               <p className="text-xs font-bold text-muted">
-                {reviewerLabel(r.role)}: {r.people.map((p) => p.name).join('، ') || '—'}
+                {reviewerLabel(r.role)}: {waitingNames(r.people) || '—'}
               </p>
-              {r.canWrite ? <ReviewForm planId={plan.id} role={r.role} review={r.review} /> : r.review ? <ReviewSummary review={r.review} /> : <p className="text-sm text-faint">هنوز ثبت نشده است.</p>}
+              {r.canWrite && <InPlaceOf name={r.inPlaceOf} />}
+              {r.canWrite ? <ReviewForm planId={plan.id} role={r.role} review={r.review} /> : r.review ? <ReviewSummary review={r.review} /> : <p className="text-sm text-faint">{r.hidden ? 'ثبت شده است؛ متن آن را فقط مدیرعامل و مدیر منابع انسانی می‌بینند.' : 'هنوز ثبت نشده است.'}</p>}
             </li>
           ))}
         </ul>

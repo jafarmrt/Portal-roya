@@ -16,6 +16,7 @@ import { processTaskOverdue, processTaskReminders } from './routes/tasks.js';
 import { processMeetingInviteReminders, processMeetingReminders, processMeetingReviews } from './meetings.js';
 import { processMeetingDigest } from './meetingsReports.js';
 import { processRecruitmentReminders } from './routes/recruitment.js';
+import { processWaitingReminders } from './recruitmentReminders.js';
 import { processHrReminders } from './routes/hr.js';
 import { processCaseReminders } from './routes/hrCases.js';
 import { removeUnsentCaseFiles } from './processFiles.js';
@@ -174,6 +175,7 @@ export function startScheduler() {
     processMeetingDigest().catch((err) => console.error('Meeting digest error:', err));
     processMeetingInviteReminders().catch((err) => console.error('Meeting invitation reminder error:', err));
     processRecruitmentReminders().catch((err) => console.error('Recruitment reminder error:', err));
+    processWaitingReminders().catch((err) => console.error('Recruitment stages reminder error:', err));
     processHrReminders().catch((err) => console.error('HR services reminder error:', err));
     processCaseReminders().catch((err) => console.error('HR managers\' forms reminder error:', err));
     removeUnsentCaseFiles().catch((err) => console.error('Unsent form files cleanup error:', err));

@@ -4,6 +4,7 @@ import { Check, ClipboardList, Pencil, RotateCcw, Save, Send } from 'lucide-reac
 import { inputClass, labelClass, primaryButtonClass, secondaryButtonClass } from '../common/Modal';
 import { Letterhead } from '../common/PrintSheet';
 import { SearchableSelect } from '../common/SearchableSelect';
+import { usePortal } from '../../context/PortalContext';
 import { api, errorMessage } from '../../lib/api';
 import { formatDateTime, toPersianDigits } from '../../lib/jalali';
 import { RESUME_GRADES, INTERVIEWERS_MAX, PROBATION_MAX, PROBATION_MIN } from '../../../shared/candidates';
@@ -23,9 +24,9 @@ import {
   WEIGHT_LABELS,
 } from '../../../shared/hiring';
 import { COMMENT_MAX } from '../../../shared/recruitment';
-import { recruitmentChanged } from './recruitmentStore';
+import { recruitmentChanged, waitingNames } from './recruitmentStore';
 import type { PlanEventView, PlanResponse, PlanView } from './hiringStore';
-import { PeoplePicker, useAccountHolders, useNameOf } from './parts';
+import { InPlaceOf, PeoplePicker, useAccountHolders, useNameOf } from './parts';
 
 const TONES: Record<PlanStatus, string> = {
   draft: 'bg-stone-200 text-stone-700',
@@ -294,7 +295,7 @@ const PlanReadout: React.FC<{ plan: PlanView }> = ({ plan }) => {
 };
 
 /** The chair's or the CEO's decision on the plan: approve, or send back with what to correct. */
-const PlanDecision: React.FC<{ requestId: string }> = ({ requestId }) => {
+const PlanDecision: React.FC<{ requestId: string; inPlaceOf?: string }> = ({ requestId, inPlaceOf }) => {
   const id = useId();
   const [comment, setComment] = useState('');
   const [busy, setBusy] = useState(false);
@@ -312,6 +313,7 @@ const PlanDecision: React.FC<{ requestId: string }> = ({ requestId }) => {
   };
   return (
     <div className="p-4 rounded-2xl border-2 border-amber-300 bg-amber-50/60 space-y-2">
+      <InPlaceOf name={inPlaceOf} />
       <label htmlFor={`${id}-comment`} className={labelClass}>نظر شما (برای برگشت، نوشتن آن لازم است)</label>
       <textarea id={`${id}-comment`} rows={2} value={comment} onChange={(e) => setComment(e.target.value)} maxLength={COMMENT_MAX} className={inputClass} />
       <div className="flex gap-2">
@@ -344,6 +346,7 @@ const History: React.FC<{ events: PlanEventView[] }> = ({ events }) =>
 
 /** «طرح‌ریزی مسیر جذب» of a grade-1 post: HR writes it, the committee's chair and the CEO sign it. */
 export const HiringPlanPanel: React.FC<{ requestId: string; data: PlanResponse | null; error: boolean }> = ({ requestId, data, error }) => {
+  const { currentUser } = usePortal();
   const [editing, setEditing] = useState(false);
   const [busy, setBusy] = useState(false);
   useEffect(() => setEditing(false), [data?.plan?.status]);
@@ -388,12 +391,12 @@ export const HiringPlanPanel: React.FC<{ requestId: string; data: PlanResponse |
       ) : (
         <>
           {plan.waitingOn.length > 0 && (
-            <p className="text-xs text-amber-800 font-bold">منتظر {plan.waitingOn.map((p) => p.name).join('، ')}</p>
+            <p className="text-xs text-amber-800 font-bold">منتظر {waitingNames(plan.waitingOn)}</p>
           )}
           {!data.chair && (plan.status === 'draft' || plan.status === 'returned') && (
             <p role="alert" className="p-2.5 rounded-xl bg-amber-50 text-amber-900 text-xs font-bold">رئیس کمیتهٔ فنی منابع انسانی در «تنظیمات جذب» تعیین نشده است؛ تا تعیین نشود، طرح‌ریزی فرستاده نمی‌شود.</p>
           )}
-          {data.can.decide && <PlanDecision requestId={requestId} />}
+          {data.can.decide && <PlanDecision requestId={requestId} inPlaceOf={plan.waitingOn.find((p) => p.id === currentUser?.id)?.for} />}
           <PlanReadout plan={plan} />
           <div className="flex flex-wrap gap-2">
             {data.can.edit && (

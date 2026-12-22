@@ -3,9 +3,10 @@ import { toPersianDigits } from '../shared/jalali.js';
 import { REVIEWABLE, type ReviewerRole } from '../shared/probation.js';
 import type { RecruitmentSettings } from '../shared/recruitment.js';
 import { db } from './db/index.js';
-import { applications, departmentPages, onboardingPlans, probationReviews, recruitmentEvents } from './db/schema.js';
+import { applications, departmentPages, onboardingPlans, recruitmentEvents } from './db/schema.js';
 import { approvedPlan } from './hiringPlan.js';
 import { createNotifications } from './notify.js';
+import { type Engine, signsFor, withSubstitutes } from './processEngine.js';
 
 // Phase 4: who reviews a new colleague's probation, and opening the review. Kept apart from the routes so
 // the onboarding reminders, the summary and the review routes can all use it without importing each other.
@@ -34,10 +35,17 @@ export async function reviewersOf(p: PlanRow, settings: RecruitmentSettings): Pr
   return roles;
 }
 
-export const reviewerIds = (roles: Partial<Record<ReviewerRole, string[]>>) => [...new Set(Object.values(roles).flat())];
+type Standing = Pick<Engine, 'people' | 'substitutes'>;
+/** An evaluator named in the hiring plan gives their own opinion; the managers' reviews can be a substitute's. */
+export const standsInFor = (role: string) => role !== 'technical' && role !== 'psych';
+
+/** Everyone a review is with today, the managers' substitutes included; never the colleague themselves as one. */
+export const reviewerIds = (engine: Standing, p: Pick<PlanRow, 'employeeId'>, roles: Partial<Record<ReviewerRole, string[]>>) => [
+  ...new Set(Object.entries(roles).flatMap(([role, ids]) => (standsInFor(role) ? withSubstitutes(engine, ids).filter((id) => id !== p.employeeId || ids.includes(id)) : ids))),
+];
 
 /** Opens the review of the plan's current round and tells the reviewers; false if it was already open. */
-export async function openReview(p: PlanRow, settings: RecruitmentSettings, now = new Date(), actor?: { id: string; name: string; position: string }) {
+export async function openReview(p: PlanRow, settings: RecruitmentSettings, engine: Standing, now = new Date(), actor?: { id: string; name: string; position: string }) {
   const [opened] = await db
     .update(onboardingPlans)
     .set({ reviewStatus: 'open', reviewOpenedAt: now, updatedAt: now })
@@ -47,7 +55,7 @@ export async function openReview(p: PlanRow, settings: RecruitmentSettings, now 
   await db.insert(recruitmentEvents).values({ recordType: 'onboarding', recordId: p.id, action: 'review_opened', actorId: actor?.id ?? null, actorName: actor?.name ?? 'پرتال', actorPosition: actor?.position ?? '' });
   const roles = await reviewersOf(p, settings);
   await createNotifications(
-    reviewerIds(roles),
+    reviewerIds(engine, p, roles),
     {
       title: `ارزیابی پایان دورهٔ آزمایشی ${p.personName.slice(0, 40)}`,
       message: `دورهٔ آزمایشی ${toPersianDigits(p.probationEnd)} تمام می‌شود. فرم ارزیابی (F-HR-005) را پر کنید.`,
@@ -60,37 +68,22 @@ export async function openReview(p: PlanRow, settings: RecruitmentSettings, now 
   return true;
 }
 
-/** The roles this person reviews in a plan. */
-export const rolesOf = (roles: Partial<Record<ReviewerRole, string[]>>, viewerId: string) =>
-  (Object.entries(roles) as [ReviewerRole, string[]][]).filter(([, ids]) => ids.includes(viewerId)).map(([role]) => role);
+/** The roles this person reviews in a plan: their own, and a manager's they stand in for today. */
+export const rolesOf = (engine: Standing, p: Pick<PlanRow, 'employeeId'>, roles: Partial<Record<ReviewerRole, string[]>>, viewerId: string) =>
+  (Object.entries(roles) as [ReviewerRole, string[]][])
+    .filter(([role, ids]) => ids.includes(viewerId) || (standsInFor(role) && viewerId !== p.employeeId && signsFor(engine, viewerId, ids).length > 0))
+    .map(([role]) => role);
 
-/**
- * The probation reviews this person takes part in (open or with the CEO), and how many wait on them: a
- * review of theirs not yet written, or the CEO's decision.
- */
-export async function reviewsFor(viewerId: string, settings: RecruitmentSettings) {
+/** The probation reviews this person takes part in, open or with the CEO. */
+export async function reviewPlansOf(viewerId: string, settings: RecruitmentSettings, engine: Standing) {
   const plans = await db
     .select()
     .from(onboardingPlans)
     .where(and(inArray(onboardingPlans.status, REVIEWABLE), eq(onboardingPlans.renewal, false), inArray(onboardingPlans.reviewStatus, ['open', 'ceo'])));
-  const ceo = settings.finalApproverIds.includes(viewerId);
-  const planIds: string[] = [];
-  let waiting = 0;
+  const out: string[] = [];
   for (const p of plans) {
-    if (p.reviewStatus === 'ceo' && ceo) {
-      planIds.push(p.id);
-      waiting++;
-      continue;
-    }
-    const mine = rolesOf(await reviewersOf(p, settings), viewerId);
-    if (mine.length === 0) continue;
-    planIds.push(p.id);
-    if (p.reviewStatus !== 'open') continue;
-    const written = await db
-      .select({ role: probationReviews.role })
-      .from(probationReviews)
-      .where(and(eq(probationReviews.planId, p.id), eq(probationReviews.round, p.reviewRound)));
-    if (mine.some((r) => !written.some((w) => w.role === r))) waiting++;
+    const decides = p.reviewStatus === 'ceo' && viewerId !== p.employeeId && signsFor(engine, viewerId, settings.finalApproverIds).length > 0;
+    if (decides || rolesOf(engine, p, await reviewersOf(p, settings), viewerId).length > 0) out.push(p.id);
   }
-  return { planIds, waiting };
+  return out;
 }

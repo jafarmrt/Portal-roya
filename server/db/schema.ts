@@ -2014,6 +2014,15 @@ export const candidateLinks = pgTable(
 );
 
 /**
+ * When whoever a stage of recruitment waits on was last reminded, one row per thing waiting (server/recruitmentWaiting.ts);
+ * gone once it no longer waits. The staffing request keeps its own.
+ */
+export const recruitmentReminders = pgTable('recruitment_reminders', {
+  key: text('key').primaryKey(),
+  remindedAt: timestamp('reminded_at', { withTimezone: true }).notNull(),
+});
+
+/**
  * «جذب و استخدام», phase 3: the onboarding plan (W-HR-007, F-HR-033) of a new colleague, made when HR
  * records the hire (or for a colleague already at work who needs it again). Dates are Jalali.
  */

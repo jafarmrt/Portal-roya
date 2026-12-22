@@ -1,4 +1,4 @@
-import React, { useEffect, useId, useState } from 'react';
+import React, { useEffect, useId, useRef, useState } from 'react';
 import toast from 'react-hot-toast';
 import { AlertTriangle, ArrowRight, Plus, Save, Settings2, Trash2 } from 'lucide-react';
 import { usePortal } from '../../context/PortalContext';
@@ -6,7 +6,7 @@ import { PageHeader } from '../common/PageHeader';
 import { SearchableSelect } from '../common/SearchableSelect';
 import { inputClass, labelClass, primaryButtonClass, secondaryButtonClass } from '../common/Modal';
 import { api, errorMessage } from '../../lib/api';
-import { APPROVERS_MAX, DEPUTIES_MAX, DEPUTY_TITLE_MAX, type Deputyship, type RecruitmentSettings } from '../../../shared/recruitment';
+import { APPROVERS_MAX, DEPUTIES_MAX, DEPUTY_TITLE_MAX, type Deputyship, type RecruitmentSettings, REMIND_DAYS_MAX } from '../../../shared/recruitment';
 import { SOURCE_MAX, SOURCES_MAX } from '../../../shared/candidates';
 import { COMMITTEE_MEMBERS_MAX, COMMITTEES, type Committee, RETENTION_YEARS_MAX, RETENTION_YEARS_MIN } from '../../../shared/hiring';
 import { LINK_DAYS_MAX } from '../../../shared/orgResume';
@@ -212,8 +212,13 @@ export const RecruitmentSettingsView: React.FC = () => {
   const { data, error } = useRecruitmentSettings(true);
   const [draft, setDraft] = useState<RecruitmentSettings | null>(null);
   const [saving, setSaving] = useState(false);
+  // The page reloads whenever anything in recruitment changes; what is typed and not saved yet stays.
+  const stored = useRef<string | null>(null);
   useEffect(() => {
-    if (data) setDraft(data.settings);
+    if (!data) return;
+    const before = stored.current;
+    stored.current = JSON.stringify(data.settings);
+    setDraft((now) => (now && before !== null && JSON.stringify(now) !== before ? now : data.settings));
   }, [data]);
 
   const back = (
@@ -240,6 +245,7 @@ export const RecruitmentSettingsView: React.FC = () => {
     try {
       const sources = [...new Set(draft.sources.map((line) => line.trim()).filter(Boolean))];
       const saved = await api.put<SettingsView>('/api/recruitment/settings', { ...draft, sources });
+      stored.current = JSON.stringify(saved.settings);
       setDraft(saved.settings);
       toast.success('تنظیمات جذب ذخیره شد.');
       recruitmentChanged();
@@ -318,6 +324,26 @@ export const RecruitmentSettingsView: React.FC = () => {
             </label>
           </div>
         </fieldset>
+      </section>
+
+      <section className="bg-white rounded-3xl border border-line p-5 space-y-3">
+        <div>
+          <h2 className="text-base font-black text-ink">یادآوری کارهای منتظر</h2>
+          <p className="text-xs text-muted">
+            طرح‌ریزی، صورتجلسهٔ کمیته، رزومه‌ها، نتیجهٔ مصاحبه، تصمیم نهایی، جامعه‌پذیری و پایان دورهٔ آزمایشی: اگر این تعداد روز کاری منتظر کسی بماند، به او (و جانشینش) یادآوری می‌شود و هر بار پس از همین مدت تکرار می‌شود. صفر یعنی بدون یادآوری. یادآوری خود «درخواست نیرو» در فرم‌ساز تنظیم می‌شود.
+          </p>
+        </div>
+        <label htmlFor="recruitment-remind" className={labelClass}>روز کاری</label>
+        <input
+          id="recruitment-remind"
+          type="number"
+          min={0}
+          max={REMIND_DAYS_MAX}
+          value={draft.remindAfterDays}
+          onChange={(e) => setDraft({ ...draft, remindAfterDays: Math.min(REMIND_DAYS_MAX, Math.max(0, Math.floor(Number(e.target.value) || 0))) })}
+          disabled={readOnly}
+          className={`${inputClass} w-32`}
+        />
       </section>
 
       <section className="bg-white rounded-3xl border border-line p-5 space-y-3">

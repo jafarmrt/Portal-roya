@@ -16,8 +16,8 @@ import {
   gradeLabel,
   originLabel,
 } from '../../../shared/recruitment';
-import { recruitmentChanged, useRequestDetail, type StaffingRequestDetail } from './recruitmentStore';
-import { currentRound, RequestStatusPill, signaturesOf } from './parts';
+import { recruitmentChanged, useCloseWhenGone, useRequestDetail, type StaffingRequestDetail, waitingNames } from './recruitmentStore';
+import { currentRound, InPlaceOf, RequestStatusPill, signaturesOf } from './parts';
 import { StaffingRequestSheet } from './StaffingRequestSheet';
 import { CandidatesPanel } from './CandidatesPanel';
 import { HiringPlanPanel, HiringPlanSheet, PlanStatusPill } from './HiringPlanPanel';
@@ -66,7 +66,7 @@ const StepList: React.FC<{ detail: StaffingRequestDetail }> = ({ detail }) => {
               ))}
               {current && (
                 <span className="block text-xs text-amber-800">
-                  منتظر {detail.waitingOn.map((p) => (p.for ? `${p.name} (جانشین ${p.for})` : p.name)).join('، ') || 'تأییدکننده'}
+                  منتظر {waitingNames(detail.waitingOn) || 'تأییدکننده'}
                   {s.rule === 'all' && s.approvers.length > 1 ? ' (همه باید تأیید کنند)' : s.approvers.length > 1 ? ' (تأیید یکی کافی است)' : ''}
                   {detail.daysWaiting > 0 ? ` · ${toPersianDigits(detail.daysWaiting)} روز` : ''}
                 </span>
@@ -127,7 +127,7 @@ const DecisionBox: React.FC<{ detail: StaffingRequestDetail; onDone: () => void 
   return (
     <section className="p-4 rounded-2xl border-2 border-amber-300 bg-amber-50/60 space-y-3" aria-label="تصمیم شما">
       <h3 className="text-sm font-black text-ink">{step?.label ?? 'تصمیم شما'}</h3>
-      {inPlaceOf && <p className="text-xs font-bold text-ink-soft">به جانشینی از {inPlaceOf}</p>}
+      <InPlaceOf name={inPlaceOf} />
       {step?.hint && <p className="text-xs text-ink-soft">{step.hint}</p>}
       {detail.can.setGrade && (
         <fieldset>
@@ -211,7 +211,8 @@ interface Props {
 
 /** One request: the form's fields, where it is in its chain, its history, and what this person may do. */
 export const RequestDetailModal: React.FC<Props> = ({ id, onClose, onEdit, initialTab }) => {
-  const { data: detail, error } = useRequestDetail(id);
+  const { data: detail, error, gone } = useRequestDetail(id);
+  useCloseWhenGone(gone, detail, onClose);
   const [ending, setEnding] = useState<'cancel' | 'close' | null>(null);
   useEffect(() => setEnding(null), [detail?.status]);
   // An approved post has its candidates; they open first, since that is where the work is.

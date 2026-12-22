@@ -9,7 +9,6 @@ import {
   type ApplicationStatus,
   CANDIDATE_FILE_TYPES,
   contactsInText,
-  decidersOf,
   EMAIL_MAX,
   MANUAL_STAGES,
   MOBILE_MAX,
@@ -24,14 +23,16 @@ import {
 import { can, isAdmin, type SessionUser } from '../auth.js';
 import { config } from '../config.js';
 import { db } from '../db/index.js';
-import { applications, candidateFiles, candidates, departmentPages, interviews, recruitmentAccessLog, recruitmentEvents, staffingRequests } from '../db/schema.js';
+import { applications, candidateFiles, candidates, interviews, recruitmentAccessLog, recruitmentEvents, staffingRequests } from '../db/schema.js';
 import { broadcastChange } from '../events.js';
 import { currentUser, HttpError, newId, parse, route } from '../http.js';
 import { createNotifications } from '../notify.js';
+import { standingNote, withStanding, withSubstitutes } from '../processEngine.js';
+import { committeeDecided, finalDeciders, unitHeads, unitReviewers } from '../recruitmentWaiting.js';
 import { fullName } from '../serializers.js';
 import { extractText } from '../textExtract.js';
 import { checkRoom, fileName, receiveFiles, sniff, storeFile } from '../candidateFiles.js';
-import { type Access, accessOf, activePeople, reviewDepartments, seesRequest, serialize as serializeRequest, shorten, titleOf, visibleRequest } from './recruitment.js';
+import { type Access, accessOf, activePeople, placeOf, reviewDepartments, seesRequest, serialize as serializeRequest, shorten, signs, titleOf, visibleRequest } from './recruitment.js';
 
 // «جذب و استخدام», phase 2.1: the candidates of an approved staffing request, their resume files, HR's
 // screening (P-HR-001 5-3) and the unit manager's review of the accepted resumes. Files live in the
@@ -105,18 +106,14 @@ async function reviewsFor(access: Access, r: Pick<RequestRow, 'department'>) {
 }
 
 /** Who reviews a unit's resumes: its head, otherwise the deputy of its deputyship. */
-async function reviewersOf(access: Access, department: string) {
-  const [page] = await db.select({ headId: departmentPages.headId }).from(departmentPages).where(eq(departmentPages.department, department));
-  if (page?.headId) return [page.headId];
-  return access.settings.deputies.filter((d) => d.personId && d.departments.includes(department)).map((d) => d.personId!);
-}
+const reviewersOf = async (access: Access, department: string) => unitReviewers(await unitHeads(), access.settings, department);
 
 function serializeApplication(
   a: ApplicationRow,
   c: CandidateRow,
   r: RequestRow,
   access: Access,
-  extra: { files: number; reviewer: boolean; others?: number },
+  extra: { files: number; reviewer: boolean; byCommittee: boolean; others?: number },
 ) {
   const contacts = seesContacts(access);
   return {
@@ -138,7 +135,7 @@ function serializeApplication(
       a.status === 'active' &&
       r.status === 'approved' &&
       ((extra.reviewer && a.managerReview === 'pending') ||
-        (a.stage === 'decision' && !a.finalDecision && decidersOf(access.settings, r).includes(access.viewer.id))),
+        (a.stage === 'decision' && !a.finalDecision && signs(access, finalDeciders(access.settings, r, extra.byCommittee)))),
     createdAt: a.createdAt.toISOString(),
     updatedAt: a.updatedAt.toISOString(),
   };
@@ -177,12 +174,14 @@ export async function visibleApplications(access: Access, where?: SQL) {
 export async function serializeAll(access: Access, rows: Awaited<ReturnType<typeof visibleApplications>>) {
   const counts = await fileCounts([...new Set(rows.map((row) => row.c.id))]);
   const reviewed = new Set(await reviewDepartments(access));
+  const byCommittee = await committeeDecided(rows.filter((row) => row.a.stage === 'decision').map((row) => row.r.id));
   const perCandidate = new Map<string, number>();
   for (const row of rows) perCandidate.set(row.c.id, (perCandidate.get(row.c.id) ?? 0) + 1);
   return rows.map(({ a, c, r }) =>
     serializeApplication(a, c, r, access, {
       files: counts.get(c.id) ?? 0,
       reviewer: reviewed.has(r.department) || access.manage,
+      byCommittee: byCommittee.has(r.id),
       others: (perCandidate.get(c.id) ?? 1) - 1,
     }),
   );
@@ -468,7 +467,7 @@ candidatesRouter.get(
     const handler = handles(viewer);
     const open = r.status === 'approved';
     res.json({
-      ...serializeApplication(a, c, r, access, { files: files.length, reviewer, others: others.length - 1 }),
+      ...serializeApplication(a, c, r, access, { files: files.length, reviewer, byCommittee: (await committeeDecided([r.id])).has(r.id), others: others.length - 1 }),
       files: files.map(serializeFile),
       events: events.map((e) => ({
         id: e.id,
@@ -483,6 +482,7 @@ candidatesRouter.get(
         .filter((o) => o.a.id !== a.id)
         .map((o) => ({ id: o.a.id, number: o.r.number, jobTitle: o.r.jobTitle, department: o.r.department, stage: o.a.stage, status: o.a.status })),
       sources: access.settings.sources,
+      reviewsInPlaceOf: placeOf(access, access.engine.people, await reviewersOf(access, r.department)),
       can: {
         edit: handler,
         screen: handler && open && a.status === 'active' && a.stage === 'received',
@@ -601,7 +601,7 @@ candidatesRouter.post(
       .returning({ id: applications.id });
     for (const { id } of sent) await addEvent(id, viewer, 'sent', { value: 'sent_to_manager' });
     await createNotifications(
-      reviewers.filter((id) => id !== viewer.id),
+      withSubstitutes(access.engine, reviewers).filter((id) => id !== viewer.id),
       {
         title: `${sent.length.toLocaleString('fa-IR')} رزومه منتظر نظر شما`,
         message: `رزومه‌های قبول‌شده برای ${titleOf(r)} را ببینید و هر کدام را تأیید یا رد کنید.`,
@@ -640,7 +640,9 @@ candidatesRouter.post(
       managerReviewAt: new Date(),
       ...(rejected ? { status: 'rejected' as const, rejectReason: input.comment, closedAt: new Date() } : {}),
     });
-    await addEvent(a.id, viewer, rejected ? 'manager_rejected' : 'manager_approved', { comment: input.comment });
+    await addEvent(a.id, viewer, rejected ? 'manager_rejected' : 'manager_approved', {
+      comment: withStanding(standingNote(access.engine, viewer.id, await reviewersOf(access, r.department)), input.comment),
+    });
     const sender = (await sendersOf([a.id])).get(a.id);
     if (sender && sender !== viewer.id) {
       await createNotifications([sender], {

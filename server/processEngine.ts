@@ -94,6 +94,25 @@ export const substitutesFor = (engine: Engine, c: Shape) => (engine.forms.of(c).
 export const ownerOf = (engine: Pick<Engine, 'people'>, c: Pick<Shape, 'subjectId' | 'requesterId'>) =>
   c.subjectId && engine.people.has(c.subjectId) ? c.subjectId : c.requesterId;
 
+/** The people an approval is with who can still sign in, each followed by today's substitute. */
+export const withSubstitutes = (engine: Pick<Engine, 'people' | 'substitutes'>, holders: (string | null | undefined)[], substitutes = engine.substitutes): string[] => [
+  ...new Set(
+    holders.flatMap((id) => (id && engine.people.has(id) ? [id, substitutes.get(id)] : [])).filter((x): x is string => Boolean(x)),
+  ),
+];
+
+/** Those of an approval's people this person signs for: themselves, and whoever they stand in for today. */
+export const signsFor = (engine: Pick<Engine, 'people' | 'substitutes'>, me: string, holders: (string | null | undefined)[]): string[] => [
+  ...new Set(holders.filter((id): id is string => Boolean(id) && engine.people.has(id!) && (id === me || engine.substitutes.get(id!) === me))),
+];
+
+/** «به جانشینی از …»; empty when the approval is their own. */
+export function standingNote(engine: Pick<Engine, 'people' | 'substitutes'>, me: string, holders: (string | null | undefined)[]) {
+  const own = signsFor(engine, me, holders);
+  return own.includes(me) ? '' : inPlaceOf(engine, own);
+}
+export const inPlaceOf = (engine: Pick<Engine, 'people'>, away: string[]) => (away.length ? `به جانشینی از ${away.map((id) => fullName(engine.people.get(id)!)).join('، ')}` : '');
+
 /** The people one `who` of a step names for this request, as they are in the settings and the form. */
 function namedBy(engine: Engine, c: Shape, who: CaseWho): (string | null | undefined)[] {
   const { org, roles } = engine;
@@ -148,7 +167,7 @@ export function approversOf(engine: Engine, c: Shape, who: CaseWho[]): string[] 
       who.flatMap((w) => {
         const holders = holdersOf(engine, c, [w]);
         // What the colleague confirms of themselves is theirs alone.
-        return w === 'owner' ? holders : holders.flatMap((id) => [id, substitutes.get(id)].filter((x): x is string => Boolean(x)));
+        return w === 'owner' ? holders : withSubstitutes(engine, holders, substitutes);
       }),
     ),
   ];
@@ -161,10 +180,7 @@ export function standsFor(engine: Engine, me: string, c: Shape, who: CaseWho[]):
 }
 
 /** «به جانشینی از …» when they sign only as someone's substitute. */
-export function standingFor(engine: Engine, me: string, c: Shape, who: CaseWho[]) {
-  const away = standsFor(engine, me, c, who);
-  return away.length ? `به جانشینی از ${away.map((id) => fullName(engine.people.get(id)!)).join('، ')}` : '';
-}
+export const standingFor = (engine: Engine, me: string, c: Shape, who: CaseWho[]) => inPlaceOf(engine, standsFor(engine, me, c, who));
 export const withStanding = (note: string, comment: string) => (note ? (comment ? `${note}: ${comment}` : note) : comment);
 
 /**

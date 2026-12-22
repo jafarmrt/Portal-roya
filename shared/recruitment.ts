@@ -80,6 +80,11 @@ export interface Deputyship {
 /** «یکی کافی است» or «همه باید تأیید کنند», for the final step (the CEO and the deputy CEO). */
 export type FinalRule = 'any' | 'all';
 
+/** A request that waits on its step longer than this many working days is a reminder to its approvers. */
+export const REMIND_AFTER_WORKDAYS = 2;
+/** The most working days a reminder can be set to wait. */
+export const REMIND_DAYS_MAX = 30;
+
 export interface RecruitmentSettings {
   deputies: Deputyship[];
   /** The HR manager(s): one of them reviews each request and settles its grade. */
@@ -101,6 +106,11 @@ export interface RecruitmentSettings {
   itPersonId: string | null;
   /** Phase 3: the onboarding items every new plan starts from (F-HR-033). */
   onboardingTemplate: TemplateItem[];
+  /**
+   * Working days before whoever a stage after the staffing request waits on is reminded, and between the
+   * reminders; 0 for none. (The staffing request has its own, in the form builder.)
+   */
+  remindAfterDays: number;
 }
 
 export const DEFAULT_RECRUITMENT_SETTINGS: RecruitmentSettings = {
@@ -115,6 +125,7 @@ export const DEFAULT_RECRUITMENT_SETTINGS: RecruitmentSettings = {
   linkDays: LINK_DAYS_DEFAULT,
   itPersonId: null,
   onboardingTemplate: DEFAULT_TEMPLATE,
+  remindAfterDays: REMIND_AFTER_WORKDAYS,
 };
 
 const committeeOf = (stored: Partial<Committee> | undefined): Committee => ({
@@ -142,6 +153,8 @@ export function recruitmentSettings(stored: Partial<RecruitmentSettings> | null 
     onboardingTemplate: Array.isArray(stored?.onboardingTemplate)
       ? stored.onboardingTemplate.filter((t) => t && typeof t.title === 'string' && isPhase(t.phase) && RESPONSIBLES.some((r) => r.id === t.responsible))
       : DEFAULT_TEMPLATE,
+    remindAfterDays:
+      typeof stored?.remindAfterDays === 'number' && stored.remindAfterDays >= 0 && stored.remindAfterDays <= REMIND_DAYS_MAX ? stored.remindAfterDays : REMIND_AFTER_WORKDAYS,
   };
 }
 
@@ -152,8 +165,6 @@ export const committeePeople = (c: Committee) => [...new Set([c.chairId, c.secre
 export const requestNumber = (year: number | string, sequence: number) => `${year}/${String(sequence).padStart(3, '0')}`;
 export const requestNumberLabel = (num: string) => toPersianDigits(num);
 
-/** A request that waits on its step longer than this many working days is a reminder to its approvers. */
-export const REMIND_AFTER_WORKDAYS = 2;
 /** Reminders go out on a working morning from this hour. */
 export const REMIND_HOUR = 9;
 

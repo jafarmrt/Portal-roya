@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { RECRUITMENT_EVENT, usePortal } from '../../context/PortalContext';
-import { api } from '../../lib/api';
+import { api, ApiError } from '../../lib/api';
 import type { Decision, EventAction, FinalRule, Grade, RecruitmentSettings, RequestOrigin, RequestStatus } from '../../../shared/recruitment';
 
 export interface RecruitmentSummary {
@@ -25,6 +25,9 @@ export interface NamedPerson {
   /** Whose place they take while that person is away. */
   for?: string;
 }
+
+/** «الف، ب (جانشین الف)». */
+export const waitingNames = (people: NamedPerson[]) => people.map((p) => (p.for ? `${p.name} (جانشین ${p.for})` : p.name)).join('، ');
 
 export interface RequestStepView {
   step: string;
@@ -111,7 +114,10 @@ export const recruitmentChanged = () => window.dispatchEvent(new Event(RECRUITME
 export function useLive<T>(enabled: boolean, load: () => Promise<T>, extra?: unknown) {
   const [data, setData] = useState<T | null>(null);
   const [error, setError] = useState(false);
+  // It was readable and no longer is: a substitute's turn on it is over, or it was taken away.
+  const [gone, setGone] = useState(false);
   useEffect(() => {
+    setGone(false);
     if (!enabled) {
       setData(null);
       return;
@@ -123,8 +129,13 @@ export function useLive<T>(enabled: boolean, load: () => Promise<T>, extra?: unk
           if (!alive) return;
           setData(d);
           setError(false);
+          setGone(false);
         })
-        .catch(() => alive && setError(true));
+        .catch((err) => {
+          if (!alive) return;
+          setError(true);
+          setGone(err instanceof ApiError && err.status === 404);
+        });
     void run();
     window.addEventListener(RECRUITMENT_EVENT, run);
     return () => {
@@ -133,7 +144,7 @@ export function useLive<T>(enabled: boolean, load: () => Promise<T>, extra?: unk
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [enabled, extra]);
-  return { data, error };
+  return { data, error, gone };
 }
 
 /** Whether this person sees «جذب و استخدام» and what waits on them; only managers and the people of a request do. */
@@ -155,6 +166,15 @@ function loadSummary(key: string) {
     });
   }
   return sharedSummary.promise;
+}
+
+/** Closes an open record once this person may no longer read it, as when a substitute has acted on it. */
+export function useCloseWhenGone(gone: boolean, shown: unknown, onClose: () => void) {
+  const close = gone && Boolean(shown);
+  useEffect(() => {
+    if (close) onClose();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [close]);
 }
 
 export function useRecruitmentSummary(): RecruitmentSummary | null {

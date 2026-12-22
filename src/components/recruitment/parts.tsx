@@ -99,3 +99,6 @@ export const isAt = (e: RequestEventView, step: string) => e.step === step || Bo
 /** The signatures of a step in the current round (several where every approver must sign). */
 export const signaturesOf = (round: RequestEventView[], step: string) =>
   round.filter((e) => isAt(e, step) && (e.action === 'approved' || e.action === 'auto_approved'));
+
+/** Told to a substitute above what they decide: whose place they take. */
+export const InPlaceOf: React.FC<{ name?: string }> = ({ name }) => (name ? <p className="text-xs font-bold text-ink-soft">به جانشینی از {name}</p> : null);

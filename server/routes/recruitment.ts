@@ -1,4 +1,4 @@
-import { and, arrayContains, asc, eq, inArray, isNotNull, isNull, like, ne, sql } from 'drizzle-orm';
+import { and, arrayContains, asc, eq, inArray, like, ne, sql } from 'drizzle-orm';
 import { Router } from 'express';
 import { z } from 'zod';
 import { toJalali, toPersianDigits } from '../../shared/jalali.js';
@@ -20,6 +20,7 @@ import {
   type RecruitmentSettings,
   recruitmentSettings,
   REMIND_AFTER_WORKDAYS,
+  REMIND_DAYS_MAX,
   REMIND_HOUR,
   requestNumber,
   requestNumberLabel,
@@ -35,7 +36,7 @@ import { audit } from '../audit.js';
 import { can, type SessionUser } from '../auth.js';
 import { isDayOff } from '../dayWeek.js';
 import { db } from '../db/index.js';
-import { applications, committeeMeetings, departmentPages, hiringPlans, interviewResults, interviews, onboardingPlans, recruitmentEvents, settings, staffingRequests } from '../db/schema.js';
+import { applications, departmentPages, interviewResults, interviews, onboardingPlans, recruitmentEvents, settings, staffingRequests } from '../db/schema.js';
 import { broadcastChange } from '../events.js';
 import { featureConfig } from '../features.js';
 import { HttpError, currentUser, newId, parse, route } from '../http.js';
@@ -52,15 +53,18 @@ import {
   passesItself,
   signerName,
   signParts,
+  signsFor,
   standingFor,
   standsFor,
   stepSigners,
   stepsFor,
   waitingOn as engineWaitsOn,
   withStanding,
+  withSubstitutes,
 } from '../processEngine.js';
 import type { FormBook } from '../processForms.js';
-import { reviewsFor } from '../probationOpen.js';
+import { reviewPlansOf } from '../probationOpen.js';
+import { unitHeads, unitReviewers, waitingItems, waitsOn } from '../recruitmentWaiting.js';
 import { fullName } from '../serializers.js';
 import { ensureSettings } from '../settings.js';
 import { saveOrgStructure } from '../orgStructure.js';
@@ -77,6 +81,8 @@ export const recruitmentRouter = Router();
 export { activePeople, type People, person, shorten, workdaysBetween };
 
 const RECORD = 'staffing_request';
+/** The history of a post's hiring plan, kept under the post's own id. */
+export const PLAN_RECORD = 'hiring_plan';
 type RequestRow = typeof staffingRequests.$inferSelect;
 
 /**
@@ -125,6 +131,8 @@ export interface Access {
   pilot: boolean;
   /** The HR committees this person sits on (chair, secretary or member); they read every post too. */
   committees: CommitteeId[];
+  /** What this person reads only while standing in for someone today: posts, onboarding plans and minutes. */
+  covering: { requests: Set<string>; onboarding: Set<string>; minutes: Set<string> };
 }
 
 export async function accessOf(viewer: SessionUser): Promise<Access> {
@@ -149,86 +157,59 @@ export async function accessOf(viewer: SessionUser): Promise<Access> {
       recruitment.hrApproverIds.includes(viewer.id) ||
       recruitment.finalApproverIds.includes(viewer.id),
     committees: COMMITTEES.map((c) => c.id).filter((id) => committeePeople(recruitment.committees[id]).includes(viewer.id)),
+    covering: await coveringOf(viewer.id, recruitment, engine),
   };
 }
 
+/** Whether this person acts on an approval of these people: their own, or as the substitute of one away today. */
+export const signs = (access: Pick<Access, 'viewer' | 'engine'>, holders: (string | null | undefined)[]) => signsFor(access.engine, access.viewer.id, holders).length > 0;
+
+/** The people of an approval and their substitutes, each substitute with whose place they take. */
+export const namedWaiting = (access: Pick<Access, 'engine'>, people: People, holders: (string | null | undefined)[]) =>
+  withSubstitutes(access.engine, holders).map((id) => {
+    const away = signsFor(access.engine, id, holders);
+    return { ...person(people, id)!, ...(away.includes(id) ? {} : { for: away.map((x) => person(people, x)?.name ?? '').join('، ') }) };
+  });
+
+/** Whose place this person takes in an approval; empty when it is their own, or not theirs at all. */
+export function placeOf(access: Access, people: People, holders: (string | null | undefined)[]) {
+  const away = signsFor(access.engine, access.viewer.id, holders);
+  return away.includes(access.viewer.id) ? '' : away.map((id) => person(people, id)?.name ?? '').join('، ');
+}
+
+/** A signature's name on paper and on the page: «… (به جانشینی از …)» for a substitute's. */
+export const signedAs = (actor: SessionUser, note: string) => (note ? `${fullName(actor)} (${note})` : fullName(actor));
+
 /**
- * The units whose resumes this person reviews after HR accepted them: the units they head, and the units
- * under their deputyship that have no head.
+ * What waits on this person only as someone's substitute today. They read it for as long as it does, as the
+ * one they stand in for would; candidates' contact details and the psychologist's result stay closed to them.
+ */
+async function coveringOf(viewerId: string, recruitment: RecruitmentSettings, engine: Engine): Promise<Access['covering']> {
+  const covering: Access['covering'] = { requests: new Set(), onboarding: new Set(), minutes: new Set() };
+  if (![...engine.substitutes.values()].includes(viewerId)) return covering;
+  for (const w of await waitingItems(recruitment)) {
+    if (w.holders.includes(viewerId) || !waitsOn(engine, w).includes(viewerId)) continue;
+    if (w.kind === 'minutes') covering.minutes.add(w.id);
+    else if (w.request) covering.requests.add(w.request.id);
+    else covering.onboarding.add(w.id);
+  }
+  return covering;
+}
+
+/**
+ * The units whose resumes this person reviews after HR accepted them: the units they head, the units under
+ * their deputyship that have no head, and those of a manager they stand in for today.
  */
 export async function reviewDepartments(access: Access) {
-  if (access.deputyOf.length === 0) return access.headed;
-  const headed = await db.select({ department: departmentPages.department }).from(departmentPages).where(isNotNull(departmentPages.headId));
-  const withHead = new Set(headed.map((p) => p.department));
-  return [...new Set([...access.headed, ...access.deputyOf.filter((d) => !withHead.has(d))])];
+  const heads = await unitHeads();
+  const units = new Set([...heads.keys(), ...access.settings.deputies.flatMap((d) => d.departments)]);
+  return [...units].filter((d) => signs(access, unitReviewers(heads, access.settings, d)));
 }
 
-/** Resumes waiting on this person's review. */
-async function reviewsWaiting(access: Access) {
-  const departments = await reviewDepartments(access);
-  if (departments.length === 0) return 0;
-  const [row] = await db
-    .select({ count: sql<number>`count(*)::int` })
-    .from(applications)
-    .innerJoin(staffingRequests, eq(staffingRequests.id, applications.requestId))
-    .where(
-      and(
-        eq(applications.managerReview, 'pending'),
-        eq(applications.status, 'active'),
-        eq(staffingRequests.status, 'approved'),
-        inArray(staffingRequests.department, departments),
-      ),
-    );
-  return row?.count ?? 0;
-}
-
-/** Candidates waiting on this person's final decision (grade 1: the final approvers, grade 2: the HR manager). */
-async function decisionsWaiting(access: Access) {
-  const me = access.viewer.id;
-  const final = access.settings.finalApproverIds.includes(me);
-  const hr = access.settings.hrApproverIds.includes(me);
-  if (!final && !hr) return 0;
-  const rows = await db
-    .select({ grade: staffingRequests.grade, proposedGrade: staffingRequests.proposedGrade })
-    .from(applications)
-    .innerJoin(staffingRequests, eq(staffingRequests.id, applications.requestId))
-    .where(and(eq(applications.stage, 'decision'), eq(applications.status, 'active'), isNull(applications.finalDecision), eq(staffingRequests.status, 'approved')));
-  return rows.filter((r) => ((r.grade ?? r.proposedGrade) === 1 ? final : hr)).length;
-}
-
-/** Hiring plans (F-HR-011) waiting on this person's signature: as the technical committee's chair, or a final approver. */
-async function plansWaiting(access: Access, people: People) {
-  const me = access.viewer.id;
-  const chair = access.settings.committees.technical.chairId === me;
-  const final = access.settings.finalApproverIds.includes(me);
-  if (!chair && !final) return 0;
-  const rows = await db
-    .select({ status: hiringPlans.status, stepApprovedBy: hiringPlans.stepApprovedBy })
-    .from(hiringPlans)
-    .innerJoin(staffingRequests, eq(staffingRequests.id, hiringPlans.requestId))
-    .where(and(inArray(hiringPlans.status, ['chair', 'final']), eq(staffingRequests.status, 'approved')));
-  return rows.filter((p) => (p.status === 'chair' ? chair && people.has(me) : final && !p.stepApprovedBy.includes(me))).length;
-}
-
-/** Committee minutes waiting on this person's approval as the committee's chair. */
-async function minutesWaiting(access: Access) {
-  const chaired = COMMITTEES.map((c) => c.id).filter((id) => access.settings.committees[id].chairId === access.viewer.id);
-  if (chaired.length === 0) return 0;
-  const rows = await db
-    .select({ id: committeeMeetings.id })
-    .from(committeeMeetings)
-    .where(and(eq(committeeMeetings.status, 'pending'), inArray(committeeMeetings.committee, chaired)));
-  return rows.length;
-}
-
-/** Onboarding plans waiting on this person: the CEO's approvals, and HR's drafts and returned plans. */
-async function onboardingWaiting(access: Access) {
-  const statuses = [
-    ...(access.settings.finalApproverIds.includes(access.viewer.id) ? ['pending' as const] : []),
-    ...(can(access.viewer, 'recruitment.manage') || can(access.viewer, 'recruitment.view') ? (['draft', 'returned'] as const) : []),
-  ];
-  if (statuses.length === 0) return 0;
-  const rows = await db.select({ id: onboardingPlans.id }).from(onboardingPlans).where(inArray(onboardingPlans.status, statuses));
+/** HR's drafts of onboarding plans, and those the CEO sent back. */
+async function draftsWaiting(access: Access) {
+  if (!can(access.viewer, 'recruitment.manage') && !can(access.viewer, 'recruitment.view')) return 0;
+  const rows = await db.select({ id: onboardingPlans.id }).from(onboardingPlans).where(inArray(onboardingPlans.status, ['draft', 'returned']));
   return rows.length;
 }
 
@@ -261,7 +242,7 @@ async function requestableDepartments(access: Access) {
 }
 
 export const seesRequest = (access: Access, r: RequestRow) =>
-  access.seesAll || access.committees.length > 0 || r.requesterId === access.viewer.id || access.headed.includes(r.department) || access.deputyOf.includes(r.department);
+  access.seesAll || access.committees.length > 0 || r.requesterId === access.viewer.id || access.headed.includes(r.department) || access.deputyOf.includes(r.department) || access.covering.requests.has(r.id);
 
 type Placed = Omit<OnItsWay, 'form'> & { form: 'staffing' };
 
@@ -384,7 +365,7 @@ export async function visibleRequest(access: Access, id: string) {
   const [acted] = await db
     .select({ id: recruitmentEvents.id })
     .from(recruitmentEvents)
-    .where(and(eq(recruitmentEvents.recordType, RECORD), eq(recruitmentEvents.recordId, id), eq(recruitmentEvents.actorId, access.viewer.id)))
+    .where(and(inArray(recruitmentEvents.recordType, [RECORD, PLAN_RECORD]), eq(recruitmentEvents.recordId, id), eq(recruitmentEvents.actorId, access.viewer.id)))
     .limit(1);
   if (!acted) throw new HttpError(404, 'این درخواست پیدا نشد.');
   return r;
@@ -552,6 +533,7 @@ const settingsSchema = z.object({
     )
     .max(ITEMS_MAX)
     .optional(),
+  remindAfterDays: z.number().int().min(0).max(REMIND_DAYS_MAX).optional(),
 });
 
 /** Whether the person sees «جذب و استخدام» at all, what waits on them and what they may start. */
@@ -561,19 +543,14 @@ recruitmentRouter.get(
     const viewer = currentUser(req);
     const access = await accessOf(viewer);
     const departments = await requestableDepartments(access);
-    const people = await activePeople();
     const open = await db.select().from(staffingRequests).where(inArray(staffingRequests.status, OPEN_STATUSES));
     const mine = await interviewsOf(viewer.id);
-    const reviews = await reviewsFor(viewer.id, access.settings);
+    const reviewing = await reviewPlansOf(viewer.id, access.settings, access.engine);
     const waiting =
       open.filter((r) => waitingOn(access, r).includes(viewer.id)).length +
-      (await reviewsWaiting(access)) +
-      (await decisionsWaiting(access)) +
+      (await waitingItems(access.settings)).filter((w) => waitsOn(access.engine, w).includes(viewer.id)).length +
       mine.due +
-      (await plansWaiting(access, people)) +
-      (await minutesWaiting(access)) +
-      (await onboardingWaiting(access)) +
-      reviews.waiting;
+      (await draftsWaiting(access));
     // Interviewers (a specialist, the psychologist from outside) see the candidates they interview.
     let canSee = access.seesAll || access.committees.length > 0 || access.headed.length > 0 || access.deputyOf.length > 0 || waiting > 0 || mine.count > 0;
     if (!canSee) {
@@ -587,11 +564,11 @@ recruitmentRouter.get(
       waiting,
       interviews: mine.count,
       // The committees' minutes: their members and those who see every post.
-      committees: access.seesAll || access.committees.length > 0,
+      committees: access.seesAll || access.committees.length > 0 || access.covering.minutes.size > 0,
       // The F-HR-024 tracker: everyone who reads posts beyond their own requests.
       tracker: access.seesAll || access.committees.length > 0 || access.headed.length > 0 || access.deputyOf.length > 0,
       // Phase 3: the onboarding plans, for HR, the CEO and the units' heads and deputies.
-      onboarding: access.seesAll || access.headed.length > 0 || access.deputyOf.length > 0 || reviews.planIds.length > 0,
+      onboarding: access.seesAll || access.headed.length > 0 || access.deputyOf.length > 0 || access.covering.onboarding.size > 0 || reviewing.length > 0,
     });
   }),
 );
@@ -942,6 +919,7 @@ recruitmentRouter.put(
       onboardingTemplate: input.onboardingTemplate
         ? input.onboardingTemplate.map((t) => ({ title: t.title, details: t.details, phase: t.phase as Phase, responsible: t.responsible, ...(t.gradeOneOnly ? { gradeOneOnly: true } : {}) }))
         : previous.onboardingTemplate,
+      remindAfterDays: input.remindAfterDays ?? previous.remindAfterDays,
     };
     await db.update(settings).set({ recruitment: next }).where(eq(settings.id, 'global'));
     await saveOrgStructure({ deputies: next.deputies, hrManagerIds: next.hrApproverIds, ceoIds: next.finalApproverIds });
@@ -961,6 +939,7 @@ recruitmentRouter.put(
         `آدرس اینترنتی برای لینک متقاضی: ${next.publicUrl || 'تعیین نشده'} (اعتبار ${next.linkDays} روز)`,
         `مسئول انفورماتیک جامعه‌پذیری: ${next.itPersonId ? fullName(people.get(next.itPersonId)!) : 'تعیین نشده'}`,
         `الگوی جامعه‌پذیری: ${next.onboardingTemplate.length} آیتم`,
+        `یادآوری مرحله‌های پس از درخواست نیرو: ${next.remindAfterDays ? `هر ${next.remindAfterDays} روز کاری` : 'خاموش'}`,
       ].join(' | '),
     });
     broadcastChange('recruitment');

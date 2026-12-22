@@ -1,3 +1,4 @@
+import { isDayOff } from '../server/dayWeek';
 import { type Engine, stepsFor } from '../server/processEngine';
 import { CODED_FORMS, type CodedFormId } from '../shared/codedForms';
 import { caseRoles } from '../shared/hrCases';
@@ -84,4 +85,15 @@ export function pathFor(form: CodedFormId, org: OrgStructure, department: string
     substitutes: new Map(),
   };
   return stepsFor(engine, { form, formVersion: 1, department, subjectId: 'someone', requesterId: 'someone', data: {} });
+}
+
+/** Ten in the morning of the n-th working day after today, whatever day the tests run on. */
+export async function workMorning(n: number) {
+  const at = new Date();
+  at.setHours(10, 0, 0, 0);
+  for (let left = n; left > 0; ) {
+    at.setDate(at.getDate() + 1);
+    if (!(await isDayOff(at))) left--;
+  }
+  return at;
 }
