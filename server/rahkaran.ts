@@ -1,23 +1,32 @@
-import { and, desc, eq, inArray, isNotNull, isNull, notInArray } from 'drizzle-orm';
+import { and, desc, eq, gte, inArray, isNotNull, isNull, notInArray } from 'drizzle-orm';
 import moment from 'moment-jalaali';
 import mssql from 'mssql';
 import { isValidJalaliDate, toLatinDigits, toPersianDigits } from '../shared/jalali.js';
+import { ADMIN_ROLE_ID } from '../shared/permissions.js';
+import { BASELINE_DAYS, type RahkaranHold, type RahkaranSettings, rahkaranSettings } from '../shared/rahkaran.js';
 import { audit, auditSystem } from './audit.js';
 import type { Employee, SessionUser } from './auth.js';
 import { phoneBookMatches } from './claim.js';
 import { config } from './config.js';
 import { db } from './db/index.js';
-import { employees, rahkaranPeople, rahkaranSyncs } from './db/schema.js';
+import { employees, rahkaranPeople, rahkaranSyncs, settings } from './db/schema.js';
 import { broadcastChange } from './events.js';
 import { HttpError } from './http.js';
 import { normalizeLoginName } from './ldap.js';
+import { createNotifications } from './notify.js';
+import { forgetPushDevices } from './push.js';
+import { idsWithPermission } from './roles.js';
 import { fullName } from './serializers.js';
+import { ensureSettings } from './settings.js';
+import { clearUnitHead } from './unitHeads.js';
 
 // The staff list of Rahkaran (the company's ERP) is read from a SQL Server view, with a read-only login
 // that may only SELECT from that view. Each colleague is linked to their Rahkaran person by PartyID:
 // the sync links them by Windows username (else e-mail) and a manager links the rest by hand.
 // Rahkaran is the source of the name, hire date and personnel code; the birthday, mobile and e-mail
 // only fill fields that are empty in the portal, since colleagues keep those current themselves.
+// A linked colleague the view stops listing has left: after some days they are deactivated, unless the
+// list looks incomplete (see reviewMissing).
 
 /** One person of the view, cleaned: dates are Jalali 'YYYY/MM/DD' or ''. */
 export interface RahkaranPerson {
@@ -266,6 +275,166 @@ export interface SyncCounts {
   unlinkedPeople: number;
   /** Linked colleagues whose person the view no longer lists. */
   missing: number;
+  /** Colleagues deactivated by this run because Rahkaran no longer lists them. */
+  deactivated: number;
+}
+
+type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
+
+async function currentSettings() {
+  return rahkaranSettings((await ensureSettings()).rahkaran);
+}
+
+/** Changes what happens to colleagues Rahkaran no longer lists. */
+export async function saveRahkaranSettings(actor: SessionUser, next: RahkaranSettings) {
+  const before = await currentSettings();
+  await db.update(settings).set({ rahkaran: next }).where(eq(settings.id, 'global'));
+  // Switched on again later, everyone gets the full notice period from then.
+  if (!next.autoDeactivate) await db.update(employees).set({ rahkaranMissingSince: null }).where(eq(employees.isActive, true));
+  if (JSON.stringify(before) === JSON.stringify(next)) return;
+  await audit(actor, {
+    action: 'update',
+    entity: 'settings',
+    title: 'غیرفعال‌سازی خودکار با راهکاران',
+    detail: next.autoDeactivate
+      ? `روشن؛ مهلت ${toPersianDigits(next.graceDays)} روز، سقف ${toPersianDigits(next.maxPeople)} نفر، افت فهرست تا ${toPersianDigits(next.maxDropPercent)}٪`
+      : 'خاموش',
+  });
+}
+
+/** Calendar days between two moments (server local time). */
+function daysBetween(from: Date, to: Date) {
+  const day = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+  return Math.round((day(to) - day(from)) / 86_400_000);
+}
+
+type Listed = Pick<RahkaranPerson, 'partyId' | 'employeeCode' | 'domainUserName' | 'email'>;
+
+/**
+ * Tells whether Rahkaran still lists a colleague under another PartyID (their record was made anew):
+ * someone nobody is linked to has their Windows username, personnel code or e-mail.
+ */
+function listedAnew(people: Listed[], linkedParties: Set<number>) {
+  const free = people.filter((p) => !linkedParties.has(p.partyId));
+  const usernames = new Set(free.map((p) => p.domainUserName).filter(Boolean));
+  const codes = new Set(free.map((p) => p.employeeCode).filter(Boolean));
+  const emails = new Set(free.map((p) => lower(p.email)).filter(Boolean));
+  return (e: Pick<Employee, 'username' | 'employeeCode' | 'email'>) =>
+    usernames.has(lower(e.username)) || codes.has(e.employeeCode) || emails.has(lower(e.email));
+}
+
+interface MissingReview {
+  hold: RahkaranHold | null;
+  /** Missing for the first time: their notice period starts. */
+  noticed: Employee[];
+  deactivated: Employee[];
+  /** Deactivated by an earlier run and listed again; a manager decides whether they are back. */
+  returned: Employee[];
+}
+
+/**
+ * Follows the linked colleagues the view does not list, and deactivates those whose notice period is
+ * over. Needs two readings on different days to agree, and does nothing when the list looks incomplete:
+ * much shorter than lately, or too many colleagues missing at once. Portal admins, those a manager keeps
+ * active and those listed under another PartyID are left alone.
+ */
+async function reviewMissing(tx: Tx, people: RahkaranPerson[], rules: RahkaranSettings, now: Date): Promise<MissingReview> {
+  const linked = await tx.select().from(employees).where(isNotNull(employees.rahkaranPartyId));
+  const listed = new Set(people.map((p) => p.partyId));
+  const back = linked.filter((e) => listed.has(e.rahkaranPartyId!) && (e.rahkaranMissingSince || e.rahkaranDeactivatedAt || e.rahkaranKeepActive));
+  if (back.length > 0) {
+    await tx
+      .update(employees)
+      .set({ rahkaranMissingSince: null, rahkaranDeactivatedAt: null, rahkaranKeepActive: false })
+      .where(inArray(employees.id, back.map((e) => e.id)));
+  }
+  const review: MissingReview = { hold: null, noticed: [], deactivated: [], returned: back.filter((e) => !e.isActive && e.rahkaranDeactivatedAt) };
+  if (!rules.autoDeactivate) return review;
+
+  const since = new Date(now.getTime() - BASELINE_DAYS * 86_400_000);
+  const recent = await tx.select({ counts: rahkaranSyncs.counts }).from(rahkaranSyncs).where(and(eq(rahkaranSyncs.ok, true), gte(rahkaranSyncs.startedAt, since)));
+  const longest = Math.max(0, ...recent.map((r) => r.counts.people ?? 0));
+  const anew = listedAnew(people, new Set(linked.map((e) => e.rahkaranPartyId!)));
+  const missing = linked.filter((e) => e.isActive && !listed.has(e.rahkaranPartyId!) && !e.rahkaranKeepActive && e.role !== ADMIN_ROLE_ID && !anew(e));
+  if (people.length < longest * (1 - rules.maxDropPercent / 100)) review.hold = 'shorter';
+  else if (missing.length > rules.maxPeople) review.hold = 'many';
+  if (review.hold) return review;
+
+  for (const employee of missing) {
+    // Whatever a manager changed meanwhile (kept active, linked anew, deactivated) wins.
+    const unchanged = and(
+      eq(employees.id, employee.id),
+      eq(employees.isActive, true),
+      eq(employees.rahkaranKeepActive, false),
+      eq(employees.rahkaranPartyId, employee.rahkaranPartyId!),
+    );
+    if (!employee.rahkaranMissingSince) {
+      const [row] = await tx.update(employees).set({ rahkaranMissingSince: now }).where(unchanged).returning();
+      if (row) review.noticed.push(row);
+    } else if (daysBetween(employee.rahkaranMissingSince, now) >= rules.graceDays) {
+      const [row] = await tx.update(employees).set({ isActive: false, rahkaranDeactivatedAt: now }).where(unchanged).returning();
+      if (row) review.deactivated.push(row);
+    }
+  }
+  return review;
+}
+
+const HOLD_TEXT: Record<RahkaranHold, string> = {
+  shorter: 'فهرستی که از راهکاران خوانده شد خیلی کوتاه‌تر از روزهای قبل بود',
+  many: 'تعداد زیادی از همکاران یک‌باره در فهرست راهکاران نبودند',
+};
+
+/** Ends what a deactivated colleague had, and tells those who manage staff what the run found. */
+async function followUpMissing(actor: SessionUser | null, review: MissingReview, rules: RahkaranSettings, wasHeld: boolean) {
+  for (const employee of review.deactivated) {
+    await forgetPushDevices(employee.id);
+    await clearUnitHead(actor ?? SYNC_ACTOR, employee.id);
+    // The rule did this, whoever pressed the button.
+    await auditSystem(SYNC_ACTOR, {
+      action: 'update',
+      entity: 'employee',
+      id: employee.id,
+      title: fullName(employee),
+      detail: `غیرفعال شد، چون ${toPersianDigits(daysBetween(employee.rahkaranMissingSince!, employee.rahkaranDeactivatedAt!))} روز در فهرست راهکاران نبود`,
+    });
+  }
+  const parts = [
+    review.deactivated.length > 0 ? `غیرفعال شد: ${nameList(review.deactivated)}.` : '',
+    review.noticed.length > 0
+      ? `دیگر در فهرست راهکاران نیست و اگر برنگردد ${toPersianDigits(rules.graceDays)} روز دیگر غیرفعال می‌شود: ${nameList(review.noticed)}. اگر باید فعال بماند، در «راهکاران» گزینهٔ «فعال بماند» را بزنید.`
+      : '',
+    review.returned.length > 0 ? `دوباره در فهرست راهکاران است ولی حسابش غیرفعال مانده: ${nameList(review.returned)}. اگر برگشته، فعالش کنید.` : '',
+    // Said once, not every day the list stays like that.
+    review.hold && !wasHeld ? `${HOLD_TEXT[review.hold]}؛ برای احتیاط کسی غیرفعال نشد. فهرست را در «راهکاران» بررسی کنید.` : '',
+  ].filter(Boolean);
+  if (parts.length === 0) return;
+  await createNotifications(await idsWithPermission('users.manage'), {
+    title: 'کارکنان و راهکاران',
+    message: parts.join('\n'),
+    type: 'system',
+    linkTab: 'people',
+  });
+}
+
+const nameList = (list: Employee[]) =>
+  list.slice(0, 15).map(fullName).join('، ') + (list.length > 15 ? ` و ${toPersianDigits(list.length - 15)} نفر دیگر` : '');
+
+/** Keeps a colleague active although Rahkaran does not list them, or lets the rule apply to them again. */
+export async function keepActive(actor: SessionUser, employeeId: string, keep: boolean) {
+  const [row] = await db
+    .update(employees)
+    // Either way a later notice period starts from the beginning.
+    .set({ rahkaranKeepActive: keep, rahkaranMissingSince: null })
+    .where(and(eq(employees.id, employeeId), eq(employees.isActive, true), isNotNull(employees.rahkaranPartyId)))
+    .returning();
+  if (!row) throw new HttpError(404, 'همکار فعالی که به راهکاران وصل باشد پیدا نشد.');
+  await audit(actor, {
+    action: 'update',
+    entity: 'employee',
+    id: row.id,
+    title: fullName(row),
+    detail: keep ? 'با اینکه در فهرست راهکاران نیست، فعال می‌ماند' : 'اگر در فهرست راهکاران نباشد، خودکار غیرفعال می‌شود',
+  });
 }
 
 let running: Promise<SyncCounts> | null = null;
@@ -287,13 +456,17 @@ async function runSync(actor: SessionUser | null, read: () => Promise<RahkaranPe
   let people: RahkaranPerson[];
   try {
     people = await read();
+    // Staff do not all leave at once: an empty view is a fault, and the last list stays.
+    if (people.length === 0) throw new RahkaranUnavailableError('The Rahkaran view returned no people.');
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
     await recordRun(actor, startedAt, false, message, {});
     throw err;
   }
 
-  const { counts, linked, updated } = await db.transaction(async (tx) => {
+  const rules = await currentSettings();
+  const [previous] = await db.select({ hold: rahkaranSyncs.hold }).from(rahkaranSyncs).where(eq(rahkaranSyncs.ok, true)).orderBy(desc(rahkaranSyncs.id)).limit(1);
+  const { counts, linked, updated, review } = await db.transaction(async (tx) => {
     // The snapshot is replaced as a whole, so someone who left Rahkaran's list is no longer offered.
     await tx.delete(rahkaranPeople);
     for (let i = 0; i < people.length; i += 500) {
@@ -328,6 +501,7 @@ async function runSync(actor: SessionUser | null, read: () => Promise<RahkaranPe
       if (!isNew && fields.length > 0) updated.push({ employee: row, fields });
     }
 
+    const review = await reviewMissing(tx, people, rules, startedAt);
     const after = await tx.select({ id: employees.id, partyId: employees.rahkaranPartyId, isActive: employees.isActive }).from(employees);
     const nowLinked = new Set(after.flatMap((e) => (e.partyId !== null ? [e.partyId] : [])));
     const counts: SyncCounts = {
@@ -338,29 +512,29 @@ async function runSync(actor: SessionUser | null, read: () => Promise<RahkaranPe
       unlinkedEmployees: after.filter((e) => e.isActive && e.partyId === null).length,
       unlinkedPeople: people.filter((p) => !nowLinked.has(p.partyId)).length,
       missing: after.filter((e) => e.partyId !== null && !byParty.has(e.partyId)).length,
+      deactivated: review.deactivated.length,
     };
-    return { counts, linked, updated };
+    return { counts, linked, updated, review };
   });
 
-  await recordRun(actor, startedAt, true, '', counts);
+  await recordRun(actor, startedAt, true, '', counts, review.hold);
+  await followUpMissing(actor, review, rules, Boolean(previous?.hold));
   if (linked.length > 0 || updated.length > 0) {
-    const names = (list: Employee[]) =>
-      list.slice(0, 15).map(fullName).join('، ') + (list.length > 15 ? ` و ${toPersianDigits(list.length - 15)} نفر دیگر` : '');
     const detail = [
-      linked.length > 0 ? `${toPersianDigits(linked.length)} نفر به راهکاران وصل شد: ${names(linked)}` : '',
-      updated.length > 0 ? `${toPersianDigits(updated.length)} نفر به‌روز شد: ${names(updated.map((u) => u.employee))}` : '',
+      linked.length > 0 ? `${toPersianDigits(linked.length)} نفر به راهکاران وصل شد: ${nameList(linked)}` : '',
+      updated.length > 0 ? `${toPersianDigits(updated.length)} نفر به‌روز شد: ${nameList(updated.map((u) => u.employee))}` : '',
     ].filter(Boolean).join('؛ ');
     const entry = { action: 'update' as const, entity: 'employee' as const, title: 'همگام‌سازی با راهکاران', detail };
     if (actor) await audit(actor, entry);
     else await auditSystem(SYNC_ACTOR, entry);
-    broadcastChange('employees');
   }
+  if (linked.length > 0 || updated.length > 0 || review.deactivated.length > 0) broadcastChange('employees');
   return counts;
 }
 
-async function recordRun(actor: SessionUser | null, startedAt: Date, ok: boolean, error: string, counts: Partial<SyncCounts>) {
+async function recordRun(actor: SessionUser | null, startedAt: Date, ok: boolean, error: string, counts: Partial<SyncCounts>, hold: RahkaranHold | null = null) {
   try {
-    await db.insert(rahkaranSyncs).values({ startedAt, actorId: actor?.id ?? null, ok, error: error.slice(0, 1000), counts });
+    await db.insert(rahkaranSyncs).values({ startedAt, actorId: actor?.id ?? null, ok, error: error.slice(0, 1000), counts, hold });
     const old = await db.select({ id: rahkaranSyncs.id }).from(rahkaranSyncs).orderBy(desc(rahkaranSyncs.id)).offset(KEEP_SYNCS);
     if (old.length > 0) await db.delete(rahkaranSyncs).where(inArray(rahkaranSyncs.id, old.map((r) => r.id)));
   } catch (err) {
@@ -392,6 +566,9 @@ export async function processRahkaranSync(now = new Date()) {
   return true;
 }
 
+/** Someone just linked or unlinked is not followed as missing. */
+const NOT_MISSING = { rahkaranMissingSince: null, rahkaranDeactivatedAt: null, rahkaranKeepActive: false };
+
 /** Links a colleague to a Rahkaran person of the last sync (null unlinks) and takes over their details. */
 export async function linkEmployee(actor: SessionUser, employeeId: string, partyId: number | null) {
   const [employee] = await db.select().from(employees).where(eq(employees.id, employeeId));
@@ -401,7 +578,7 @@ export async function linkEmployee(actor: SessionUser, employeeId: string, party
     if (employee.rahkaranPartyId === null) return employee;
     const [row] = await db
       .update(employees)
-      .set({ rahkaranPartyId: null, employeeCode: '', rahkaranFields: [] })
+      .set({ rahkaranPartyId: null, employeeCode: '', rahkaranFields: [], ...NOT_MISSING })
       .where(eq(employees.id, employee.id))
       .returning();
     await audit(actor, { action: 'update', entity: 'employee', id: row.id, title: fullName(row), detail: 'ارتباط با راهکاران برداشته شد' });
@@ -417,7 +594,7 @@ export async function linkEmployee(actor: SessionUser, employeeId: string, party
   const set = rahkaranUpdate(employee, person);
   const [row] = await db
     .update(employees)
-    .set({ ...set, rahkaranPartyId: partyId })
+    .set({ ...set, rahkaranPartyId: partyId, ...NOT_MISSING })
     .where(eq(employees.id, employee.id))
     .returning()
     .catch((err) => {
@@ -482,10 +659,10 @@ export async function rahkaranStatus() {
     .orderBy(desc(rahkaranSyncs.startedAt))
     .limit(1);
   const linkedRows = await db
-    .select({ id: employees.id, firstName: employees.firstName, lastName: employees.lastName, partyId: employees.rahkaranPartyId, employeeCode: employees.employeeCode, isActive: employees.isActive })
+    .select()
     .from(employees)
     .where(isNotNull(employees.rahkaranPartyId));
-  const linkedParties = linkedRows.map((r) => r.partyId!);
+  const linkedParties = linkedRows.map((r) => r.rahkaranPartyId!);
   const freePeople = await db
     .select({
       partyId: rahkaranPeople.partyId,
@@ -493,6 +670,7 @@ export async function rahkaranStatus() {
       firstName: rahkaranPeople.firstName,
       lastName: rahkaranPeople.lastName,
       domainUserName: rahkaranPeople.domainUserName,
+      email: rahkaranPeople.email,
     })
     .from(rahkaranPeople)
     .where(linkedParties.length > 0 ? notInArray(rahkaranPeople.partyId, linkedParties) : undefined)
@@ -506,12 +684,23 @@ export async function rahkaranStatus() {
     .where(and(isNull(employees.rahkaranPartyId), eq(employees.isActive, true)))
     .orderBy(employees.firstName, employees.lastName);
   const last = runs[0];
+  const rules = await currentSettings();
+  const anew = listedAnew(freePeople, new Set());
+  /** What becomes of a colleague Rahkaran does not list. */
+  const outlook = (e: Employee) => {
+    if (!e.isActive) return e.rahkaranDeactivatedAt ? ('deactivated' as const) : ('inactive' as const);
+    if (e.role === ADMIN_ROLE_ID) return 'admin' as const;
+    if (e.rahkaranKeepActive) return 'kept' as const;
+    if (anew(e)) return 'anew' as const;
+    return rules.autoDeactivate && e.rahkaranMissingSince ? ('leaving' as const) : ('waiting' as const);
+  };
   return {
     enabled,
     view: enabled ? config.rahkaran!.view : '',
     syncHour: enabled ? config.rahkaran!.syncHour : null,
-    lastRun: last ? { at: last.startedAt.toISOString(), ok: last.ok, error: last.error, counts: last.counts, manual: last.actorId !== null } : null,
+    lastRun: last ? { at: last.startedAt.toISOString(), ok: last.ok, error: last.error, counts: last.counts, hold: last.hold, manual: last.actorId !== null } : null,
     lastSuccessAt: lastOk?.startedAt.toISOString() ?? null,
+    settings: rules,
     linkedCount: linkedRows.length,
     unlinkedEmployees: unlinked.map((e) => ({ id: e.id, name: fullName(e), username: e.username ?? '', department: e.department })),
     unlinkedPeople: freePeople.map((p) => ({ partyId: p.partyId, employeeCode: p.employeeCode, name: `${p.firstName} ${p.lastName}`.trim(), domainUserName: p.domainUserName })),
@@ -519,7 +708,18 @@ export async function rahkaranStatus() {
     missing:
       listed.size === 0
         ? []
-        : linkedRows.filter((r) => !listed.has(r.partyId!)).map((r) => ({ id: r.id, name: fullName(r), partyId: r.partyId!, isActive: r.isActive })),
+        : linkedRows
+            .filter((r) => !listed.has(r.rahkaranPartyId!))
+            .map((r) => ({
+              id: r.id,
+              name: fullName(r),
+              partyId: r.rahkaranPartyId!,
+              isActive: r.isActive,
+              outlook: outlook(r),
+              /** Days left before the sync deactivates them; null when it will not. */
+              daysLeft: outlook(r) === 'leaving' ? Math.max(0, rules.graceDays - daysBetween(r.rahkaranMissingSince!, new Date())) : null,
+              deactivatedAt: r.rahkaranDeactivatedAt?.toISOString() ?? null,
+            })),
   };
 }
 
