@@ -57,7 +57,7 @@ const RequestCard: React.FC<{ request: StaffingRequestView; onOpen: () => void; 
         )}
         {r.status === 'returned' && <span className={r.waitingOnMe ? 'text-amber-800 font-bold' : ''}>{r.waitingOnMe ? 'برای اصلاح نزد شماست' : 'نزد درخواست‌کننده برای اصلاح'}</span>}
         {r.stuck && (
-          <span className="flex items-center gap-1 text-red-800 font-bold">
+          <span className="flex items-center gap-1 text-danger-800 font-bold">
             <AlertTriangle className="w-3.5 h-3.5" /> تأییدکننده تعیین نشده
           </span>
         )}
@@ -190,7 +190,7 @@ const RequestsView: React.FC<{ framed: boolean }> = ({ framed }) => {
       role="tab"
       aria-selected={current === id}
       onClick={() => setView(id)}
-      className={`px-3 py-1.5 rounded-xl text-xs font-bold border ${current === id ? 'bg-ink text-white border-ink' : 'bg-white text-ink border-line-strong hover:bg-surface'}`}
+      className={`px-3 py-1.5 rounded-xl text-xs font-bold border ${current === id ? 'bg-action text-white border-action' : 'bg-white text-ink border-line-strong hover:bg-surface'}`}
     >
       {label}
     </button>
@@ -236,7 +236,7 @@ const RequestsView: React.FC<{ framed: boolean }> = ({ framed }) => {
                 role="tab"
                 aria-selected={current === v.id}
                 onClick={() => setView(v.id)}
-                className={`px-3 py-1.5 rounded-xl text-xs font-bold border ${current === v.id ? 'bg-ink text-white border-ink' : 'bg-white text-ink border-line-strong hover:bg-surface'}`}
+                className={`px-3 py-1.5 rounded-xl text-xs font-bold border ${current === v.id ? 'bg-action text-white border-action' : 'bg-white text-ink border-line-strong hover:bg-surface'}`}
               >
                 {v.label} {count > 0 && <span className="opacity-80">({toPersianDigits(count)})</span>}
               </button>
@@ -248,7 +248,7 @@ const RequestsView: React.FC<{ framed: boolean }> = ({ framed }) => {
               role="tab"
               aria-selected={current === 'candidates'}
               onClick={() => setView('candidates')}
-              className={`px-3 py-1.5 rounded-xl text-xs font-bold border ${current === 'candidates' ? 'bg-ink text-white border-ink' : 'bg-white text-ink border-line-strong hover:bg-surface'}`}
+              className={`px-3 py-1.5 rounded-xl text-xs font-bold border ${current === 'candidates' ? 'bg-action text-white border-action' : 'bg-white text-ink border-line-strong hover:bg-surface'}`}
             >
               متقاضیان <span className="opacity-80">({toPersianDigits(applications.length)}{reviewsWaiting > 0 ? `، ${toPersianDigits(reviewsWaiting)} منتظر شما` : ''})</span>
             </button>
@@ -259,7 +259,7 @@ const RequestsView: React.FC<{ framed: boolean }> = ({ framed }) => {
               role="tab"
               aria-selected={current === 'interviews'}
               onClick={() => setView('interviews')}
-              className={`px-3 py-1.5 rounded-xl text-xs font-bold border ${current === 'interviews' ? 'bg-ink text-white border-ink' : 'bg-white text-ink border-line-strong hover:bg-surface'}`}
+              className={`px-3 py-1.5 rounded-xl text-xs font-bold border ${current === 'interviews' ? 'bg-action text-white border-action' : 'bg-white text-ink border-line-strong hover:bg-surface'}`}
             >
               مصاحبه‌های من <span className="opacity-80">({toPersianDigits(myInterviews!.length)}{interviewsDue > 0 ? `، ${toPersianDigits(interviewsDue)} منتظر نتیجه` : ''})</span>
             </button>

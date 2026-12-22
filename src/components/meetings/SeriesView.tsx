@@ -235,7 +235,7 @@ export const SeriesListView: React.FC<{ onNewMeeting: (s: Series) => void }> = (
           <Plus className="w-4 h-4" /> سری تازه
         </button>
       </div>
-      {error && <p className="text-sm text-red-700">فهرست سری‌ها بار نشد.</p>}
+      {error && <p className="text-sm text-danger-700">فهرست سری‌ها بار نشد.</p>}
       {!data && !error && <SkeletonRows rows={3} tall />}
       {data && data.length === 0 && <EmptyState icon={<Repeat />} title="هنوز سری جلسه‌ای ندارید" hint="برای کمیته‌ها و جلسه‌های تکراری یک سری بسازید." />}
       <ul className="space-y-2">

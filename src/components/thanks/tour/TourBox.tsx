@@ -210,7 +210,7 @@ export const TourBox: React.FC<TourBoxProps> = ({ target, title, children, actio
   );
 };
 
-export const tourPrimary = 'px-4 py-2 text-xs font-bold text-white bg-brand hover:bg-brand-hover rounded-xl disabled:opacity-50 disabled:cursor-not-allowed';
+export const tourPrimary = 'px-4 py-2 text-xs font-bold text-white bg-action hover:bg-action-hover rounded-xl disabled:opacity-50 disabled:cursor-not-allowed';
 export const tourSecondary = 'px-4 py-2 text-xs font-bold text-ink bg-white hover:bg-surface border border-line-strong rounded-xl';
 
 /**

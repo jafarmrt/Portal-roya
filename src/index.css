@@ -41,6 +41,9 @@
   --color-brand-strong: var(--accent-800);
   --color-brand-deep: var(--accent-900);
   --color-brand-soft: var(--accent-50);
+  /* The one shade of every main button and every chosen chip or tab (white text on it). */
+  --color-action: var(--accent-700);
+  --color-action-hover: var(--accent-800);
   --color-on-brand-muted: color-mix(in oklab, var(--accent-100) 75%, white); /* quiet text on the accent bar */
 
   /* Roya's own red, for the wordmark: it stays the same whatever colour a person picks. */

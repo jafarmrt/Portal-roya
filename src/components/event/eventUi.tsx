@@ -182,7 +182,7 @@ export const Stepper: React.FC<{ value: number; onChange: (v: number) => void; l
     <button
       type="button"
       onClick={() => onChange(Math.min(999, value + 1))}
-      className={`${big ? 'w-11 h-11 sm:w-14 sm:h-14 text-2xl' : 'w-10 h-10 text-xl'} rounded-2xl bg-red-700 hover:bg-red-800 text-white font-black`}
+      className={`${big ? 'w-11 h-11 sm:w-14 sm:h-14 text-2xl' : 'w-10 h-10 text-xl'} rounded-2xl bg-action hover:bg-action-hover text-white font-black`}
       aria-label={`${label}: یکی بیشتر`}
     >
       +

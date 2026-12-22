@@ -100,7 +100,7 @@ export const MeetingsList: React.FC<{ filters: MeetingFilters; onFilters: (f: Me
           )}
         </div>
       </div>
-      {error && <p className="text-sm text-red-700">فهرست جلسه‌ها بار نشد.</p>}
+      {error && <p className="text-sm text-danger-700">فهرست جلسه‌ها بار نشد.</p>}
       {!data && !error && <SkeletonRows rows={5} tall />}
       {data && data.length === 0 && (
         <EmptyState icon={<FileSearch />} title={filters.q ? 'چیزی پیدا نشد' : 'هنوز جلسه‌ای ثبت نشده است'} hint={filters.q ? 'واژهٔ دیگری را امتحان کنید یا فیلترها را کم کنید.' : 'با «جلسهٔ تازه» اولین صورت‌جلسه را بنویسید.'} />

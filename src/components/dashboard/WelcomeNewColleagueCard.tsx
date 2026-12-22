@@ -84,7 +84,7 @@ const WishForm: React.FC<{ nc: NewColleagueWelcome; colleague: UserProfile }> = 
         type="button"
         onClick={() => void send()}
         className={`px-3.5 py-1.5 text-xs font-bold rounded-xl transition-all flex items-center gap-1 ${
-          sent ? 'bg-brand-deep text-white' : 'bg-brand-strong hover:bg-brand-deep text-white shadow-xs'
+          sent ? 'bg-brand-deep text-white' : 'bg-action hover:bg-action-hover text-white shadow-xs'
         }`}
       >
         {sent ? (

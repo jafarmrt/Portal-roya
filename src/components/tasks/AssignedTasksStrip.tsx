@@ -37,7 +37,7 @@ export const AssignedTasksStrip: React.FC = () => {
           const late = t.dueDate < today;
           const isNew = t.status === 'new';
           return (
-            <li key={t.id} className={`rounded-xl border px-1.5 py-1 flex items-start gap-1 ${late ? 'bg-red-50 border-red-200' : 'bg-violet-50/60 border-violet-200'}`}>
+            <li key={t.id} className={`rounded-xl border px-1.5 py-1 flex items-start gap-1 ${late ? 'bg-danger-50 border-danger-200' : 'bg-violet-50/60 border-violet-200'}`}>
               {isNew ? (
                 // Not a checkbox: a new task is accepted first (button on the left), then ticked off.
                 <span className="w-[26px] h-[26px] shrink-0 flex items-center justify-center" title="تازه" aria-hidden="true">
@@ -74,7 +74,7 @@ export const AssignedTasksStrip: React.FC = () => {
                   <span className="px-1.5 rounded-full bg-violet-100 text-violet-800 font-bold shrink-0">ارجاعی</span>
                   <span className="text-muted truncate">از {t.from.name}</span>
                   {/* An icon, not «·», before the date: next to Persian digits a dot reads as ۰ (۱۴۰ آبان). */}
-                  <span className={`whitespace-nowrap shrink-0 flex items-center gap-0.5 ${late ? 'text-red-700 font-bold' : t.dueDate === today ? 'text-amber-800 font-bold' : 'text-muted'}`}>
+                  <span className={`whitespace-nowrap shrink-0 flex items-center gap-0.5 ${late ? 'text-danger-700 font-bold' : t.dueDate === today ? 'text-amber-800 font-bold' : 'text-muted'}`}>
                     <CalendarClock className="w-3 h-3" aria-hidden="true" />
                     {shortDue(t.dueDate, today)}
                   </span>

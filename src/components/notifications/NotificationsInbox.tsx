@@ -110,7 +110,7 @@ export const NotificationsInbox: React.FC = () => {
           onClick={() => setTypeFilter('all')}
           className={`px-4 py-2 text-xs font-bold rounded-xl whitespace-nowrap transition-all ${
             typeFilter === 'all'
-              ? 'bg-brand-deep text-white shadow-xs'
+              ? 'bg-action text-white shadow-xs'
               : 'bg-surface hover:bg-line text-ink'
           }`}
         >
@@ -121,7 +121,7 @@ export const NotificationsInbox: React.FC = () => {
           onClick={() => setTypeFilter('unread')}
           className={`px-4 py-2 text-xs font-bold rounded-xl whitespace-nowrap transition-all ${
             typeFilter === 'unread'
-              ? 'bg-brand text-white shadow-xs'
+              ? 'bg-action text-white shadow-xs'
               : 'bg-surface hover:bg-line text-ink'
           }`}
         >
@@ -133,7 +133,7 @@ export const NotificationsInbox: React.FC = () => {
             onClick={() => setTypeFilter('task')}
             className={`px-4 py-2 text-xs font-bold rounded-xl whitespace-nowrap transition-all ${
               typeFilter === 'task'
-                ? 'bg-brand-strong text-white shadow-xs'
+                ? 'bg-action text-white shadow-xs'
                 : 'bg-surface hover:bg-line text-ink'
             }`}
           >
@@ -146,7 +146,7 @@ export const NotificationsInbox: React.FC = () => {
             onClick={() => setTypeFilter('meeting')}
             className={`px-4 py-2 text-xs font-bold rounded-xl whitespace-nowrap transition-all ${
               typeFilter === 'meeting'
-                ? 'bg-brand-strong text-white shadow-xs'
+                ? 'bg-action text-white shadow-xs'
                 : 'bg-surface hover:bg-line text-ink'
             }`}
           >
@@ -158,7 +158,7 @@ export const NotificationsInbox: React.FC = () => {
           onClick={() => setTypeFilter('poll')}
           className={`px-4 py-2 text-xs font-bold rounded-xl whitespace-nowrap transition-all ${
             typeFilter === 'poll'
-              ? 'bg-brand-strong text-white shadow-xs'
+              ? 'bg-action text-white shadow-xs'
               : 'bg-surface hover:bg-line text-ink'
           }`}
         >
@@ -169,7 +169,7 @@ export const NotificationsInbox: React.FC = () => {
           onClick={() => setTypeFilter('training')}
           className={`px-4 py-2 text-xs font-bold rounded-xl whitespace-nowrap transition-all ${
             typeFilter === 'training'
-              ? 'bg-brand-strong text-white shadow-xs'
+              ? 'bg-action text-white shadow-xs'
               : 'bg-surface hover:bg-line text-ink'
           }`}
         >
@@ -180,7 +180,7 @@ export const NotificationsInbox: React.FC = () => {
           onClick={() => setTypeFilter('calendar')}
           className={`px-4 py-2 text-xs font-bold rounded-xl whitespace-nowrap transition-all ${
             typeFilter === 'calendar'
-              ? 'bg-brand-strong text-white shadow-xs'
+              ? 'bg-action text-white shadow-xs'
               : 'bg-surface hover:bg-line text-ink'
           }`}
         >
@@ -191,7 +191,7 @@ export const NotificationsInbox: React.FC = () => {
           onClick={() => setTypeFilter('birthday')}
           className={`px-4 py-2 text-xs font-bold rounded-xl whitespace-nowrap transition-all ${
             typeFilter === 'birthday'
-              ? 'bg-brand text-white shadow-xs'
+              ? 'bg-action text-white shadow-xs'
               : 'bg-surface hover:bg-line text-ink'
           }`}
         >

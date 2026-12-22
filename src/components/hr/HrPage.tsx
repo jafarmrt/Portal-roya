@@ -83,7 +83,7 @@ const InboxRow: React.FC<{
         </button>
         {setsAmount && <span className="shrink-0 px-2 py-0.5 rounded-full bg-surface text-muted text-[11px] font-bold">تعیین مبلغ با شما</span>}
         {r.stuck && (
-          <span className="shrink-0 flex items-center gap-1 text-[11px] text-red-800 font-bold">
+          <span className="shrink-0 flex items-center gap-1 text-[11px] text-danger-800 font-bold">
             <AlertTriangle className="w-3.5 h-3.5" /> نیاز به تنظیم
           </span>
         )}
@@ -163,7 +163,7 @@ const Inbox_: React.FC<{ requests: HrRequestView[]; open: (id: string) => void; 
             type="button"
             aria-pressed={view === v.id}
             onClick={() => setView(v.id)}
-            className={`px-3 py-1.5 rounded-xl text-xs font-bold border ${view === v.id ? 'bg-ink text-white border-ink' : 'bg-white text-ink border-line-strong hover:bg-surface'}`}
+            className={`px-3 py-1.5 rounded-xl text-xs font-bold border ${view === v.id ? 'bg-action text-white border-action' : 'bg-white text-ink border-line-strong hover:bg-surface'}`}
           >
             {v.label} {v.list.length > 0 && <span className="opacity-80">({toPersianDigits(v.list.length)})</span>}
           </button>

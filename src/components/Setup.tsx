@@ -198,7 +198,7 @@ export const Setup: React.FC = () => {
           <button
             type="submit"
             disabled={loading}
-            className="w-full py-4 bg-brand text-white rounded-xl font-bold hover:bg-brand-hover transition-colors disabled:opacity-50 mt-8"
+            className="w-full py-4 bg-action text-white rounded-xl font-bold hover:bg-action-hover transition-colors disabled:opacity-50 mt-8"
           >
             {loading ? 'در حال ایجاد حساب...' : 'ایجاد حساب مدیر و ورود به پرتال'}
           </button>

@@ -14,7 +14,7 @@ const tone: Record<FileTextStatus, string> = {
   running: 'bg-sky-100 text-sky-800',
   done: 'bg-emerald-100 text-emerald-900',
   empty: 'bg-stone-100 text-stone-600',
-  failed: 'bg-red-100 text-red-800',
+  failed: 'bg-danger-100 text-danger-800',
   skipped: 'bg-stone-100 text-stone-500',
 };
 

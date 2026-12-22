@@ -207,7 +207,7 @@ const Editor: React.FC<{ plan: OnboardingDetail; onDone: () => void }> = ({ plan
                 <JalaliDateInput id={`${id}-due${i}`} value={it.dueDate} onChange={(v) => setItem(i, { dueDate: v })} />
               </div>
               <div className="sm:col-span-6 flex justify-end">
-                <button type="button" onClick={() => setItems(items.filter((_, j) => j !== i))} className="flex items-center gap-1 text-xs font-bold text-red-800 hover:underline">
+                <button type="button" onClick={() => setItems(items.filter((_, j) => j !== i))} className="flex items-center gap-1 text-xs font-bold text-danger-800 hover:underline">
                   <Trash2 className="w-3.5 h-3.5" /> حذف آیتم
                 </button>
               </div>
@@ -251,7 +251,7 @@ const ItemRow: React.FC<{ plan: OnboardingDetail; item: OnboardingItemView }> = 
         <div className="flex-1 min-w-0">
           <p className="text-sm font-bold text-ink">{item.title}</p>
           {item.details && <p className="text-xs text-muted">{item.details}</p>}
-          <p className={`text-xs ${late ? 'text-red-700 font-bold' : 'text-faint'}`}>
+          <p className={`text-xs ${late ? 'text-danger-700 font-bold' : 'text-faint'}`}>
             {item.assignee?.name ?? responsibleLabel(item.responsible)} · تا {formatDate(item.dueDate)}
             {late && ' · عقب افتاده'}
           </p>
@@ -552,7 +552,7 @@ export const OnboardingModal: React.FC<{ id: string; onClose: () => void }> = ({
             <OnboardingStatusPill status={plan.status} />
             <span className="text-xs text-muted">
               {toPersianDigits(plan.progress.done)} از {toPersianDigits(plan.progress.total)} آیتم کامل
-              {plan.progress.overdue > 0 && <span className="text-red-700 font-bold"> · {toPersianDigits(plan.progress.overdue)} عقب افتاده</span>}
+              {plan.progress.overdue > 0 && <span className="text-danger-700 font-bold"> · {toPersianDigits(plan.progress.overdue)} عقب افتاده</span>}
             </span>
           </div>
           {plan.status === 'returned' && plan.returnNote && <p className="p-3 rounded-xl bg-orange-50 text-sm text-orange-900">علت برگشت: {plan.returnNote}</p>}

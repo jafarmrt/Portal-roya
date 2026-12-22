@@ -10,7 +10,7 @@ const STATUS_TONES: Record<RequestStatus, string> = {
   pending: 'bg-amber-100 text-amber-900',
   returned: 'bg-orange-100 text-orange-900',
   approved: 'bg-emerald-100 text-emerald-900',
-  rejected: 'bg-red-100 text-red-800',
+  rejected: 'bg-danger-100 text-danger-800',
   cancelled: 'bg-stone-200 text-stone-700',
   closed: 'bg-stone-200 text-stone-700',
 };

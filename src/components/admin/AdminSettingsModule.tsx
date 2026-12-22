@@ -480,7 +480,7 @@ const FirstWeekSettings: React.FC<{ settings: AppSettings }> = ({ settings }) =>
       <label htmlFor="first-week-steps" className="block text-xs font-bold text-ink-soft">مرحله‌های اضافه (هر خط یک مرحله، حداکثر {toPersianDigits(FIRST_WEEK_EXTRA_MAX)})</label>
       <textarea id="first-week-steps" rows={4} value={text} onChange={(e) => setText(e.target.value)} className={inputClass} placeholder="فرم‌های اداری را از واحد منابع انسانی بگیرید" />
       {(tooMany || tooLong) && (
-        <p className="text-xs text-red-700">
+        <p className="text-xs text-danger-700">
           {tooMany ? `حداکثر ${toPersianDigits(FIRST_WEEK_EXTRA_MAX)} مرحله. ` : ''}
           {tooLong ? `هر مرحله حداکثر ${toPersianDigits(FIRST_WEEK_EXTRA_LENGTH)} حرف.` : ''}
         </p>
@@ -856,7 +856,7 @@ export const AdminSettingsModule: React.FC = () => {
                     aria-current={tab === t.id ? 'page' : undefined}
                     onClick={() => open(t.id)}
                     className={`w-full flex items-start gap-2.5 text-right px-3 py-2.5 rounded-2xl transition-colors ${
-                      tab === t.id ? 'bg-brand-deep text-white' : 'text-ink hover:bg-white'
+                      tab === t.id ? 'bg-action text-white' : 'text-ink hover:bg-white'
                     }`}
                   >
                     <span className="mt-0.5 shrink-0">{t.icon}</span>

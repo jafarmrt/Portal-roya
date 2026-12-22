@@ -51,7 +51,7 @@ const PredictionRow: React.FC<{ view: EventView; competition: EventCompetition; 
               aria-pressed={chosen}
               onClick={() => pick(s.id)}
               className={`flex-1 min-w-0 min-h-11 px-2 py-2 rounded-2xl text-xs font-bold border transition ${
-                chosen ? 'bg-red-700 border-red-700 text-white' : p.canPick ? 'bg-white border-line text-ink hover:bg-surface' : 'bg-surface border-line text-ink cursor-default'
+                chosen ? 'bg-action border-action text-white' : p.canPick ? 'bg-white border-line text-ink hover:bg-surface' : 'bg-surface border-line text-ink cursor-default'
               } ${s.id === PREDICT_DRAW ? 'flex-none' : ''}`}
             >
               <span className="block truncate">

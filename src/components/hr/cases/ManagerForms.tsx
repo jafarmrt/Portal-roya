@@ -31,7 +31,7 @@ const CaseRowCard: React.FC<{ c: CaseView; onOpen: () => void }> = ({ c, onOpen 
           <CaseProgress c={c} compact />
           <span className={`text-xs ${where.mine ? 'font-bold text-amber-800' : 'text-muted'}`}>{where.text}</span>
           {c.stuck && (
-            <span className="flex items-center gap-1 text-xs text-red-800 font-bold">
+            <span className="flex items-center gap-1 text-xs text-danger-800 font-bold">
               <AlertTriangle className="w-3.5 h-3.5" /> نیاز به تنظیم
             </span>
           )}

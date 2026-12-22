@@ -42,7 +42,7 @@ const Due: React.FC<{ task: AssignedTask }> = ({ task }) => {
   const late = taskOpen(task.status) && task.dueDate < today;
   const soon = taskOpen(task.status) && task.dueDate === today;
   return (
-    <span className={`text-xs font-bold whitespace-nowrap ${late ? 'text-red-700' : soon ? 'text-amber-800' : 'text-muted'}`}>
+    <span className={`text-xs font-bold whitespace-nowrap ${late ? 'text-danger-700' : soon ? 'text-amber-800' : 'text-muted'}`}>
       موعد: {shortDue(task.dueDate, today)}
     </span>
   );
@@ -127,7 +127,7 @@ export const TasksPage: React.FC = () => {
             aria-selected={view === t.id}
             onClick={() => setView(t.id)}
             className={`px-4 py-2 text-sm font-bold rounded-full border flex items-center gap-1.5 transition-colors ${
-              view === t.id ? 'bg-brand-deep border-brand-deep text-white' : 'bg-white border-line text-ink-soft hover:border-brand-deep'
+              view === t.id ? 'bg-action border-action text-white' : 'bg-white border-line text-ink-soft hover:border-brand-deep'
             }`}
           >
             {t.label}
@@ -290,7 +290,7 @@ const ActionButton: React.FC<{ icon: React.ReactNode; label: string; onClick: ()
     onClick={onClick}
     disabled={disabled}
     className={`px-3 py-1.5 text-xs font-bold rounded-xl border flex items-center gap-1 disabled:opacity-50 [&>svg]:w-3.5 [&>svg]:h-3.5 ${
-      strong ? 'bg-brand-deep border-brand-deep text-white hover:opacity-90' : 'bg-white border-line text-ink-soft hover:border-brand-deep'
+      strong ? 'bg-action border-action text-white hover:opacity-90' : 'bg-white border-line text-ink-soft hover:border-brand-deep'
     }`}
   >
     {icon}
@@ -381,7 +381,7 @@ const GivenCard: React.FC<{ copies: AssignedTask[] }> = ({ copies }) => {
               <span className="flex-1 min-w-0"><PersonLine person={t.to} prefix="به" /></span>
               <StatusPill status={t.status} />
               {taskOpen(t.status) ? (
-                <button type="button" onClick={() => takeBack(t)} aria-label={`پس گرفتن کار از ${t.to.name}`} title="پس گرفتن کار" className="p-1 rounded-lg text-faint hover:text-red-700">
+                <button type="button" onClick={() => takeBack(t)} aria-label={`پس گرفتن کار از ${t.to.name}`} title="پس گرفتن کار" className="p-1 rounded-lg text-faint hover:text-danger-700">
                   <Undo2 className="w-4 h-4" />
                 </button>
               ) : (

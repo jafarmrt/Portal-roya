@@ -49,7 +49,7 @@ const FieldInput: React.FC<{ id: string; field: CaseField; value: unknown; onCha
   const caption = label ? (
     <label htmlFor={id} className={labelClass}>
       {f.label}
-      {f.required && <span className="text-red-700"> *</span>}
+      {f.required && <span className="text-danger-700"> *</span>}
     </label>
   ) : null;
   const hint = f.hint ? <p className="mt-1 text-[12px] text-muted">{f.hint}</p> : null;
@@ -145,7 +145,7 @@ const RowsInput: React.FC<{ id: string; field: CaseField; value: CaseRow[]; onCh
               <span className="text-xs font-black text-ink">ردیف {toPersianDigits(i + 1)}</span>
               <span className="flex-1" />
               {rows.length > 1 && (
-                <button type="button" onClick={() => onChange(rows.filter((_, j) => j !== i))} aria-label={`حذف ردیف ${toPersianDigits(i + 1)}`} className="p-1.5 rounded-lg text-muted hover:text-red-700 hover:bg-white">
+                <button type="button" onClick={() => onChange(rows.filter((_, j) => j !== i))} aria-label={`حذف ردیف ${toPersianDigits(i + 1)}`} className="p-1.5 rounded-lg text-muted hover:text-danger-700 hover:bg-white">
                   <Trash2 className="w-4 h-4" />
                 </button>
               )}

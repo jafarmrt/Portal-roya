@@ -14,14 +14,14 @@ import { AddToTodosButton } from '../todos/AddToTodosButton';
 const answerLabel = (attending: boolean | null) => (attending === null ? 'پاسخ نداده' : attending ? 'شرکت می‌کند' : 'شرکت نمی‌کند');
 
 const answerClass = (attending: boolean | null) =>
-  attending === null ? 'bg-surface text-muted' : attending ? 'bg-emerald-100 text-emerald-800' : 'bg-red-100 text-red-800';
+  attending === null ? 'bg-surface text-muted' : attending ? 'bg-emerald-100 text-emerald-800' : 'bg-danger-100 text-danger-800';
 
 const choiceClass = (active: boolean, yes: boolean) =>
   `flex-1 flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl text-xs font-bold border transition-colors disabled:opacity-60 ${
     active
       ? yes
         ? 'bg-emerald-600 border-emerald-600 text-white'
-        : 'bg-red-700 border-red-700 text-white'
+        : 'bg-danger-700 border-danger-700 text-white'
       : 'bg-white border-line-strong text-ink hover:border-red-300'
   }`;
 

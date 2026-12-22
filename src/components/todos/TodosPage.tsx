@@ -46,7 +46,7 @@ const FILTERS: { id: Filter; label: string }[] = [
 ];
 
 const CARD_TONE: Record<TodoGroup, string> = {
-  overdue: 'border-red-300 bg-red-50/60',
+  overdue: 'border-danger-300 bg-danger-50/60',
   today: 'border-amber-300 bg-amber-50/60',
   week: 'border-sky-200 bg-white',
   later: 'border-line bg-white',
@@ -123,7 +123,7 @@ const DaysView: React.FC<{ onArchive: () => void }> = ({ onArchive }) => {
   return (
     <div className="space-y-5">
       <div className="flex flex-wrap items-center gap-3">
-        <div className="p-3 bg-sky-700 text-white rounded-2xl shadow-lg">
+        <div className="p-3 bg-brand-deep text-white rounded-2xl shadow-lg">
           <NotebookPen className="w-6 h-6" />
         </div>
         <div className="flex-1 min-w-0">
@@ -139,7 +139,7 @@ const DaysView: React.FC<{ onArchive: () => void }> = ({ onArchive }) => {
         <button
           type="button"
           onClick={onArchive}
-          className="px-3 py-2 text-sm font-bold rounded-xl border border-line bg-white text-ink-soft hover:border-sky-600 flex items-center gap-1.5"
+          className="px-3 py-2 text-sm font-bold rounded-xl border border-line bg-white text-ink-soft hover:border-action flex items-center gap-1.5"
         >
           <Archive className="w-4 h-4" /> آرشیو
         </button>
@@ -158,7 +158,7 @@ const DaysView: React.FC<{ onArchive: () => void }> = ({ onArchive }) => {
               aria-pressed={filter === f.id}
               onClick={() => setFilter(f.id)}
               className={`px-3 py-1.5 text-xs font-bold rounded-full border flex items-center gap-1.5 transition-colors ${
-                filter === f.id ? 'bg-sky-700 border-sky-700 text-white' : 'bg-white border-line text-ink-soft hover:border-sky-600'
+                filter === f.id ? 'bg-action border-action text-white' : 'bg-white border-line text-ink-soft hover:border-action'
               }`}
             >
               {f.label}
@@ -169,7 +169,7 @@ const DaysView: React.FC<{ onArchive: () => void }> = ({ onArchive }) => {
             <button
               type="button"
               onClick={() => void archiveDoneTodos(filter === 'all' && !searching ? undefined : listedDone)}
-              className="tap-area ms-auto text-xs font-bold text-sky-800 hover:underline flex items-center gap-1"
+              className="tap-area ms-auto text-xs font-bold text-brand-strong hover:underline flex items-center gap-1"
             >
               <Archive className="w-3.5 h-3.5" />
               {filter === 'all' && !searching ? 'بایگانی همهٔ انجام‌شده‌ها' : 'بایگانی انجام‌شده‌های این فهرست'} ({toPersianDigits(listedDone.length)})
@@ -246,7 +246,7 @@ const ArchiveView: React.FC<{ onBack: () => void }> = ({ onBack }) => {
   return (
     <div className="space-y-5">
       <div className="flex flex-wrap items-center gap-3">
-        <button type="button" onClick={onBack} aria-label="بازگشت به یادداشت‌های من" title="بازگشت به یادداشت‌های من" className="p-2 rounded-xl text-sky-800 hover:bg-sky-50">
+        <button type="button" onClick={onBack} aria-label="بازگشت به یادداشت‌های من" title="بازگشت به یادداشت‌های من" className="p-2 rounded-xl text-brand-strong hover:bg-brand-soft">
           <ArrowRight className="w-5 h-5" />
         </button>
         <div className="p-3 bg-muted text-white rounded-2xl shadow-lg">
@@ -333,7 +333,7 @@ const DayCard: React.FC<{ day: TodoDay } & Omit<DayGridProps, 'days'>> = ({ day,
             onClick={() => void archiveDoneTodos(done.map((t) => t.id))}
             aria-label={`بایگانی انجام‌شده‌های ${heading}`}
             title="بایگانی انجام‌شده‌های این روز"
-            className="p-1.5 rounded-lg text-muted hover:bg-white hover:text-sky-800"
+            className="p-1.5 rounded-lg text-muted hover:bg-white hover:text-brand-strong"
           >
             <Archive className="w-4 h-4" />
           </button>
@@ -348,7 +348,7 @@ const DayCard: React.FC<{ day: TodoDay } & Omit<DayGridProps, 'days'>> = ({ day,
   );
 };
 
-const iconButton = 'p-1 rounded-lg text-muted hover:bg-white hover:text-sky-800';
+const iconButton = 'p-1 rounded-lg text-muted hover:bg-white hover:text-brand-strong';
 
 /** One note in its day's card: its steps can be ticked right here. */
 const NoteRow: React.FC<{ todo: PersonalTodo; onEdit?: () => void; archived: boolean; onChanged?: () => void }> = ({
@@ -482,7 +482,7 @@ const NoteRow: React.FC<{ todo: PersonalTodo; onEdit?: () => void; archived: boo
           {todo.steps.map((s) => (
             <li key={s.id}>
               <label className="flex items-start gap-2 text-xs cursor-pointer">
-                <input type="checkbox" checked={s.done} disabled={isDone} onChange={() => toggleStep(s.id)} className="mt-0.5 w-3.5 h-3.5 accent-sky-700" />
+                <input type="checkbox" checked={s.done} disabled={isDone} onChange={() => toggleStep(s.id)} className="mt-0.5 w-3.5 h-3.5 accent-red-700" />
                 <span className={s.done ? 'line-through text-faint' : 'text-ink'}>{s.text}</span>
               </label>
             </li>

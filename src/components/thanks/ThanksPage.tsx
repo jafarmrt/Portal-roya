@@ -254,7 +254,7 @@ export const ThanksPage: React.FC = () => {
           onClick={() => openGive()}
           data-tour="give"
           disabled={!wallet || wallet.left <= 0}
-          className="px-4 py-2.5 bg-brand hover:bg-brand-hover disabled:opacity-50 text-white text-xs font-bold rounded-xl shadow-md shadow-brand/20 transition-colors flex items-center gap-1.5"
+          className="px-4 py-2.5 bg-action hover:bg-action-hover disabled:opacity-50 text-white text-xs font-bold rounded-xl shadow-md shadow-brand/20 transition-colors flex items-center gap-1.5"
         >
           <HandHeart className="w-4 h-4" /> قدردانی کن
         </button>
@@ -396,7 +396,7 @@ export const ThanksPage: React.FC = () => {
               title="هنوز از کسی قدردانی نکرده‌اید"
               hint="کار خوب یک همکار را دیده‌اید؟ چند سکه و یک پیام کافی است."
               action={
-                <button type="button" onClick={() => openGive()} className="mt-1 px-4 py-2 bg-brand hover:bg-brand-hover text-white text-xs font-bold rounded-xl">
+                <button type="button" onClick={() => openGive()} className="mt-1 px-4 py-2 bg-action hover:bg-action-hover text-white text-xs font-bold rounded-xl">
                   قدردانی کن
                 </button>
               }

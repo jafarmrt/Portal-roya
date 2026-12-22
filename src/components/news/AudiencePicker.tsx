@@ -7,7 +7,7 @@ import { toPersianDigits } from '../../lib/jalali';
 import { inputClass, labelClass } from '../common/Modal';
 
 const chipClass = (active: boolean) =>
-  `px-3 py-1.5 rounded-xl font-bold border transition-colors ${active ? 'bg-red-700 text-white border-red-700' : 'bg-white border-line-strong hover:border-red-300'}`;
+  `px-3 py-1.5 rounded-xl font-bold border transition-colors ${active ? 'bg-action text-white border-action' : 'bg-white border-line-strong hover:border-red-300'}`;
 
 const toggle = (list: string[], value: string) => (list.includes(value) ? list.filter((v) => v !== value) : [...list, value]);
 

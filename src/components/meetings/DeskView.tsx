@@ -66,7 +66,7 @@ const Count: React.FC<{ icon: React.ReactNode; n: number; label: string; action:
  */
 export const DeskView: React.FC<{ onOpenMeeting: (id: string) => void; onFollowUp: (filter: 'extension' | 'late' | 'open') => void }> = ({ onOpenMeeting, onFollowUp }) => {
   const { data, error } = useMeetingsLive(true, () => api.get<Desk>('/api/meetings/desk'));
-  if (error) return <p className="text-sm text-red-700">کارتابل بار نشد.</p>;
+  if (error) return <p className="text-sm text-danger-700">کارتابل بار نشد.</p>;
   if (!data) return <SkeletonRows rows={4} tall />;
   const empty = !data.toFix.length && !data.ready.length && !data.drafts.length && !data.extensions && !data.noResponder && !data.late;
   if (empty) return <EmptyState icon={<ClipboardCheck />} title="کاری منتظر شما نیست" hint="صورت‌جلسه‌هایی که دبیرشان هستید همه به‌روزند." />;

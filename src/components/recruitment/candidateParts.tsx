@@ -12,7 +12,7 @@ import type { ApplicationView } from './candidatesStore';
 
 const STATUS_TONES: Record<ApplicationStatus, string> = {
   active: 'bg-sky-100 text-sky-900',
-  rejected: 'bg-red-100 text-red-800',
+  rejected: 'bg-danger-100 text-danger-800',
   withdrawn: 'bg-stone-200 text-stone-700',
   waitlist: 'bg-violet-100 text-violet-900',
   hired: 'bg-emerald-100 text-emerald-900',
@@ -31,7 +31,7 @@ export const ApplicationStatusPill: React.FC<{ application: Pick<ApplicationView
 const SCREEN_TONES: Record<Screening, string> = {
   pending: 'bg-stone-100 text-stone-700',
   accepted: 'bg-emerald-50 text-emerald-800',
-  rejected: 'bg-red-50 text-red-800',
+  rejected: 'bg-danger-50 text-danger-800',
 };
 
 export const ScreeningPill: React.FC<{ screening: Screening; grade: string | null }> = ({ screening, grade }) => (
@@ -45,7 +45,7 @@ const REVIEW_TONES: Record<ManagerReview, string> = {
   none: '',
   pending: 'bg-amber-100 text-amber-900',
   approved: 'bg-emerald-100 text-emerald-900',
-  rejected: 'bg-red-100 text-red-800',
+  rejected: 'bg-danger-100 text-danger-800',
 };
 
 export const ReviewPill: React.FC<{ review: ManagerReview }> = ({ review }) =>

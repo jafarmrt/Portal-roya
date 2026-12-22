@@ -273,7 +273,7 @@ const EventSettings: React.FC<{ eventId: string; limits: EventLimits }> = ({ eve
           ))}
         </div>
         {problem && (
-          <p role="alert" className="text-xs font-bold text-red-700">
+          <p role="alert" className="text-xs font-bold text-danger-700">
             {problem}
           </p>
         )}

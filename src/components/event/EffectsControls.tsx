@@ -82,7 +82,7 @@ export const EffectsSettings: React.FC<{ eventId: string; effects: EventEffects 
                 type="button"
                 aria-pressed={effects.level === l.id}
                 onClick={() => effects.level !== l.id && void save({ level: l.id }, `شدت جلوه‌ها: ${l.label}`)}
-                className={`flex-1 px-2 py-2 text-xs font-bold ${effects.level === l.id ? 'bg-red-700 text-white' : 'bg-white text-ink hover:bg-surface'}`}
+                className={`flex-1 px-2 py-2 text-xs font-bold ${effects.level === l.id ? 'bg-action text-white' : 'bg-white text-ink hover:bg-surface'}`}
               >
                 {l.label}
               </button>

@@ -242,7 +242,7 @@ const RulesForm: React.FC<{ rules: RecognitionRules; pending: { rules: Recogniti
               >
                 پیش‌فرض
               </button>
-              <button type="button" onClick={() => removeAmount(n)} aria-label={`برداشتن ${fa(n)}`} className="p-0.5 text-faint hover:text-red-700">
+              <button type="button" onClick={() => removeAmount(n)} aria-label={`برداشتن ${fa(n)}`} className="p-0.5 text-faint hover:text-danger-700">
                 <Trash2 className="w-3.5 h-3.5" />
               </button>
             </span>
@@ -275,7 +275,7 @@ const RulesForm: React.FC<{ rules: RecognitionRules; pending: { rules: Recogniti
       </fieldset>
 
       <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-line">
-        <p className={`text-xs ${problem ? 'text-red-700 font-bold' : 'text-muted'}`} role={problem ? 'alert' : undefined}>
+        <p className={`text-xs ${problem ? 'text-danger-700 font-bold' : 'text-muted'}`} role={problem ? 'alert' : undefined}>
           {problem ??
             `هر همکار ${fa(draft.allowance)} سکه در ماه دارد؛ هر قدردانی ${amountsText(draft.amounts)} سکه، به یک نفر حداکثر ${fa(draft.perPersonMax)} سکه در ماه و ${fa(draft.dailyMax)} قدردانی در روز.`}
         </p>
@@ -386,7 +386,7 @@ const ValuesForm: React.FC<{ values: RecognitionValue[] }> = ({ values }) => {
                 <button type="button" disabled={i === draft.length - 1} onClick={() => move(i, 1)} className="p-1.5 rounded-lg hover:bg-white disabled:opacity-30" aria-label="پایین‌تر">
                   <ArrowDown className="w-4 h-4" />
                 </button>
-                <button type="button" onClick={() => setDraft((d) => d.filter((_, j) => j !== i))} className="p-1.5 rounded-lg text-faint hover:text-red-700 hover:bg-white" aria-label={`حذف ${v.label}`}>
+                <button type="button" onClick={() => setDraft((d) => d.filter((_, j) => j !== i))} className="p-1.5 rounded-lg text-faint hover:text-danger-700 hover:bg-white" aria-label={`حذف ${v.label}`}>
                   <Trash2 className="w-4 h-4" />
                 </button>
               </div>
@@ -402,7 +402,7 @@ const ValuesForm: React.FC<{ values: RecognitionValue[] }> = ({ values }) => {
       )}
 
       <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-line">
-        <p className={`text-xs ${problem ? 'text-red-700 font-bold' : 'text-muted'}`} role={problem ? 'alert' : undefined}>
+        <p className={`text-xs ${problem ? 'text-danger-700 font-bold' : 'text-muted'}`} role={problem ? 'alert' : undefined}>
           {problem ?? (changed ? 'تغییرها هنوز ذخیره نشده است.' : `${fa(draft.length)} ارزش در فرم قدردانی و فیلترهای دیوار دیده می‌شود.`)}
         </p>
         <button

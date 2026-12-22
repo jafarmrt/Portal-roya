@@ -219,7 +219,7 @@ const FeedbackBox: React.FC<{ guide: Guide }> = ({ guide }) => {
 
   const choice = (helpful: boolean, active: boolean) =>
     `px-4 py-2 text-xs font-bold rounded-xl border transition-colors flex items-center gap-1.5 ${
-      !active ? 'text-ink bg-white hover:bg-surface border-line-strong' : helpful ? 'text-white bg-emerald-600 border-emerald-600' : 'text-white bg-red-700 border-red-700'
+      !active ? 'text-ink bg-white hover:bg-surface border-line-strong' : helpful ? 'text-white bg-emerald-600 border-emerald-600' : 'text-white bg-danger-700 border-danger-700'
     }`;
 
   return (

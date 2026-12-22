@@ -352,7 +352,7 @@ const DecisionBox: React.FC<{ detail: HrRequestDetail }> = ({ detail }) => {
         <button type="button" onClick={() => decide('return')} disabled={busy !== null} className={secondaryButtonClass}>
           <RotateCcw className="w-4 h-4" /> برگشت برای اصلاح
         </button>
-        <button type="button" onClick={() => decide('reject')} disabled={busy !== null} className={`${secondaryButtonClass} text-red-800`}>
+        <button type="button" onClick={() => decide('reject')} disabled={busy !== null} className={`${secondaryButtonClass} text-danger-800`}>
           <XCircle className="w-4 h-4" /> رد
         </button>
       </div>
@@ -428,7 +428,7 @@ const CancelBox: React.FC<{ detail: HrRequestDetail; onDone: () => void }> = ({ 
   const [busy, setBusy] = useState(false);
   if (!open) {
     return (
-      <button type="button" onClick={() => setOpen(true)} className={`${secondaryButtonClass} text-red-800`}>
+      <button type="button" onClick={() => setOpen(true)} className={`${secondaryButtonClass} text-danger-800`}>
         <Ban className="w-4 h-4" /> لغو درخواست
       </button>
     );
@@ -523,7 +523,7 @@ export const HrRequestModal: React.FC<{ id: string; onClose: () => void; onEdit:
           <ProgressLine request={detail} />
         </div>
         {detail.stuck && (
-          <p role="alert" className="flex items-center gap-2 p-3 rounded-xl bg-red-50 text-red-800 text-xs font-bold">
+          <p role="alert" className="flex items-center gap-2 p-3 rounded-xl bg-danger-50 text-danger-800 text-xs font-bold">
             <AlertTriangle className="w-4 h-4 shrink-0" />
             برای این مرحله کسی تعیین نشده است. مدیر اداری و منابع انسانی باید آن را در «ساختار سازمانی» این بخش تعیین کند.
           </p>

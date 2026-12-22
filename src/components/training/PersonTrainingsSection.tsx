@@ -10,7 +10,7 @@ type Course = PersonTrainings['courses'][number];
 const stateOf = (c: Course, today: string): { label: string; className: string } => {
   if (c.status === 'waitlist') return { label: 'لیست انتظار', className: 'bg-amber-100 text-amber-800' };
   if (c.attended === true) return { label: 'گذرانده', className: 'bg-emerald-100 text-emerald-800' };
-  if (c.attended === false) return { label: 'غایب', className: 'bg-red-100 text-red-800' };
+  if (c.attended === false) return { label: 'غایب', className: 'bg-danger-100 text-danger-800' };
   if (c.date >= today) return { label: 'ثبت‌نام شده', className: 'bg-sky-100 text-sky-800' };
   return { label: 'برگزار شد', className: 'bg-surface text-muted' };
 };

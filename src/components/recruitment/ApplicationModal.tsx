@@ -80,7 +80,7 @@ const ScreenBox: React.FC<{ detail: ApplicationDetail }> = ({ detail }) => {
         <button type="button" onClick={() => screen('accepted')} disabled={busy} className={primaryButtonClass}>
           <Check className="w-4 h-4" /> قبول
         </button>
-        <button type="button" onClick={() => screen('rejected')} disabled={busy} className={`${secondaryButtonClass} text-red-800`}>
+        <button type="button" onClick={() => screen('rejected')} disabled={busy} className={`${secondaryButtonClass} text-danger-800`}>
           <X className="w-4 h-4" /> مردود
         </button>
       </div>
@@ -111,7 +111,7 @@ const ReviewBox: React.FC<{ detail: ApplicationDetail }> = ({ detail }) => {
         <button type="button" onClick={() => review('approve')} disabled={busy} className={primaryButtonClass}>
           <Check className="w-4 h-4" /> تأیید برای مصاحبه
         </button>
-        <button type="button" onClick={() => review('reject')} disabled={busy} className={`${secondaryButtonClass} text-red-800`}>
+        <button type="button" onClick={() => review('reject')} disabled={busy} className={`${secondaryButtonClass} text-danger-800`}>
           <X className="w-4 h-4" /> رد
         </button>
       </div>
@@ -165,7 +165,7 @@ const ProgressBox: React.FC<{ detail: ApplicationDetail }> = ({ detail }) => {
           <>
             <button type="button" disabled={busy} onClick={() => setStatus('waitlist')} className={secondaryButtonClass}>لیست انتظار</button>
             <button type="button" disabled={busy} onClick={() => setStatus('withdrawn')} className={secondaryButtonClass}>انصراف متقاضی</button>
-            <button type="button" disabled={busy} onClick={() => setStatus('rejected')} className={`${secondaryButtonClass} text-red-800`}>مردود</button>
+            <button type="button" disabled={busy} onClick={() => setStatus('rejected')} className={`${secondaryButtonClass} text-danger-800`}>مردود</button>
           </>
         )}
       </div>
@@ -271,7 +271,7 @@ const Files: React.FC<{ detail: ApplicationDetail }> = ({ detail }) => {
                 <Download className="w-3.5 h-3.5" /> دانلود
               </a>
               {detail.can.files && (
-                <button type="button" onClick={() => remove(f.id, f.name)} aria-label={`حذف ${f.name}`} className="p-1 rounded-lg text-red-800 hover:bg-red-50">
+                <button type="button" onClick={() => remove(f.id, f.name)} aria-label={`حذف ${f.name}`} className="p-1 rounded-lg text-danger-800 hover:bg-danger-50">
                   <Trash2 className="w-3.5 h-3.5" />
                 </button>
               )}
@@ -371,7 +371,7 @@ export const ApplicationModal: React.FC<{ id: string; onClose: () => void }> = (
               {detail.rejectReason && (
                 <div className="sm:col-span-3">
                   <dt className="text-xs font-bold text-muted">علت رد</dt>
-                  <dd className="text-red-800">{detail.rejectReason}</dd>
+                  <dd className="text-danger-800">{detail.rejectReason}</dd>
                 </div>
               )}
               {detail.can.edit && (

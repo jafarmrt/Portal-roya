@@ -134,7 +134,7 @@ const Ranked: React.FC<{ label: string; options: string[]; value: string[]; onCh
             type="button"
             aria-pressed={on}
             onClick={() => onChange(on ? value.filter((v) => v !== o) : single ? [o] : [...value, o])}
-            className={`px-3 py-1.5 rounded-full text-xs font-bold border ${on ? 'bg-brand text-white border-brand' : 'bg-surface border-line text-ink hover:bg-surface-soft'}`}
+            className={`px-3 py-1.5 rounded-full text-xs font-bold border ${on ? 'bg-action text-white border-action' : 'bg-surface border-line text-ink hover:bg-surface-soft'}`}
           >
             {on && !single && <span className="ml-1">{(rank + 1).toLocaleString('fa-IR')}.</span>}
             {o}

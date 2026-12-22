@@ -21,7 +21,7 @@ const FACE_TONES: Record<RatingScore, string> = {
   4: 'border-lime-600 bg-lime-50 text-lime-900',
   3: 'border-amber-500 bg-amber-50 text-amber-900',
   2: 'border-orange-600 bg-orange-50 text-orange-900',
-  1: 'border-red-700 bg-red-50 text-red-900',
+  1: 'border-danger-700 bg-danger-50 text-danger-900',
 };
 
 /** «امتیاز بدهید» on a closed request: one tap saves the score; a comment can follow. */

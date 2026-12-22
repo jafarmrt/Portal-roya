@@ -319,7 +319,7 @@ export const MeetingEditor: React.FC<{ meeting: MeetingDetail | null; series?: S
                 aria-checked={form.kind === k.id}
                 disabled={Boolean(meeting && meeting.status !== 'draft')}
                 onClick={() => patch({ kind: k.id })}
-                className={`px-4 py-2 rounded-xl border text-xs font-bold disabled:opacity-60 ${form.kind === k.id ? 'bg-brand-deep border-brand-deep text-white' : 'bg-white border-line text-ink-soft'}`}
+                className={`px-4 py-2 rounded-xl border text-xs font-bold disabled:opacity-60 ${form.kind === k.id ? 'bg-action border-action text-white' : 'bg-white border-line text-ink-soft'}`}
               >
                 جلسهٔ {k.label}
               </button>

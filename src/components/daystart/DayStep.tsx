@@ -16,7 +16,7 @@ import { DiscoverStep } from './DiscoverStep';
 import { saveDiscoverMemory, useDiscoverMemory, useDiscoverParts } from './discoverStore';
 import { countStep, saveStepMemory, useStepMemory } from './stepStore';
 
-const primary = 'px-3 py-1.5 rounded-xl bg-brand hover:bg-brand-hover text-white text-xs font-bold transition-colors flex items-center gap-1 disabled:opacity-50';
+const primary = 'px-3 py-1.5 rounded-xl bg-action hover:bg-action-hover text-white text-xs font-bold transition-colors flex items-center gap-1 disabled:opacity-50';
 const quiet = 'px-2.5 py-1 rounded-lg border border-line bg-white hover:bg-surface text-[11px] font-bold text-ink-soft transition-colors';
 
 /**
