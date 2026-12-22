@@ -22,6 +22,7 @@ interface MeetingHit {
   title: string;
   date: string | null;
   snippet: string;
+  snippetFromFile: boolean;
 }
 
 interface ActionHit {
@@ -101,7 +102,7 @@ export const GlobalSearchModule: React.FC = () => {
       id: `res-meeting-${m.id}`,
       type: 'صورت‌جلسه',
       title: `${m.number ? `جلسهٔ ${toPersianDigits(m.number)}: ` : ''}${m.title}`,
-      subtitle: ['جلسه', m.date ? toPersianDigits(m.date) : ''].filter(Boolean).join(' | '),
+      subtitle: [m.snippetFromFile ? 'یافته در متن پیوست جلسه' : 'جلسه', m.date ? toPersianDigits(m.date) : ''].filter(Boolean).join(' | '),
       snippet: toPersianDigits(m.snippet),
       targetTab: 'meetings',
       targetId: m.id,

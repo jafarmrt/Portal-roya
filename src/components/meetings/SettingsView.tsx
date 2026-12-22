@@ -204,7 +204,7 @@ export const SettingsView: React.FC = () => {
           <ScanText className="w-4 h-4" /> خواندن متن اسکن‌ها برای جستجو
         </h3>
         <p className="text-xs text-muted">
-          اسکن صورت‌جلسه‌ها و عکس‌های پیوست، روی همین سرور و بدون اینترنت با Tesseract خوانده می‌شوند تا جستجو کلمه‌های آن‌ها را هم پیدا کند. PDFهایی که خودشان متن دارند بدون این برنامه هم خوانده می‌شوند.
+          اسکن صورت‌جلسه‌ها و عکس‌های پیوست، روی همین سرور و بدون اینترنت با Tesseract خوانده می‌شوند تا جستجو کلمه‌های آن‌ها را هم پیدا کند. PDFهایی که خودشان متن دارند بدون این برنامه هم خوانده می‌شوند. فقط متن چاپی خوانده می‌شود؛ صورت‌جلسهٔ دست‌نویس را با شماره، عنوان و مصوبه‌هایش جستجو کنید.
         </p>
         {ocr && (
           <div className={`rounded-2xl p-3 text-xs space-y-1 ${ocr.problem ? 'bg-amber-50 text-amber-900' : 'bg-emerald-50 text-emerald-900'}`}>
@@ -235,6 +235,8 @@ export const SettingsView: React.FC = () => {
           <NumberField id="ocr-pages" label="حداکثر صفحه‌های خوانده‌شدهٔ هر PDF" value={s.ocrMaxPages} min={1} max={200} onChange={(n) => set({ ocrMaxPages: n })} />
           <NumberField id="ocr-dpi" label="وضوح تبدیل صفحه به تصویر (DPI)" hint="بیشتر: حروف ریز بهتر خوانده می‌شوند ولی کندتر. ۳۰۰ مناسب است." value={s.ocrDpi} min={100} max={600} onChange={(n) => set({ ocrDpi: n })} />
           <NumberField id="ocr-timeout" label="حداکثر زمان خواندن هر صفحه (ثانیه)" value={s.ocrPageTimeout} min={10} max={900} onChange={(n) => set({ ocrPageTimeout: n })} />
+          <NumberField id="ocr-confidence" label="کمترین اطمینان برای نگه داشتن یک کلمه (درصد)" hint="کلمه‌هایی که با اطمینان کمتر خوانده شوند کنار می‌روند." value={s.ocrMinConfidence} min={0} max={95} onChange={(n) => set({ ocrMinConfidence: n })} />
+          <NumberField id="ocr-sure" label="کمترین سهم کلمه‌های مطمئن در یک صفحه (درصد)" hint="صفحه‌ای که کمتر از این باشد دست‌نویس یا کم‌رنگ به حساب می‌آید و خوانده نمی‌شود." value={s.ocrMinSure} min={0} max={95} onChange={(n) => set({ ocrMinSure: n })} />
         </div>
         <button type="button" className={secondaryButtonClass} disabled={busy} onClick={reread}>
           <RefreshCw className="w-4 h-4" /> خواندن دوبارهٔ فایل‌های ناموفق یا خوانده‌نشده

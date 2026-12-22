@@ -1,5 +1,6 @@
 import fs from 'fs/promises';
-import { and, asc, eq, inArray, lt, sql } from 'drizzle-orm';
+import { and, asc, eq, inArray, isNull, lt, sql } from 'drizzle-orm';
+import { toPersianDigits } from '../shared/jalali.js';
 import type { FileTextSource, FileTextStatus, MeetingSettings } from '../shared/meetings.js';
 import { config } from './config.js';
 import { db } from './db/index.js';
@@ -7,13 +8,14 @@ import { type MeetingFile, meetingFileTexts, meetings } from './db/schema.js';
 import { loadMeetingSettings, refreshSearchText, signalMeeting } from './meetings.js';
 import { newId } from './http.js';
 import { meetingFilePath } from './meetingFiles.js';
-import { engineProblem, ocrEngine, ocrErrorMessage, ocrImage, ocrPdf } from './ocr.js';
+import { engineProblem, ocrEngine, ocrErrorMessage, ocrImage, type OcrPage, ocrPdf } from './ocr.js';
 import { extractText } from './textExtract.js';
 
 // «صورت‌جلسات»: the files attached to a meeting (the signed scan of the minutes above all) are read in the
 // background, one at a time, so a search finds the words written on them. A PDF with its own text is read
-// directly; a scanned PDF or a photo goes through Tesseract (server/ocr.ts). What was read joins the
-// meeting's search text.
+// directly; a scanned PDF or a photo goes through Tesseract (server/ocr.ts), which reads print, not handwriting:
+// pages it could not read with confidence are left out. What was read is searched apart from what was written
+// in the portal (`meetings.scan_text`).
 
 const MAX_CHARS = 300_000;
 const MAX_ATTEMPTS = 3;
@@ -50,6 +52,31 @@ interface Reading {
   text: string;
   pages: number;
   error: string;
+  /** Percent of the words read with certainty; only for scans. */
+  quality?: number;
+}
+
+/** The line a scanning app stamps on every page is not part of the minutes. */
+const withoutStamp = (text: string) =>
+  text
+    .split('\n')
+    .filter((l) => !/^\s*(scanned (with|by)\s+)?camscanner\s*$/i.test(l))
+    .join('\n')
+    .trim();
+
+/** What the pages of a scan give together. `own` is the little text a scanned PDF may hold itself. */
+export function scanReading(pages: OcrPage[], own = '', pageCount = pages.length): Reading {
+  const words = pages.reduce((n, p) => n + p.words, 0);
+  const sure = pages.reduce((n, p) => n + p.sure, 0);
+  const quality = words ? Math.round((sure / words) * 100) : 0;
+  const unread = pages.filter((p) => !p.readable && p.words > 0).length;
+  const text = [own, ...pages.map((p) => p.text)].filter(Boolean).join('\n').slice(0, MAX_CHARS);
+  const notes = [
+    pageCount > pages.length ? `فقط ${toPersianDigits(pages.length)} صفحه از ${toPersianDigits(pageCount)} صفحه خوانده شد.` : '',
+    unread === 0 ? '' : unread === pages.length ? 'دست‌نویس یا کم‌رنگ است؛ فقط متن چاپی خوانده می‌شود.' : `${toPersianDigits(unread)} صفحه دست‌نویس یا کم‌رنگ بود و خوانده نشد.`,
+  ];
+  const found = pages.some((p) => p.text) || letters(own) > 0;
+  return { status: found ? 'done' : 'empty', source: found ? 'ocr' : '', text: found ? text : '', pages: pages.length, error: notes.filter(Boolean).join(' '), quality };
 }
 
 /** Reads one file. Exported for the tests. */
@@ -64,6 +91,7 @@ export async function readMeetingFile(
   if (!filePath) return { status: 'skipped', source: '', text: '', pages: 0, error: 'فایل روی این سرور نیست.' };
   const buffer = await fs.readFile(filePath);
   const pageTimeoutMs = s.ocrPageTimeout * 1000;
+  const trust = { minConfidence: s.ocrMinConfidence, minSure: s.ocrMinSure };
 
   if (kind === 'document') {
     const text = await extractText(buffer, f.mimeType, f.name);
@@ -75,12 +103,11 @@ export async function readMeetingFile(
 
   if (kind === 'picture') {
     if (problem) return { status: 'skipped', source: '', text: '', pages: 0, error: problem };
-    const text = (await ocrImage(filePath, s.ocrLanguages, pageTimeoutMs)).slice(0, MAX_CHARS);
-    return { status: letters(text) ? 'done' : 'empty', source: letters(text) ? 'ocr' : '', text, pages: 1, error: '' };
+    return scanReading([await ocrImage(filePath, s.ocrLanguages, pageTimeoutMs, trust)]);
   }
 
   // A PDF: its own text when it has enough of it, otherwise the pictures of its pages.
-  const own = await extractText(buffer, 'application/pdf', f.name);
+  const own = withoutStamp(await extractText(buffer, 'application/pdf', f.name));
   const pageCount = await pdfPageCount(buffer);
   if (letters(own) >= LETTERS_PER_PAGE * Math.max(1, Math.min(pageCount, 3))) {
     return { status: 'done', source: 'text', text: own, pages: pageCount, error: '' };
@@ -88,15 +115,13 @@ export async function readMeetingFile(
   if (problem) {
     return own ? { status: 'done', source: 'text', text: own, pages: pageCount, error: problem } : { status: 'skipped', source: '', text: '', pages: pageCount, error: problem };
   }
-  const read = await ocrPdf(filePath, { languages: s.ocrLanguages, dpi: s.ocrDpi, maxPages: s.ocrMaxPages, pageTimeoutMs, pageCount, cancelled });
-  const text = [own, read.text].filter(Boolean).join('\n').slice(0, MAX_CHARS);
-  const more = pageCount > read.pages ? `فقط ${read.pages} صفحه از ${pageCount} صفحه خوانده شد.` : '';
-  return { status: letters(text) ? 'done' : 'empty', source: letters(text) ? 'ocr' : '', text, pages: read.pages, error: more };
+  const read = await ocrPdf(filePath, { languages: s.ocrLanguages, dpi: s.ocrDpi, maxPages: s.ocrMaxPages, pageTimeoutMs, trust, pageCount, cancelled });
+  return scanReading(read, own, pageCount);
 }
 
 /**
  * Keeps a row for every file of the meeting: new files wait to be read, files taken off lose their text.
- * Returns the texts read so far, for the meeting's search text.
+ * Returns the texts read so far, for the search.
  */
 export async function syncMeetingFileTexts(meetingId: string, files: MeetingFile[]) {
   const rows = await db.select().from(meetingFileTexts).where(eq(meetingFileTexts.meetingId, meetingId));
@@ -188,9 +213,10 @@ async function readOne(rowId: string) {
   }
   await db
     .update(meetingFileTexts)
-    .set({ ...reading, updatedAt: new Date() })
+    .set({ ...reading, quality: reading.quality ?? null, updatedAt: new Date() })
     .where(and(eq(meetingFileTexts.id, row.id), eq(meetingFileTexts.fileUrl, row.fileUrl)));
-  if (reading.status === 'done') {
+  // Also when nothing was found: what an earlier reading gave must leave the search.
+  if (reading.status !== 'pending') {
     await refreshSearchText(row.meetingId);
     signalMeeting([meeting.secretaryId]);
   }
@@ -224,10 +250,6 @@ export async function meetingFileTextCounts() {
 }
 
 /**
- * At start: a reading cut off by a restart starts again, and files attached before this part existed
- * (or while the portal was down) get their row.
- */
-/**
  * A reading cut off (a restart, a crash) goes back to the queue once nobody has touched it for longer than a
  * whole file may take; with two servers, the other one's reading in progress is left alone.
  */
@@ -244,7 +266,34 @@ export async function requeueStaleReadings(now = new Date()) {
 
 const STALE_CHECK_MS = 10 * 60 * 1000;
 
+/**
+ * Scans read before the confidence of each word was looked at (up to v3.30) gave made-up words out of
+ * handwriting. Those texts leave the search at once and the files are read again. Runs once: a scan read since
+ * has its `quality`.
+ */
+export async function rereadUncheckedScans() {
+  const rows = await db
+    .update(meetingFileTexts)
+    .set({ status: 'pending', source: '', text: '', error: '', attempts: 0, updatedAt: new Date() })
+    .where(and(eq(meetingFileTexts.status, 'done'), eq(meetingFileTexts.source, 'ocr'), isNull(meetingFileTexts.quality)))
+    .returning({ meetingId: meetingFileTexts.meetingId });
+  return new Set(rows.map((r) => r.meetingId)).size;
+}
+
+/** Meetings whose search text was written before the text of files was kept apart from it: written again, once. */
+export async function splitFileTexts() {
+  const old = await db.select({ id: meetings.id }).from(meetings).where(isNull(meetings.scanText));
+  for (const m of old) await refreshSearchText(m.id);
+  return old.length;
+}
+
+/**
+ * At start: a reading cut off by a restart starts again, and files attached before this part existed
+ * (or while the portal was down) get their row.
+ */
 export async function startMeetingFileTexts() {
+  await rereadUncheckedScans();
+  await splitFileTexts();
   await requeueStaleReadings();
   setInterval(() => {
     requeueStaleReadings()

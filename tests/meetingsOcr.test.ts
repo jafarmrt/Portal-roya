@@ -4,9 +4,10 @@ import path from 'path';
 import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { db, pool } from '../server/db/index';
-import { meetingFileTexts, settings } from '../server/db/schema';
+import { meetingFileTexts, meetings, settings } from '../server/db/schema';
 import { meetingFilesDir } from '../server/meetingFiles';
-import { fileKind, processMeetingFileTexts } from '../server/meetingsOcr';
+import { fileKind, processMeetingFileTexts, rereadUncheckedScans, scanReading, splitFileTexts } from '../server/meetingsOcr';
+import { trustedText } from '../server/ocr';
 import { toJalali } from '../shared/jalali';
 import { DEFAULT_MEETING_SETTINGS, meetingSettings, validOcrLanguages } from '../shared/meetings';
 import { createEmployee, resetDatabase, setupAdmin } from './helpers';
@@ -36,7 +37,7 @@ const upload = (agent: Agent, fixture: string, name: string, mimeType: string) =
 
 describe('the settings and kinds of files', () => {
   it('keeps the OCR settings in range', () => {
-    expect(meetingSettings({})).toMatchObject({ ocr: true, ocrLanguages: 'fas', ocrMaxPages: 20, ocrDpi: 300, ocrPageTimeout: 120 });
+    expect(meetingSettings({})).toMatchObject({ ocr: true, ocrLanguages: 'fas', ocrMaxPages: 20, ocrDpi: 300, ocrPageTimeout: 120, ocrMinConfidence: 60, ocrMinSure: 60 });
     expect(meetingSettings({ ocr: false, ocrLanguages: 'fas; rm -rf /', ocrMaxPages: 9999, ocrDpi: 5, ocrPageTimeout: 1 })).toMatchObject({
       ocr: false,
       ocrLanguages: DEFAULT_MEETING_SETTINGS.ocrLanguages,
@@ -55,6 +56,29 @@ describe('the settings and kinds of files', () => {
     expect(fileKind({ name: 'IMG_1.JPG', mimeType: 'image/jpeg', url: '/uploads/a.jpg' })).toBe('picture');
     expect(fileKind({ name: 'ارائه.pptx', mimeType: 'application/octet-stream', url: '/uploads/a.pptx' })).toBe('document');
     expect(fileKind({ name: 'video.mp4', mimeType: 'video/mp4', url: '/uploads/a.mp4' })).toBe('other');
+  });
+});
+
+describe('what is kept of a scan', () => {
+  const trust = { minConfidence: 60, minSure: 60 };
+  /** Tesseract's table: one line of words with their confidences. */
+  const tsv = (...words: [string, number][]) =>
+    ['level\tpage_num\tblock_num\tpar_num\tline_num\tword_num\tleft\ttop\twidth\theight\tconf\ttext', '4\t1\t1\t1\t1\t0\t0\t0\t9\t9\t-1\t', ...words.map(([w, c], i) => `5\t1\t1\t1\t1\t${i + 1}\t0\t0\t9\t9\t${c}\t${w}`)].join('\n');
+
+  it('keeps the sure words of a printed page and drops the rest', () => {
+    const page = trustedText(tsv(['قرارداد', 96], ['پشتیبانی', 93.4], ['رپنس', 31], ['شبکه', 91], ['تهیه', 66]), trust);
+    expect(page).toMatchObject({ readable: true, text: 'قرارداد پشتیبانی شبکه تهیه', words: 5, sure: 3 });
+  });
+
+  it('takes nothing from a handwritten form, not even its printed labels', () => {
+    // From one of the company's own handwritten forms: the labels are read well, the handwriting is made up.
+    const page = trustedText(tsv(['شماره', 95], ['جلسه', 96], ['موضوع', 94], ['عیرس', 22], ['صرتصب', 14], ['مرر.', 40], ['برع', 35], ['ردان', 47], ['لصا', 11]), trust);
+    expect(page).toMatchObject({ readable: false, text: '' });
+    expect(scanReading([page])).toMatchObject({ status: 'empty', text: '', quality: 33 });
+    expect(scanReading([page]).error).toContain('دست‌نویس');
+    const printed = trustedText(tsv(['قرارداد', 96]), trust);
+    expect(scanReading([printed, page])).toMatchObject({ status: 'done', text: 'قرارداد' });
+    expect(trustedText('', trust)).toMatchObject({ readable: false, text: '' });
   });
 });
 
@@ -82,7 +106,7 @@ describe('reading the scans of minutes', () => {
     files,
     ...extra,
   });
-  const search = async (q: string) => (await sec.agent.get('/api/meetings').query({ q }).expect(200)).body as { id: string; snippet: string }[];
+  const search = async (q: string) => (await sec.agent.get('/api/meetings').query({ q }).expect(200)).body as { id: string; snippet: string; snippetFromFile: boolean }[];
 
   it('reads a typed document without Tesseract, and skips photos while OCR is off', async () => {
     const stored = await db.select({ meetings: settings.meetings }).from(settings).where(eq(settings.id, 'global'));
@@ -140,6 +164,35 @@ describe('reading the scans of minutes', () => {
     expect(photoWord, photoText).toBeTruthy();
     expect((await search(photoWord!)).map((m) => m.id)).toEqual([created.id]);
     expect(await search('5032')).toEqual([]);
+  });
+
+  it('takes the made-up words of earlier readings out of the search and reads those scans again', async () => {
+    const file = await uploadBuffer(sec.agent, Buffer.from('%PDF-1.4'), '5004.pdf', 'application/pdf');
+    const created = (await sec.agent.post('/api/meetings').send(body([file], { title: 'تارگت فروش' })).expect(201)).body;
+    // As v3.30 left it: the scan's text in the meeting's own search text, and no word on its quality.
+    await db.update(meetingFileTexts).set({ status: 'done', source: 'ocr', text: 'رشن تست ده سب' }).where(eq(meetingFileTexts.meetingId, created.id));
+    await db.update(meetings).set({ searchText: 'تارگت فروش رشن تست ده سب', scanText: null }).where(eq(meetings.id, created.id));
+    expect((await search('تست')).map((m) => m.id)).toEqual([created.id]);
+    expect(await rereadUncheckedScans()).toBe(1);
+    expect(await splitFileTexts()).toBe(1);
+    expect(await search('تست')).toEqual([]);
+    expect((await search('تارگت')).map((m) => m.id)).toEqual([created.id]);
+    expect((await db.select().from(meetingFileTexts).where(eq(meetingFileTexts.meetingId, created.id)))[0].status).toBe('pending');
+    // Only once.
+    expect(await rereadUncheckedScans()).toBe(0);
+    expect(await splitFileTexts()).toBe(0);
+    await sec.agent.delete(`/api/meetings/${created.id}`).expect(200);
+  });
+
+  it('says when the line shown comes from an attached file', async () => {
+    const file = await uploadBuffer(sec.agent, Buffer.from('ضمانت‌نامه بانکی'), 'پیوست.txt', 'text/plain');
+    const created = (await sec.agent.post('/api/meetings').send(body([file], { title: 'مناقصه' })).expect(201)).body;
+    await processMeetingFileTexts();
+    expect((await search('بانکی'))[0]).toMatchObject({ id: created.id, snippetFromFile: true });
+    expect((await search('مناقصه'))[0]).toMatchObject({ id: created.id, snippetFromFile: false });
+    // One word in the minutes, the other in the file.
+    expect((await search('مناقصه بانکی')).map((m) => m.id)).toEqual([created.id]);
+    await sec.agent.delete(`/api/meetings/${created.id}`).expect(200);
   });
 
   it('shows the person in charge whether the server can read scans, and queues failed files again', async () => {

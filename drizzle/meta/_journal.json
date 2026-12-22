@@ -575,6 +575,13 @@
       "when": 1797772971464,
       "tag": "0081_meetings_indexes",
       "breakpoints": true
+    },
+    {
+      "idx": 82,
+      "version": "7",
+      "when": 1797923833178,
+      "tag": "0082_meeting_scan_text",
+      "breakpoints": true
     }
   ]
 }
