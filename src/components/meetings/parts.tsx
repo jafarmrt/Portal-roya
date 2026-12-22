@@ -1,7 +1,8 @@
-import React, { useState } from 'react';
-import { CalendarClock, ChevronDown, ChevronUp, History, Lock, Paperclip } from 'lucide-react';
+import React, { lazy, Suspense, useState } from 'react';
+import { CalendarClock, ChevronDown, ChevronUp, Download, Eye, History, Loader2, Lock, Paperclip } from 'lucide-react';
 import moment from 'moment-jalaali';
 import { Avatar } from '../common/Avatar';
+import { loadModule } from '../common/ErrorBoundary';
 import { usePortal } from '../../context/PortalContext';
 import { dayOccasions } from '../../lib/occasions';
 import { formatDateTime, toPersianDigits, todayJalali } from '../../lib/jalali';
@@ -109,13 +110,43 @@ export const History_: React.FC<{ events: ActionEventView[] }> = ({ events }) =>
   );
 };
 
+const PdfViewer = lazy(loadModule(() => import('../common/PdfViewer')));
+
+const isPdf = (f: MeetingFileView) => f.mimeType === 'application/pdf' || /\.pdf$/i.test(f.name);
+const fileChip = 'inline-flex items-center gap-1 px-2 py-1 bg-surface border border-line text-xs text-ink hover:border-brand-deep';
+
+/** One attached file: a PDF opens inside the portal, with its download beside it; any other file is a link. */
+export const FileLink: React.FC<{ file: MeetingFileView }> = ({ file }) => {
+  const [open, setOpen] = useState(false);
+  if (!isPdf(file)) {
+    return (
+      <a href={file.url} target="_blank" rel="noreferrer" className={`${fileChip} rounded-lg`}>
+        <Paperclip className="w-3.5 h-3.5" /> {file.name}
+      </a>
+    );
+  }
+  return (
+    <span className="inline-flex max-w-full">
+      <button type="button" className={`${fileChip} rounded-s-lg min-w-0`} aria-label={`نمایش ${file.name}`} title="نمایش در پرتال" onClick={() => setOpen(true)}>
+        <Eye className="w-3.5 h-3.5 shrink-0" /> <span className="truncate">{file.name}</span>
+      </button>
+      <a href={file.url} download={file.name} className={`${fileChip} rounded-e-lg -ms-px shrink-0`} aria-label={`دانلود ${file.name}`} title="دانلود">
+        <Download className="w-3.5 h-3.5" />
+      </a>
+      {open && (
+        <Suspense fallback={<Loader2 className="w-4 h-4 m-1 animate-spin text-muted" />}>
+          <PdfViewer file={file} onClose={() => setOpen(false)} />
+        </Suspense>
+      )}
+    </span>
+  );
+};
+
 export const FileLinks: React.FC<{ files: MeetingFileView[] }> = ({ files }) =>
   files.length === 0 ? null : (
     <div className="flex flex-wrap gap-1.5">
       {files.map((f) => (
-        <a key={f.url} href={f.url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-surface border border-line text-xs text-ink hover:border-brand-deep">
-          <Paperclip className="w-3.5 h-3.5" /> {f.name}
-        </a>
+        <FileLink key={f.url} file={f} />
       ))}
     </div>
   );
