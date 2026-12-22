@@ -1,21 +1,32 @@
 import React, { useEffect, useState } from 'react';
 import toast from 'react-hot-toast';
-import { AlertTriangle, CheckCircle2, Link2, Link2Off, RefreshCw } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, Link2, RefreshCw } from 'lucide-react';
+import type { RahkaranHold, RahkaranSettings } from '../../../shared/rahkaran';
 import { api, errorMessage } from '../../lib/api';
 import { formatDateTime, toPersianDigits } from '../../lib/jalali';
 import { SearchableSelect } from '../common/SearchableSelect';
 import { inputClass, Modal, primaryButtonClass, secondaryButtonClass } from '../common/Modal';
+import { LeaversSettings, MissingColleagues } from './RahkaranLeavers';
 
 export interface RahkaranStatus {
   enabled: boolean;
   view: string;
   syncHour: number | null;
-  lastRun: { at: string; ok: boolean; error: string; manual: boolean; counts: Partial<Record<'people' | 'linked' | 'updated', number>> } | null;
+  lastRun: { at: string; ok: boolean; error: string; manual: boolean; hold: RahkaranHold | null; counts: Partial<Record<'people' | 'linked' | 'updated', number>> } | null;
   lastSuccessAt: string | null;
+  settings: RahkaranSettings;
   linkedCount: number;
   unlinkedEmployees: { id: string; name: string; username: string; department: string }[];
   unlinkedPeople: { partyId: number; employeeCode: string; name: string; domainUserName: string }[];
-  missing: { id: string; name: string; partyId: number; isActive: boolean }[];
+  missing: {
+    id: string;
+    name: string;
+    partyId: number;
+    isActive: boolean;
+    outlook: 'deactivated' | 'inactive' | 'admin' | 'kept' | 'anew' | 'leaving' | 'waiting';
+    daysLeft: number | null;
+    deactivatedAt: string | null;
+  }[];
 }
 
 /** Whether the server is connected to Rahkaran; null while unknown or for those who do not manage staff. */
@@ -49,9 +60,9 @@ export const RahkaranModal: React.FC<{ status: RahkaranStatus; onChange: (status
   const syncNow = async () => {
     setSyncing(true);
     try {
-      const res = await api.post<{ counts: { linked: number; updated: number; people: number }; status: RahkaranStatus }>('/api/rahkaran/sync');
+      const res = await api.post<{ counts: { linked: number; updated: number; people: number; deactivated: number }; status: RahkaranStatus }>('/api/rahkaran/sync');
       onChange(res.status);
-      toast.success(`${fa(res.counts.people)} نفر از راهکاران خوانده شد؛ ${fa(res.counts.linked)} نفر وصل و ${fa(res.counts.updated)} نفر به‌روز شد.`);
+      toast.success(`${fa(res.counts.people)} نفر از راهکاران خوانده شد؛ ${fa(res.counts.linked)} نفر وصل و ${fa(res.counts.updated)} نفر به‌روز شد.${res.counts.deactivated ? ` ${fa(res.counts.deactivated)} نفر غیرفعال شد.` : ''}`);
     } catch (err) {
       toast.error(errorMessage(err));
       await reload().catch(() => undefined);
@@ -122,22 +133,8 @@ export const RahkaranModal: React.FC<{ status: RahkaranStatus; onChange: (status
           </p>
         </div>
 
-        {status.missing.length > 0 && (
-          <div className={`${sectionClass} border-amber-200 bg-amber-50`}>
-            <p className="text-sm font-bold text-amber-900">در فهرست راهکاران نیستند ({fa(status.missing.length)})</p>
-            <p className="text-xs text-amber-900">این همکاران وصل بودند ولی در آخرین همگام‌سازی در ویو راهکاران نبودند؛ شاید همکاری‌شان تمام شده است.</p>
-            <ul className="divide-y divide-amber-200">
-              {status.missing.map((m) => (
-                <li key={m.id} className="py-2 flex items-center justify-between gap-2 text-sm">
-                  <span>{m.name}{!m.isActive && <span className="text-xs text-muted"> (غیرفعال)</span>}</span>
-                  <button onClick={() => link(m.id, null)} disabled={busyId === m.id} className={`${secondaryButtonClass} !py-1 text-xs`}>
-                    <Link2Off className="w-3.5 h-3.5" /> برداشتن ارتباط
-                  </button>
-                </li>
-              ))}
-            </ul>
-          </div>
-        )}
+        <MissingColleagues status={status} onChange={onChange} onUnlink={(id) => link(id, null)} busyId={busyId} />
+        <LeaversSettings settings={status.settings} onChange={onChange} />
 
         <div className={sectionClass}>
           <p className="text-sm font-bold text-ink">همکارانِ وصل‌نشده ({fa(status.unlinkedEmployees.length)})</p>

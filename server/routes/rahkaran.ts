@@ -1,8 +1,9 @@
 import { Router } from 'express';
 import { z } from 'zod';
+import { RAHKARAN_LIMITS } from '../../shared/rahkaran.js';
 import { requirePermission } from '../auth.js';
 import { currentUser, HttpError, parse, route } from '../http.js';
-import { linkEmployee, RahkaranUnavailableError, rahkaranStatus, syncRahkaran } from '../rahkaran.js';
+import { keepActive, linkEmployee, RahkaranUnavailableError, rahkaranStatus, saveRahkaranSettings, syncRahkaran } from '../rahkaran.js';
 import { serializeEmployee } from '../serializers.js';
 
 // The link between the portal's staff and Rahkaran (server/rahkaran.ts), for whoever manages staff.
@@ -30,6 +31,34 @@ rahkaranRouter.post(
       }
       throw err;
     }
+  }),
+);
+
+const whole = ({ min, max }: { min: number; max: number }) => z.number().int().min(min).max(max);
+const settingsSchema = z.object({
+  autoDeactivate: z.boolean(),
+  graceDays: whole(RAHKARAN_LIMITS.graceDays),
+  maxPeople: whole(RAHKARAN_LIMITS.maxPeople),
+  maxDropPercent: whole(RAHKARAN_LIMITS.maxDropPercent),
+});
+
+/** What happens to the accounts of colleagues Rahkaran no longer lists. */
+rahkaranRouter.put(
+  '/rahkaran/settings',
+  requirePermission('users.manage'),
+  route(async (req, res) => {
+    await saveRahkaranSettings(currentUser(req), parse(settingsSchema, req.body));
+    res.json({ status: await rahkaranStatus() });
+  }),
+);
+
+rahkaranRouter.put(
+  '/rahkaran/keep-active/:employeeId',
+  requirePermission('users.manage'),
+  route(async (req, res) => {
+    const { keep } = parse(z.object({ keep: z.boolean() }), req.body);
+    await keepActive(currentUser(req), req.params.employeeId, keep);
+    res.json({ status: await rahkaranStatus() });
   }),
 );
 

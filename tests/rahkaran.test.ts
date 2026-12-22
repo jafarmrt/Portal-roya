@@ -54,6 +54,7 @@ vi.mock('../server/ldap', async (importOriginal) => {
 });
 
 const { pool } = await import('../server/db/index');
+const { idsWithPermission } = await import('../server/roles');
 const { config } = await import('../server/config');
 const { matchPeople, processRahkaranSync, toJalaliDay, toPeople } = await import('../server/rahkaran');
 const { app, createEmployee, resetDatabase, setupAdmin } = await import('./helpers');
@@ -166,6 +167,7 @@ describe('Rahkaran sync', () => {
   });
 
   it('reads only the needed columns of the configured view, with the certificate trusted', async () => {
+    sqlServer.rows = [row({})];
     await admin.post('/api/rahkaran/sync').expect(200);
     expect(sqlServer.queries[0]).toMatch(/FROM \[dbo\]\.\[ZVwEmployeeInfoForPortal\]$/);
     expect(sqlServer.queries[0]).toContain('[partyid] AS [partyId]');
@@ -283,10 +285,10 @@ describe('Rahkaran sync', () => {
     const nasiri = await createEmployee(admin, { username: 'm.nasiri' });
     sqlServer.rows = [row({})];
     await admin.post('/api/rahkaran/sync').expect(200);
-    sqlServer.rows = [row({ partyId: 20, domainUserName: 'someone.else', email: '' })];
+    sqlServer.rows = [row({ partyId: 20, employeeCode: '2000', domainUserName: 'someone.else', email: '' })];
     const res = await admin.post('/api/rahkaran/sync').expect(200);
     expect(res.body.counts.missing).toBe(1);
-    expect(res.body.status.missing).toEqual([{ id: nasiri.id, name: 'میثم نصیری', partyId: 10, isActive: true }]);
+    expect(res.body.status.missing).toMatchObject([{ id: nasiri.id, name: 'میثم نصیری', partyId: 10, isActive: true, outlook: 'leaving', daysLeft: 3 }]);
     expect((await employee(admin, nasiri.id)).rahkaranPartyId).toBe(10);
   });
 
@@ -319,6 +321,177 @@ describe('Rahkaran sync', () => {
     later.setHours(Math.max(later.getHours(), 4));
     await admin.post('/api/rahkaran/sync').expect(502);
     expect(await processRahkaranSync(later)).toBe(true);
+  });
+});
+
+describe('colleagues Rahkaran no longer lists', () => {
+  /** Rahkaran's other staff, so that one person leaving is a small part of the list. */
+  const others = Array.from({ length: 40 }, (_, i) => row({ partyId: 1000 + i, employeeCode: `9${i}`, domainUserName: `other${i}`, email: '' }));
+  const sync = async () => (await admin.post('/api/rahkaran/sync').expect(200)).body;
+  /** Makes everything recorded so far look `days` older. */
+  const pass = async (days: number) => {
+    await pool.query(`update employees set rahkaran_missing_since = rahkaran_missing_since - make_interval(days => $1)`, [days]);
+    await pool.query(`update rahkaran_syncs set started_at = started_at - make_interval(days => $1)`, [days]);
+  };
+  const bell = async () => (await pool.query(`select message from notifications where link_tab = 'people' order by created_at`)).rows.map((r) => r.message as string);
+  const staff = (usernames: string[]) => usernames.map((u, i) => row({ partyId: 10 + i, employeeCode: `1${i}`, domainUserName: u, firstName: 'همکار', lastName: u, email: '' }));
+
+  it('deactivates them after the notice period, having told the managers first', async () => {
+    const nasiri = await createEmployee(admin, { username: 'm.nasiri' });
+    sqlServer.rows = [row({}), ...others];
+    await sync();
+    sqlServer.rows = others;
+    expect((await sync()).counts).toMatchObject({ missing: 1, deactivated: 0 });
+    expect(await bell()).toEqual([expect.stringContaining('۳ روز دیگر غیرفعال می‌شود: میثم نصیری')]);
+
+    // However often it runs on the first days, nobody is deactivated and nothing is said again.
+    await sync();
+    await pass(2);
+    expect((await sync()).counts.deactivated).toBe(0);
+    expect(await bell()).toHaveLength(1);
+    await nasiri.agent.get('/api/auth/me').expect(200);
+
+    await pass(1);
+    const done = await sync();
+    expect(done.counts.deactivated).toBe(1);
+    expect(done.status.missing).toMatchObject([{ id: nasiri.id, isActive: false, outlook: 'deactivated' }]);
+    expect((await employee(admin, nasiri.id)).isActive).toBe(false);
+    await nasiri.agent.patch(`/api/employees/${nasiri.id}`).send({ bio: 'x' }).expect(401);
+    expect((await bell())[1]).toContain('غیرفعال شد: میثم نصیری');
+    expect(JSON.stringify((await admin.get('/api/audit-log').expect(200)).body)).toContain('۳ روز در فهرست راهکاران نبود');
+
+    // Listed again: the managers are told, and decide.
+    sqlServer.rows = [row({}), ...others];
+    await sync();
+    expect((await bell())[2]).toContain('دوباره در فهرست راهکاران است');
+    expect((await employee(admin, nasiri.id)).isActive).toBe(false);
+  });
+
+  it('starts over when they are back in the list in between', async () => {
+    const nasiri = await createEmployee(admin, { username: 'm.nasiri' });
+    sqlServer.rows = [row({}), ...others];
+    await sync();
+    sqlServer.rows = others;
+    await sync();
+    await pass(10);
+    sqlServer.rows = [row({}), ...others];
+    await sync();
+    sqlServer.rows = others;
+    expect((await sync()).counts.deactivated).toBe(0);
+    expect((await employee(admin, nasiri.id)).isActive).toBe(true);
+  });
+
+  it('does not take a failed or empty reading for people leaving', async () => {
+    const nasiri = await createEmployee(admin, { username: 'm.nasiri' });
+    sqlServer.rows = [row({})];
+    await sync();
+    sqlServer.rows = [];
+    for (let day = 0; day < 6; day++) {
+      await admin.post('/api/rahkaran/sync').expect(502);
+      await pass(1);
+    }
+    sqlServer.down = true;
+    await admin.post('/api/rahkaran/sync').expect(502);
+    const status = (await admin.get('/api/rahkaran/status').expect(200)).body;
+    // The last good list stays.
+    expect(status.missing).toEqual([]);
+    expect(status.lastRun.ok).toBe(false);
+    expect((await employee(admin, nasiri.id)).isActive).toBe(true);
+    expect(await bell()).toEqual([]);
+  });
+
+  it('does not deactivate anyone on a much shorter list, however long it stays so within two weeks', async () => {
+    const nasiri = await createEmployee(admin, { username: 'm.nasiri' });
+    sqlServer.rows = [row({}), ...others];
+    await sync();
+    sqlServer.rows = others.slice(0, 20);
+    for (let day = 0; day < 6; day++) {
+      const res = await sync();
+      expect(res.counts.deactivated).toBe(0);
+      expect(res.status.lastRun.hold).toBe('shorter');
+      await pass(1);
+    }
+    expect((await employee(admin, nasiri.id)).isActive).toBe(true);
+    // Said once, not every day.
+    expect(await bell()).toEqual([expect.stringContaining('کوتاه‌تر')]);
+  });
+
+  it('does not deactivate anyone when more colleagues are missing than the limit', async () => {
+    const usernames = ['a.one', 'b.two', 'c.three'];
+    for (const username of usernames) await createEmployee(admin, { username });
+    await admin.put('/api/rahkaran/settings').send({ autoDeactivate: true, graceDays: 1, maxPeople: 2, maxDropPercent: 10 }).expect(200);
+    sqlServer.rows = [...staff(usernames), ...others];
+    await sync();
+    sqlServer.rows = others;
+    await sync();
+    await pass(5);
+    const res = await sync();
+    expect(res.status.lastRun.hold).toBe('many');
+    expect(res.counts).toMatchObject({ missing: 3, deactivated: 0 });
+
+    // One of them back: within the limit, and the notice period starts now.
+    sqlServer.rows = [staff(usernames)[0], ...others];
+    expect((await sync()).counts.deactivated).toBe(0);
+    await pass(1);
+    expect((await sync()).counts.deactivated).toBe(2);
+  });
+
+  it('leaves alone admins, those kept active and those listed under another PartyID', async () => {
+    const [kept, anew] = [await createEmployee(admin, { username: 'k.kept' }), await createEmployee(admin, { username: 'n.anew' })];
+    sqlServer.rows = [...staff(['admin', 'k.kept', 'n.anew']), ...others];
+    await sync();
+    sqlServer.rows = [row({ partyId: 77, employeeCode: '555', domainUserName: 'ROYA\\n.anew', email: '' }), ...others];
+    await sync();
+    await admin.put(`/api/rahkaran/keep-active/${kept.id}`).send({ keep: true }).expect(200);
+    await pass(5);
+    const res = await sync();
+    expect(res.counts.deactivated).toBe(0);
+    const outlooks = Object.fromEntries(res.status.missing.map((m: { id: string; outlook: string }) => [m.id, m.outlook]));
+    expect(outlooks).toMatchObject({ [kept.id]: 'kept', [anew.id]: 'anew' });
+    expect(Object.values(outlooks)).toContain('admin');
+    expect(await idsWithPermission('users.manage')).toHaveLength(1);
+
+    await admin.put(`/api/rahkaran/keep-active/${kept.id}`).send({ keep: false }).expect(200);
+    expect((await sync()).counts.deactivated).toBe(0);
+    await pass(3);
+    expect((await sync()).counts.deactivated).toBe(1);
+  });
+
+  it('keeps someone a manager switches on again', async () => {
+    const nasiri = await createEmployee(admin, { username: 'm.nasiri' });
+    sqlServer.rows = [row({}), ...others];
+    await sync();
+    sqlServer.rows = others;
+    await sync();
+    await pass(3);
+    await sync();
+    await admin.patch(`/api/employees/${nasiri.id}`).send({ isActive: true }).expect(200);
+    await pass(9);
+    const res = await sync();
+    expect(res.counts.deactivated).toBe(0);
+    expect(res.status.missing).toMatchObject([{ isActive: true, outlook: 'kept' }]);
+  });
+
+  it('can be switched off, and gives the full notice period once on again', async () => {
+    const nasiri = await createEmployee(admin, { username: 'm.nasiri' });
+    sqlServer.rows = [row({}), ...others];
+    await sync();
+    sqlServer.rows = others;
+    await sync();
+    const rules = { autoDeactivate: true, graceDays: 2, maxPeople: 5, maxDropPercent: 10 };
+    await admin.put('/api/rahkaran/settings').send({ ...rules, autoDeactivate: false }).expect(200);
+    await pass(9);
+    expect((await sync()).counts.deactivated).toBe(0);
+    await admin.put('/api/rahkaran/settings').send(rules).expect(200);
+    expect((await sync()).counts.deactivated).toBe(0);
+    await pass(2);
+    expect((await sync()).counts.deactivated).toBe(1);
+
+    await admin.put('/api/rahkaran/settings').send({ ...rules, graceDays: 0 }).expect(400);
+    const { agent } = await createEmployee(admin, { username: 'sara' });
+    await agent.put('/api/rahkaran/settings').send(rules).expect(403);
+    await agent.put(`/api/rahkaran/keep-active/${nasiri.id}`).send({ keep: true }).expect(403);
+    expect((await agent.get('/api/settings').expect(200)).body).not.toHaveProperty('rahkaran');
   });
 });
 

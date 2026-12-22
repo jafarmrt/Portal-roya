@@ -66,6 +66,8 @@ export function publicSettings(row: typeof settings.$inferSelect, viewer: Sessio
     recognitionFlagsSeen: _recognitionFlagsSeen,
     // Who approves recruitment requests is read by those who work on them (GET /recruitment/settings).
     recruitment: _recruitment,
+    // Read by those who manage staff (GET /rahkaran/status).
+    rahkaran: _rahkaran,
     ...rest
   } = row;
   const banner = rest.banner && new Date(rest.banner.expiresAt) > new Date() ? rest.banner : null;
