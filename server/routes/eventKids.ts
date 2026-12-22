@@ -10,6 +10,7 @@ import { config } from '../config.js';
 import { db } from '../db/index.js';
 import { eventKidGuesses, eventKidPhotos } from '../db/schema.js';
 import { HttpError, currentUser, newId, parse, route } from '../http.js';
+import { referencedUploads } from '../maintenance.js';
 import { type EventRow, type Viewer, announceChange, eventOf, eventView, logAction, phaseOf, requireReferee, rolesOf, saveScreen } from './specialEvents.js';
 import { wheelPool } from './eventWishes.js';
 
@@ -30,9 +31,20 @@ const sendingOpen = (ev: EventRow) => !['memories', 'ended'].includes(phaseOf(ev
 /** Those who run the night see every photo with its owner, so they do not guess. */
 const guesses = (ev: EventRow, viewer: Viewer, photo: PhotoRow) => Boolean(viewer && ev.status === 'active' && !rolesOf(ev, viewer).referee && photo.employeeId !== viewer.id);
 
-async function removeFile(url: string) {
-  if (!KID_PHOTO_RE.test(url)) return;
-  await fs.unlink(path.join(config.uploadDir, path.basename(url))).catch(() => undefined);
+/**
+ * Deletes the files of photos whose rows are already gone. The address came from the sender, so it may be
+ * a file that belongs to someone else: a file that anything in the portal still points to stays.
+ */
+async function removeFiles(urls: string[]) {
+  const names = urls.filter((url) => KID_PHOTO_RE.test(url)).map((url) => path.basename(url));
+  if (names.length === 0) return;
+  try {
+    const used = await referencedUploads();
+    for (const name of names) if (!used.has(name)) await fs.unlink(path.join(config.uploadDir, name)).catch(() => undefined);
+  } catch (err) {
+    // Unsure means keep: the nightly cleanup removes what nothing uses.
+    console.error('Childhood photo files were not removed:', err);
+  }
 }
 
 export async function kidView(ev: EventRow, viewer: Viewer) {
@@ -120,7 +132,7 @@ eventKidsRouter.put(
     if (existing?.shownAt) throw new HttpError(400, 'عکس شما روی صفحهٔ بزرگ رفته و دیگر عوض نمی‌شود.');
     if (existing) {
       await db.update(eventKidPhotos).set({ url }).where(eq(eventKidPhotos.id, existing.id));
-      if (existing.url !== url) await removeFile(existing.url);
+      if (existing.url !== url) await removeFiles([existing.url]);
     } else {
       await db.insert(eventKidPhotos).values({ id: newId('kid'), eventId: ev.id, employeeId: viewer.id, url });
     }
@@ -139,7 +151,7 @@ eventKidsRouter.delete(
     if (!existing) throw new HttpError(404, 'عکسی نفرستاده‌اید.');
     if (existing.shownAt) throw new HttpError(400, 'عکس شما روی صفحهٔ بزرگ رفته است؛ به برگزارکننده بگویید.');
     await db.delete(eventKidPhotos).where(eq(eventKidPhotos.id, existing.id));
-    await removeFile(existing.url);
+    await removeFiles([existing.url]);
     announceChange(ev);
     res.json(await freshView(ev.id, viewer));
   }),
@@ -160,7 +172,7 @@ eventKidsRouter.delete(
     const ev = await eventOf(photo.eventId);
     if (!rolesOf(ev, viewer).isOrganizer) throw new HttpError(403, 'این کار با برگزارکنندگان رویداد است.');
     await db.delete(eventKidPhotos).where(eq(eventKidPhotos.id, photo.id));
-    await removeFile(photo.url);
+    await removeFiles([photo.url]);
     if (ev.screen?.kidPhotoId === photo.id) await saveScreen(ev, { ...ev.screen, kidPhotoId: null });
     await logAction(ev, viewer.id, 'عکس کودکی برداشته شد', '');
     announceChange(ev);
@@ -259,7 +271,7 @@ export async function clearKidPhotos(ev: EventRow) {
   const photos = await db.select().from(eventKidPhotos).where(eq(eventKidPhotos.eventId, ev.id));
   if (photos.length === 0) return false;
   await db.delete(eventKidPhotos).where(eq(eventKidPhotos.eventId, ev.id));
-  for (const p of photos) await removeFile(p.url);
+  await removeFiles(photos.map((p) => p.url));
   console.log(`Removed ${photos.length} childhood photos of «${ev.title}».`);
   return true;
 }
