@@ -13,17 +13,16 @@ import {
   questionProblem,
   themeLabel,
 } from '../../shared/dayQuestion.js';
-import { DAY_COUNT_KINDS, DAY_STEP_OUTCOMES, DAY_STEPS, dayStepOrder } from '../../shared/dayStep.js';
+import { DAY_COUNT_KINDS, DAY_STEP_OUTCOMES } from '../../shared/dayStep.js';
 import { goodShare, MOOD_MIN_ANSWERS, MOOD_REASON_IDS, MOOD_REASONS_MAX, MOOD_TEAM_DAYS, MOOD_VALUES, type Mood, type MoodTeam } from '../../shared/mood.js';
 import { audit } from '../audit.js';
 import { can, requirePermission } from '../auth.js';
 import { addSampleQuestions, answerToday, bankView, clearDayQuestionCache, loadBank, questionToday } from '../dayQuestions.js';
 import { db } from '../db/index.js';
-import { dayAnswers, dayQuestionDays, dayQuestions, dayStepCounts, moods, news, settings } from '../db/schema.js';
+import { dayAnswers, dayQuestionDays, dayQuestions, dayStepCounts, moods, news } from '../db/schema.js';
 import { broadcastChange } from '../events.js';
 import { HttpError, currentUser, newId, parse, route } from '../http.js';
 import { myWeek } from '../dayWeek.js';
-import { discoverStatus } from '../discover.js';
 import { clearMoodReportCache, moodReport } from '../moodReport.js';
 import { heardDraft, isMoodReportDays, type MoodReportDays } from '../../shared/moodReport.js';
 import { questionResults } from '../../shared/dayQuestion.js';
@@ -142,17 +141,8 @@ moodsRouter.get(
   }),
 );
 
-// «کشف پرتال»: the parts of the portal the colleague can use and whether they have, for «می‌دانستید؟»
-// and «پرتال من». Only about the colleague themself; nobody else is ever told what they have not used.
-moodsRouter.get(
-  '/moods/discover',
-  route(async (req, res) => {
-    res.json({ parts: await discoverStatus(currentUser(req)) });
-  }),
-);
-
-// «یک قدم برای امروز»: one more for today's count of this kind of step and what became of it. Nothing
-// about the colleague is kept, here or in the audit log: the step offered depends on their mood.
+// One more for today's count of what «شروع روز» offered (now the afternoon wrap-up) and what became of it. Nothing
+// about the colleague is kept, here or in the audit log: what is offered depends on their mood.
 moodsRouter.post(
   '/moods/steps',
   route(async (req, res) => {
@@ -374,22 +364,5 @@ moodsRouter.delete(
     clearDayQuestionCache();
     await audit(currentUser(req), { action: 'delete', entity: 'settings', title: 'پرسش روز', detail: before.text });
     res.json(await bankView());
-  }),
-);
-
-// The order «یک قدم برای امروز» tries its steps in, for everyone.
-moodsRouter.put(
-  '/moods/programme',
-  requirePermission('mood.manage'),
-  route(async (req, res) => {
-    const { stepOrder } = parse(z.object({ stepOrder: z.array(z.enum(DAY_STEPS)).max(DAY_STEPS.length) }), req.body);
-    await ensureSettings();
-    const order = dayStepOrder(stepOrder);
-    // The built-in order is kept as "none", so a step added later takes its built-in place.
-    const same = order.every((kind, i) => kind === DAY_STEPS[i]);
-    await db.update(settings).set({ dayStepOrder: same ? [] : order }).where(eq(settings.id, 'global'));
-    await audit(currentUser(req), { action: 'update', entity: 'settings', title: 'ترتیب پیشنهادهای «شروع روز»', detail: same ? 'ترتیب پیش‌فرض' : order.join('، ') });
-    broadcastChange('settings');
-    res.json({ stepOrder: same ? [] : order });
   }),
 );

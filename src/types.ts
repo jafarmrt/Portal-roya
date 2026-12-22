@@ -860,8 +860,6 @@ export interface AppSettings {
   firstWeekSteps: string[];
   /** The steps of «هفتهٔ اول من» this colleague ticked ('closed' once they closed it). */
   firstWeekDone: string[];
-  /** The order «یک قدم برای امروز» tries its steps in ([] = the built-in order). */
-  dayStepOrder?: string[];
   /** This person asked for the morning reminder of «شروع روز». */
   dayStartReminder?: boolean;
 }

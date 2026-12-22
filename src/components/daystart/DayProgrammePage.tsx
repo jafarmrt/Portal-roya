@@ -1,7 +1,6 @@
 import React, { useCallback, useEffect, useId, useMemo, useState } from 'react';
-import { ArrowDown, ArrowUp, CalendarDays, ListOrdered, MessageCircleQuestion, Pencil, Plus, Power, RotateCcw, Save, Sparkles, Sunrise, Trash2, TriangleAlert, X } from 'lucide-react';
+import { CalendarDays, MessageCircleQuestion, Pencil, Plus, Power, Save, Sparkles, Sunrise, Trash2, TriangleAlert, X } from 'lucide-react';
 import toast from 'react-hot-toast';
-import { usePortal } from '../../context/PortalContext';
 import { api, errorMessage } from '../../lib/api';
 import { toPersianDigits } from '../../lib/jalali';
 import { JalaliDateInput } from '../common/JalaliDateInput';
@@ -21,7 +20,6 @@ import {
   type DayQuestionRow,
   type DayQuestionTheme,
 } from '../../../shared/dayQuestion';
-import { DAY_STEP_LABELS, DAY_STEPS, dayStepOrder, type DayStepKind } from '../../../shared/dayStep';
 
 const fa = toPersianDigits;
 
@@ -229,7 +227,7 @@ const QuestionBank: React.FC = () => {
               <MessageCircleQuestion className="w-5 h-5 text-brand" /> بانک پرسش
             </h2>
             <p className="text-xs text-muted leading-relaxed">
-              هر روز بعد از «حال امروز» یک پرسش از این بانک برای همه می‌آید. شنبه تا چهارشنبه هر روز موضوع خودش را دارد و هر هفته یکی از این روزها نوبتش را به یک
+              هر روز یک پرسش از این بانک، یکسان برای همه، در پنجرهٔ «حال امروز» داشبورد می‌آید. شنبه تا چهارشنبه هر روز موضوع خودش را دارد و هر هفته یکی از این روزها نوبتش را به یک
               پرسش «سبک» می‌دهد. هیچ پرسشی زودتر از {fa(DAY_QUESTION_REST_DAYS)} روز تکرار نمی‌شود. پاسخ هیچ همکاری را کسی نمی‌بیند؛ فقط جمع پاسخ‌ها در گزارش‌ها می‌آید.
             </p>
           </div>
@@ -327,118 +325,17 @@ const QuestionBank: React.FC = () => {
   );
 };
 
-// ---- The order of the steps ------------------------------------------------------------------------
-
-/** The quiet step of a hard day is not in the list: on such a day it is the only one. */
-const ORDERED: DayStepKind[] = DAY_STEPS.filter((kind) => kind !== 'care');
-
-const StepOrder: React.FC = () => {
-  const { appSettings } = usePortal();
-  const fromSettings = useMemo(() => dayStepOrder(appSettings?.dayStepOrder).filter((kind) => kind !== 'care'), [appSettings?.dayStepOrder]);
-  const [{ saved, draft }, setOrder] = useState<{ saved: DayStepKind[]; draft: DayStepKind[] }>({ saved: fromSettings, draft: fromSettings });
-  const [busy, setBusy] = useState(false);
-  // The portal's settings arrive a moment after a save, and whenever someone else changes them: the
-  // list follows, unless this page has moves of its own that are not saved yet.
-  useEffect(() => {
-    setOrder((o) => ({ saved: fromSettings, draft: o.draft.join() === o.saved.join() ? fromSettings : o.draft }));
-  }, [fromSettings]);
-  const setDraft = (next: DayStepKind[]) => setOrder((o) => ({ ...o, draft: next }));
-  const changed = draft.join() !== saved.join();
-  const isDefault = draft.join() === ORDERED.join();
-  const move = (i: number, by: number) => {
-    const next = [...draft];
-    [next[i], next[i + by]] = [next[i + by], next[i]];
-    setDraft(next);
-  };
-  const save = async () => {
-    setBusy(true);
-    try {
-      await api.put('/api/moods/programme', { stepOrder: ['care', ...draft] });
-      setOrder({ saved: draft, draft });
-      toast.success('ترتیب پیشنهادها ذخیره شد.');
-    } catch (err) {
-      toast.error(errorMessage(err));
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  return (
-    <section className="bg-white border border-line rounded-3xl p-5 sm:p-6 space-y-4 max-w-2xl" aria-labelledby="step-order-title">
-      <div className="space-y-1">
-        <h2 id="step-order-title" className="text-base font-black text-ink flex items-center gap-2">
-          <ListOrdered className="w-5 h-5 text-brand" /> ترتیب «یک قدم برای امروز»
-        </h2>
-        <p className="text-xs text-muted leading-relaxed">
-          بعد از پرسش روز، هر همکار فقط یک پیشنهاد می‌بیند: اولین موردِ این فهرست که شرطش برای او برقرار باشد. در روزی که حال همکار «بد» یا «خیلی بد» است هیچ‌کدام
-          از این‌ها نمی‌آید؛ فقط یک خط آرام به صندوق ناشناس.
-        </p>
-      </div>
-      <ol className="space-y-1.5" data-testid="step-order">
-        {draft.map((kind, i) => (
-          <li key={kind} className="flex items-center justify-between gap-3 rounded-2xl border border-line px-3 py-2">
-            <span className="text-xs font-bold text-ink flex items-center gap-2">
-              <span className="w-5 h-5 rounded-full bg-surface text-[11px] text-muted flex items-center justify-center tabular-nums">{fa(i + 1)}</span>
-              {DAY_STEP_LABELS[kind]}
-            </span>
-            <span className="flex items-center gap-1">
-              <button type="button" disabled={i === 0} onClick={() => move(i, -1)} aria-label={`«${DAY_STEP_LABELS[kind]}» بالاتر`} className="p-1.5 text-faint hover:text-ink rounded-lg hover:bg-surface disabled:opacity-30">
-                <ArrowUp className="w-4 h-4" />
-              </button>
-              <button type="button" disabled={i === draft.length - 1} onClick={() => move(i, 1)} aria-label={`«${DAY_STEP_LABELS[kind]}» پایین‌تر`} className="p-1.5 text-faint hover:text-ink rounded-lg hover:bg-surface disabled:opacity-30">
-                <ArrowDown className="w-4 h-4" />
-              </button>
-            </span>
-          </li>
-        ))}
-      </ol>
-      <div className="flex flex-wrap items-center gap-2">
-        <button type="button" disabled={!changed || busy} onClick={() => void save()} className={primaryButtonClass}>
-          <Save className="w-4 h-4" /> ذخیره
-        </button>
-        <button type="button" disabled={isDefault || busy} onClick={() => setDraft(ORDERED)} className={secondaryButtonClass}>
-          <RotateCcw className="w-3.5 h-3.5" /> ترتیب پیش‌فرض
-        </button>
-      </div>
-    </section>
-  );
-};
-
 // ---- The page --------------------------------------------------------------------------------------
-
-type Section = 'questions' | 'steps';
 
 /**
  * «برنامهٔ شروع روز»: the page of whoever looks after «شروع روز» (permission `mood.manage`): the bank
- * the day's question comes from and the order of «یک قدم برای امروز». It works while «شروع روز» is
+ * the day's question comes from. It works while «شروع روز» is
  * still in preview, so the questions can be read through before anyone is asked. Nobody's own answer
  * is shown here or anywhere else.
  */
-export const DayProgrammePage: React.FC = () => {
-  const [section, setSection] = useState<Section>('questions');
-  const sections = [
-    { id: 'questions' as const, label: 'پرسش‌های روز', icon: <MessageCircleQuestion className="w-4 h-4" /> },
-    { id: 'steps' as const, label: 'ترتیب پیشنهادها', icon: <ListOrdered className="w-4 h-4" /> },
-  ];
-  return (
-    <div className="space-y-6">
-      <PageHeader icon={<Sunrise />} title="برنامهٔ شروع روز" description="بانک پرسش‌های روز و ترتیب پیشنهادهای «یک قدم برای امروز»." />
-      <div className="inline-flex flex-wrap p-1 bg-surface rounded-2xl" role="tablist" aria-label="بخش‌های برنامهٔ شروع روز">
-        {sections.map((s) => (
-          <button
-            key={s.id}
-            type="button"
-            role="tab"
-            aria-selected={section === s.id}
-            onClick={() => setSection(s.id)}
-            className={`px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 transition-colors ${section === s.id ? 'bg-white text-ink shadow-sm' : 'text-muted hover:text-ink'}`}
-          >
-            {s.icon}
-            {s.label}
-          </button>
-        ))}
-      </div>
-      {section === 'questions' ? <QuestionBank /> : <StepOrder />}
-    </div>
-  );
-};
+export const DayProgrammePage: React.FC = () => (
+  <div className="space-y-6">
+    <PageHeader icon={<Sunrise />} title="برنامهٔ شروع روز" description="بانک پرسش‌های روز." />
+    <QuestionBank />
+  </div>
+);
