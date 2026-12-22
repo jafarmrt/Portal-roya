@@ -57,7 +57,7 @@ import {
   plainDigits,
 } from '../../shared/hrInsurance.js';
 import { DEPUTIES_MAX, DEPUTY_TITLE_MAX } from '../../shared/recruitment.js';
-import { CODED_FORM_IDS, CODED_FORMS, isSettlement } from '../../shared/codedForms.js';
+import { isSettlement } from '../../shared/codedForms.js';
 import { inPilotGroup } from '../../shared/features.js';
 import { type CaseFormDef, type CaseStepDef, stepApplies, stepDef } from '../../shared/hrCases.js';
 import { audit } from '../audit.js';
@@ -573,8 +573,8 @@ function requireApprovers(access: Access, r: PathRow & Pick<RequestRow, 'steps'>
 }
 
 /** The version of a form a new request is sent on; none while it is switched off in the form builder. */
-function startable(access: Access, form: HrFormId): { version: number | null; def: CaseFormDef } | null {
-  return CODED_FORM_IDS.includes(form) ? access.forms.startable(form, access.pilot) : { version: null, def: CODED_FORMS[form] };
+function startable(access: Access, form: HrFormId): { version: number; def: CaseFormDef } | null {
+  return access.forms.startable(form, access.pilot);
 }
 const SWITCHED_OFF = 'این فرم فعلاً خاموش است و درخواست تازه نمی‌گیرد.';
 const switchedOff = (access: Access, form: HrFormId) => (startable(access, form) ? null : SWITCHED_OFF);

@@ -1,7 +1,7 @@
 import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { db, pool } from '../server/db/index';
-import { hrEvents, hrRequests, staffingRequests } from '../server/db/schema';
+import { employees, hrEvents, hrRequests, staffingRequests } from '../server/db/schema';
 import { processRecruitmentReminders } from '../server/routes/recruitment';
 import { CODED_FORMS, codedForm } from '../shared/codedForms';
 import type { CaseFormDef, CaseStepDef } from '../shared/hrCases';
@@ -228,5 +228,42 @@ describe('insurance and the staffing request on the process engine', () => {
     expect((await admin.get('/api/hr/forms/insurance').expect(200)).body.def).toMatchObject({ label: CODED_FORMS.insurance.label, starters: { who: 'everyone' } });
     const trial = (await admin.post('/api/hr/forms/trial').send({ def: CODED_FORMS.staffing, form: 'staffing', requesterId: salesHead.id }).expect(200)).body.steps;
     expect(trial.map((s: { step: string }) => s.step)).toEqual(['deputy', 'hr', 'final']);
+  });
+
+  it('the advance and the mission: a new path for new requests, the old one for those on their way', async () => {
+    const mission = (costs: number[], extra: Record<string, unknown> = {}) => ({ form: 'mission', destination: 'اصفهان', purpose: 'بازدید', fromDate: '1405/11/01', toDate: '1405/11/04', costs: costs.map((amount) => ({ title: 'هتل', amount })), ...extra });
+    const org = (await admin.get('/api/hr/settings').expect(200)).body;
+    await admin.put('/api/hr/settings').send({ org: { ...org.org, paymentIds: [finance.id] }, hr: org.hr }).expect(200);
+    const old = (await designHead.agent.post('/api/hr/requests').send(mission([5000])).expect(201)).body;
+    expect(old).toMatchObject({ currentStep: 'hr', formCode: 'F-HR-009' });
+    await db.update(hrRequests).set({ formVersion: null }).where(eq(hrRequests.id, old.id));
+
+    // New: long missions also go to the CEO, and the unit's head no longer changes the amount.
+    const version = await publish('mission', (def) => {
+      const i = def.steps.findIndex((s) => s.key === 'hr');
+      return { ...def, steps: [{ ...def.steps[0], sets: undefined }, ...def.steps.slice(1, i + 1), step('long', ['ceo'], { when: { field: 'days', op: 'gt', value: 3 } }), ...def.steps.slice(i + 1)] };
+    });
+    expect((await decide(hr, 'hr', old.id).expect(200)).body.currentStep).toBe('finance');
+
+    const long = (await seller.agent.post('/api/hr/requests').send(mission([5000])).expect(201)).body;
+    expect((await db.select().from(hrRequests).where(eq(hrRequests.id, long.id)))[0].formVersion).toBe(version);
+    expect((await salesHead.agent.get(`/api/hr/requests/${long.id}`).expect(200)).body.can).toMatchObject({ decide: true, setAmount: false });
+    await decide(salesHead, 'hr', long.id, { amount: 1 }).expect(403);
+    await decide(salesHead, 'hr', long.id).expect(200);
+    await decide(deputy, 'hr', long.id).expect(200);
+    // HR lowers the advance to nothing: the money steps are passed over, the CEO's is not.
+    expect((await decide(hr, 'hr', long.id, { amount: 0, comment: 'بدون مساعده' }).expect(200)).body).toMatchObject({ currentStep: 'long', amount: 0 });
+    expect((await decide(ceo, 'hr', long.id).expect(200)).body.currentStep).toBe('report');
+
+    const short = (await designHead.agent.post('/api/hr/requests').send(mission([], { toDate: '1405/11/02' })).expect(201)).body.id;
+    expect((await decide(hr, 'hr', short).expect(200)).body.currentStep).toBe('report');
+
+    // The advance: a second signature before it waits for finance's list.
+    await publish('advance', (def) => ({ ...def, steps: [...def.steps, step('ok', ['finance'])] }));
+    const month = toJalali(new Date(), 'jYYYY/jMM');
+    await db.update(employees).set({ hireDate: '1400/01/01' }).where(eq(employees.id, designHead.id));
+    const advance = (await designHead.agent.post('/api/hr/requests').send({ form: 'advance', amount: 1_000_000, month, deductMonth: month, note: '' }).expect(201)).body.id;
+    expect((await decide(hr, 'hr', advance, { amount: 900_000 }).expect(200)).body).toMatchObject({ status: 'pending', currentStep: 'ok', amount: 900_000 });
+    expect((await decide(finance, 'hr', advance).expect(200)).body.status).toBe('approved');
   });
 });

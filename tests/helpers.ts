@@ -1,3 +1,7 @@
+import { type Engine, stepsFor } from '../server/processEngine';
+import { CODED_FORMS, type CodedFormId } from '../shared/codedForms';
+import { caseRoles } from '../shared/hrCases';
+import type { OrgStructure } from '../shared/hrServices';
 import { sql } from 'drizzle-orm';
 import request from 'supertest';
 import { createApp } from '../server/app';
@@ -66,4 +70,18 @@ export async function createEmployee(
   const password = `${data.username}-Pass-123`;
   await agent.post('/api/auth/change-password').send({ currentPassword: created.body.temporaryPassword, newPassword: password }).expect(200);
   return { agent, id: created.body.employee?.id ?? created.body.id, password };
+}
+
+/** The steps a request of a unit goes through on the first version of its form, everyone in the structure being active. */
+export function pathFor(form: CodedFormId, org: OrgStructure, department: string, heads: Record<string, string>) {
+  const ids = [...Object.values(heads), ...org.deputies.map((d) => d.personId), ...org.hrManagerIds, ...org.financeManagerIds, ...org.paymentIds, ...org.ceoIds];
+  const engine: Engine = {
+    forms: { roles: new Map(), of: () => CODED_FORMS[form] },
+    org,
+    roles: caseRoles({}),
+    people: new Map(ids.filter((id) => id !== null).map((id) => [id, { id }])) as unknown as Engine['people'],
+    heads: new Map(Object.entries(heads)),
+    substitutes: new Map(),
+  };
+  return stepsFor(engine, { form, formVersion: 1, department, subjectId: 'someone', requesterId: 'someone', data: {} });
 }

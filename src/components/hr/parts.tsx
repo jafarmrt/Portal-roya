@@ -212,6 +212,7 @@ export const ChainPreviewList: React.FC<{ preview: ChainPreview | null; hasMoney
           <span className="w-5 h-5 rounded-full bg-surface-strong text-ink font-bold flex items-center justify-center shrink-0">{toPersianDigits(i + 1)}</span>
           <span className="min-w-0">
             <span className="font-bold text-ink">{s.label}</span>
+            {s.when && s.when.field !== 'amount' && <span className="text-muted"> (در صورت نیاز)</span>}
             <span className={`block ${s.approvers.length || s.passes ? 'text-muted' : 'text-danger-800 font-bold'}`}>
               {s.passes ? 'خودتان این مرحله را دارید؛ مستقیم به مرحلهٔ بعد می‌رود.' : s.approvers.length ? s.approvers.map((p) => p.name).join('، ') : 'کسی تعیین نشده است'}
             </span>

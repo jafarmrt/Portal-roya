@@ -148,16 +148,6 @@ export function recruitmentSettings(stored: Partial<RecruitmentSettings> | null 
 /** Everyone on a committee: its chair, secretary and members. */
 export const committeePeople = (c: Committee) => [...new Set([c.chairId, c.secretaryId, ...c.memberIds].filter((id): id is string => Boolean(id)))];
 
-/** The deputyship a unit is under, if it has someone in it. */
-export function deputyshipOf(settings: RecruitmentSettings, department: string): Deputyship | undefined {
-  return settings.deputies.find((d) => d.personId && d.departments.includes(department));
-}
-
-/** The steps a request of this unit goes through: the deputy only for units under a deputyship. */
-export function approvalChain(settings: RecruitmentSettings, department: string): ApprovalStep[] {
-  return deputyshipOf(settings, department) ? ['deputy', 'hr', 'final'] : ['hr', 'final'];
-}
-
 /** «۱۴۰۵/۰۱۲»: the year and the request's place in it; also the «شماره فرم طرح‌ریزی» of the later forms. */
 export const requestNumber = (year: number | string, sequence: number) => `${year}/${String(sequence).padStart(3, '0')}`;
 export const requestNumberLabel = (num: string) => toPersianDigits(num);

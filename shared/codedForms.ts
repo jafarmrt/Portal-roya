@@ -87,8 +87,7 @@ export const CODED_FORMS: Record<CodedFormId, CaseFormDef> = {
   ),
 };
 
-/** Those of them whose new requests run on the form builder's versions. */
-export const CODED_FORM_IDS: CodedFormId[] = ['insurance', 'staffing'];
+export const CODED_FORM_IDS: CodedFormId[] = ['advance', 'mission', 'insurance', 'staffing'];
 export const isCodedForm = (id: string): id is CodedFormId => id in CODED_FORMS;
 
 /** A step of the settlement after the trip: the report itself and whatever comes after it. */

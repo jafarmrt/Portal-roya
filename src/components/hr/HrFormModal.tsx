@@ -107,8 +107,7 @@ export const HrFormModal: React.FC<{
   const subject = form === 'mission' ? (employees.find((e) => e.id === subjectId) ?? (forColleague && !subjectId ? null : currentUser)) : currentUser;
   const total = missionTotal(costs);
   const { data: preview } = useChainPreview(form, form === 'mission' ? subjectId || null : null);
-  const blocked = !request && form === 'advance' ? summary.forms.advance.blocked : null;
-
+  const blocked = !request ? summary.forms[form].blocked : null;
 
   const send = async () => {
     const wrong =
