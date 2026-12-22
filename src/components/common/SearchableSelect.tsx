@@ -2,6 +2,7 @@ import React, { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } f
 import { createPortal } from 'react-dom';
 import { Check, ChevronDown, Search } from 'lucide-react';
 import { normalizeForSearch } from '../../../shared/search';
+import { fieldChanged } from '../../lib/fieldErrors';
 import { isTouchScreen } from '../../lib/touch';
 
 /** Lists longer than this get a search box at the top. */
@@ -100,6 +101,7 @@ export const SearchableSelect: React.FC<SearchableSelectProps> = ({
 
   const pick = (choice: Choice | undefined) => {
     if (!choice || choice.disabled) return;
+    fieldChanged(buttonRef.current);
     if (choice.value !== current) onChange({ target: { value: choice.value } });
     close();
   };

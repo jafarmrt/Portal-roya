@@ -6,6 +6,7 @@ import { Modal, inputClass, labelClass, primaryButtonClass, secondaryButtonClass
 import { JalaliDateInput } from '../common/JalaliDateInput';
 import { SearchableSelect } from '../common/SearchableSelect';
 import { api, errorMessage } from '../../lib/api';
+import { showFieldErrors } from '../../lib/fieldErrors';
 import { toJalali, toPersianDigits } from '../../lib/jalali';
 import {
   ADVANCE_CAP_HINT,
@@ -110,24 +111,17 @@ export const HrFormModal: React.FC<{
 
 
   const send = async () => {
-    if (form === 'advance' && amount <= 0) {
-      toast.error('مبلغ مساعده را بنویسید.');
-      return;
-    }
-    if (form === 'mission') {
-      if (forColleague && !subjectId) {
-        toast.error('همکاری را که به مأموریت می‌رود انتخاب کنید.');
-        return;
-      }
-      if (!destination.trim() || !purpose.trim()) {
-        toast.error('مقصد و موضوع مأموریت را بنویسید.');
-        return;
-      }
-      if (!fromDate || !toDate) {
-        toast.error('تاریخ شروع و پایان مأموریت را بگذارید.');
-        return;
-      }
-    }
+    const wrong =
+      form === 'advance'
+        ? showFieldErrors({ [`${id}-amount`]: amount <= 0 && 'مبلغ مساعده را بنویسید.' })
+        : showFieldErrors({
+            [`${id}-subject`]: forColleague && !subjectId && 'همکاری را که به مأموریت می‌رود انتخاب کنید.',
+            [`${id}-dest`]: !destination.trim() && 'مقصد مأموریت را بنویسید.',
+            [`${id}-from`]: !fromDate && 'تاریخ شروع مأموریت را بگذارید.',
+            [`${id}-to`]: !toDate && 'تاریخ پایان مأموریت را بگذارید.',
+            [`${id}-purpose`]: !purpose.trim() && 'موضوع مأموریت را بنویسید.',
+          });
+    if (wrong) return;
     const body =
       form === 'advance'
         ? { form, amount, month, deductMonth, note: note.trim() }

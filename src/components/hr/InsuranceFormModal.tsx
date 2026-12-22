@@ -5,6 +5,7 @@ import { usePortal } from '../../context/PortalContext';
 import { Modal, inputClass, labelClass, primaryButtonClass, secondaryButtonClass } from '../common/Modal';
 import { JalaliDateInput } from '../common/JalaliDateInput';
 import { api, errorMessage } from '../../lib/api';
+import { showFieldErrors } from '../../lib/fieldErrors';
 import { toPersianDigits } from '../../lib/jalali';
 import { COMMENT_MAX, HR_FORMS } from '../../../shared/hrServices';
 import {
@@ -103,6 +104,16 @@ const PersonFields: React.FC<{ prefix: string; value: InsuredPerson; plans: stri
   </div>
 );
 
+/** What is missing or wrong for one insured person, by the ids PersonFields gives its fields. */
+const personProblems = (prefix: string, p: InsuredPerson) => ({
+  [`${prefix}-father`]: !p.fatherName.trim() && 'نام پدر را بنویسید.',
+  [`${prefix}-nid`]: !isValidNationalId(p.nationalId) && (p.nationalId.trim() ? 'این کد ملی درست نیست.' : 'کد ملی را بنویسید.'),
+  [`${prefix}-idn`]: !p.idNumber.trim() && 'شمارهٔ شناسنامه را بنویسید.',
+  [`${prefix}-issue`]: !p.issuePlace.trim() && 'محل صدور را بنویسید.',
+  [`${prefix}-birth`]: !p.birthDate && 'تاریخ تولد را بگذارید.',
+  [`${prefix}-plan`]: !p.plan.trim() && 'طرح را انتخاب کنید.',
+});
+
 const pickPerson = (p: Partial<InsuredPerson> | undefined): InsuredPerson => ({ ...emptyPerson(), ...p, plan: p?.plan ?? '' });
 
 /**
@@ -145,29 +156,13 @@ export const InsuranceFormModal: React.FC<{
   const hasParent = (r: InsuranceRelation) => (r === 'پدر' || r === 'مادر') && dependents.some((d) => d.relation === r);
 
   const send = async () => {
-    const people = [{ ...main, label: 'خودتان' }, ...dependents.map((d, i) => ({ ...d, label: d.name.trim() || `فرد ${toPersianDigits(i + 1)}` }))];
-    for (const p of people) {
-      if (!p.fatherName.trim() || !p.nationalId.trim() || !p.idNumber.trim() || !p.issuePlace.trim() || !p.birthDate || !p.plan.trim()) {
-        toast.error(`همهٔ خانه‌های ${p.label} را پر کنید.`);
-        return;
-      }
-      if (!isValidNationalId(p.nationalId)) {
-        toast.error(`کد ملی ${p.label} درست نیست.`);
-        return;
-      }
-    }
-    if (dependents.some((d) => !d.name.trim())) {
-      toast.error('نام هر فرد تحت تکفل را بنویسید.');
-      return;
-    }
-    if (!isValidSheba(sheba)) {
-      toast.error('شمارهٔ شبا درست نیست.');
-      return;
-    }
-    if (!consent) {
-      toast.error('متن وکالت کسر حق بیمه را بپذیرید.');
-      return;
-    }
+    const wrong = showFieldErrors({
+      ...personProblems(`${id}-m`, main),
+      [`${id}-sheba`]: !isValidSheba(sheba) && (sheba.trim() ? 'این شمارهٔ شبا درست نیست.' : 'شمارهٔ شبا را بنویسید.'),
+      ...Object.assign({}, ...dependents.map((d, i) => ({ [`${id}-d${i}-name`]: !d.name.trim() && 'نام و نام خانوادگی را بنویسید.', ...personProblems(`${id}-d${i}`, d) }))),
+      [`${id}-consent`]: !consent && 'متن وکالت کسر حق بیمه را بپذیرید.',
+    });
+    if (wrong) return;
     const trimPerson = (p: InsuredPerson) => ({ ...p, fatherName: p.fatherName.trim(), issuePlace: p.issuePlace.trim(), plan: p.plan.trim() });
     const body = {
       form: 'insurance',
@@ -318,7 +313,7 @@ export const InsuranceFormModal: React.FC<{
           <h4 className="text-sm font-black text-ink">وکالت کسر حق بیمه</h4>
           <p className="p-3 rounded-2xl bg-surface text-xs leading-relaxed text-ink-soft">{insuranceConsent(name)}</p>
           <label className="flex items-start gap-2 text-sm font-bold cursor-pointer">
-            <input type="checkbox" checked={consent} onChange={(e) => setConsent(e.target.checked)} className="accent-red-700 w-4 h-4 mt-0.5" />
+            <input id={`${id}-consent`} type="checkbox" checked={consent} onChange={(e) => setConsent(e.target.checked)} className="accent-red-700 w-4 h-4 mt-0.5" />
             متن بالا را خواندم و می‌پذیرم.
           </label>
         </section>

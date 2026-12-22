@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import toast from 'react-hot-toast';
 import { LayoutTemplate, X } from 'lucide-react';
 import { api, errorMessage } from '../../lib/api';
+import { showFieldErrors } from '../../lib/fieldErrors';
 import type { NewsInput, NewsTemplate, NewsTemplateInput } from '../../types';
 import { inputClass, labelClass, primaryButtonClass, secondaryButtonClass } from '../common/Modal';
 
@@ -99,10 +100,7 @@ export const PlaceholderPanel: React.FC<{ form: NewsInput; onFill: (next: Partia
 
   const apply = () => {
     const value = (name: string) => values[name]?.trim() ?? '';
-    if (!blanks.some(value)) {
-      toast.error('دست‌کم یکی از جاهای خالی را پر کنید.');
-      return;
-    }
+    if (showFieldErrors({ 'news-blank-0': !blanks.some(value) && 'دست‌کم یکی از جاهای خالی را پر کنید.' })) return;
     const swap = (text: string, html: boolean) =>
       text.replace(BLANK, (match, name: string) => (value(name.trim()) ? (html ? escapeHtml(value(name.trim())) : value(name.trim())) : match));
     onFill({ title: swap(form.title, false), summary: swap(form.summary, false), content: swap(form.content, true) });
@@ -167,10 +165,11 @@ export const SaveAsTemplate: React.FC<{ form: NewsInput; suggestedName: string }
       requiresAck: form.requiresAck,
       tags: form.tags,
     };
-    if (!body.name || !body.title) {
-      toast.error('نام قالب و عنوان اطلاعیه را بنویسید.');
-      return;
-    }
+    const wrong = showFieldErrors({
+      'news-title': !body.title && 'عنوان اطلاعیه را بنویسید.',
+      'news-template-name': !body.name && 'نام قالب را بنویسید.',
+    });
+    if (wrong) return;
     setBusy(true);
     try {
       if (existing) await api.put(`/api/news-templates/${existing.id}`, body);

@@ -7,6 +7,7 @@ import { EmptyState } from '../common/Placeholder';
 import { JalaliDateInput } from '../common/JalaliDateInput';
 import { PrintPortal } from '../common/PrintSheet';
 import { api, errorMessage } from '../../lib/api';
+import { showFieldErrors } from '../../lib/fieldErrors';
 import { downloadCsv } from '../../lib/download';
 import { formatDateTime, todayJalali, toPersianDigits } from '../../lib/jalali';
 import { type AdvanceData, ADVANCE_LIST_FORM, BATCH_STATUS_LABELS, batchLabel, type BatchStatus, COMMENT_MAX, formatRial, HR_ACTION_LABELS, REFERENCE_MAX, rialWords } from '../../../shared/hrServices';
@@ -57,10 +58,7 @@ const ApproveBox: React.FC<{ batch: BatchDetail }> = ({ batch }) => {
   const removing = Object.keys(removed);
   const total = batch.items.filter((r) => r.status === 'approved' && !(r.id in removed)).reduce((s, r) => s + r.amount, 0);
   const approve = async () => {
-    if (removing.some((rid) => !removed[rid].trim())) {
-      toast.error('علت حذف هر ردیف را بنویسید.');
-      return;
-    }
+    if (showFieldErrors(Object.fromEntries(removing.map((rid) => [`${id}-why-${rid}`, !removed[rid].trim() && 'علت حذف این ردیف را بنویسید.'])))) return;
     setBusy(true);
     try {
       await api.post(`/api/hr/batches/${batch.id}/approve`, { removed: removing.map((rid) => ({ id: rid, comment: removed[rid].trim() })), comment: comment.trim() });
@@ -107,6 +105,7 @@ const ApproveBox: React.FC<{ batch: BatchDetail }> = ({ batch }) => {
                 </div>
                 {out && (
                   <input
+                    id={`${id}-why-${r.id}`}
                     aria-label={`علت حذف ${r.subject.name}`}
                     placeholder="علت حذف (به همکار گفته می‌شود)"
                     value={removed[r.id]}

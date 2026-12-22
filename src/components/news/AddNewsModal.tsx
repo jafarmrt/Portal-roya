@@ -1,6 +1,6 @@
 import React, { lazy, Suspense, useState } from 'react';
 import { SearchableSelect } from '../common/SearchableSelect';
-import toast from 'react-hot-toast';
+import { showFieldErrors } from '../../lib/fieldErrors';
 import { CalendarClock, CheckCircle2, Eye, FileText, Image as ImageIcon, Newspaper, Paperclip, PenLine, Save, Trash2 } from 'lucide-react';
 import { usePortal } from '../../context/PortalContext';
 import type { Attachment, NewsInput, NewsItem } from '../../types';
@@ -129,10 +129,7 @@ export const AddNewsModal: React.FC<NewsEditorModalProps> = ({ onClose, item }) 
   };
 
   const saveDraft = () => {
-    if (!form.title.trim()) {
-      toast.error('برای ذخیرهٔ پیش‌نویس دست‌کم عنوان را بنویسید.');
-      return;
-    }
+    if (showFieldErrors({ 'news-title': !form.title.trim() && 'برای ذخیرهٔ پیش‌نویس دست‌کم عنوان را بنویسید.' })) return;
     void save(true);
   };
 

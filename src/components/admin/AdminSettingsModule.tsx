@@ -26,6 +26,7 @@ import toast from 'react-hot-toast';
 import { departmentKey, findDepartment } from '../../../shared/departments';
 import { usePortal } from '../../context/PortalContext';
 import { api, errorMessage } from '../../lib/api';
+import { showFieldErrors } from '../../lib/fieldErrors';
 import { formatDateTime, formatFileSize, toPersianDigits } from '../../lib/jalali';
 import type { AppSettings, BackupFile, ServerStatus } from '../../types';
 import { defaultFoundingMessage, yearsSince } from '../../../shared/celebrations';
@@ -203,10 +204,7 @@ const ManagedListEditor: React.FC<{ settings: AppSettings; config: ManagedList }
   const add = () => {
     const existing = findDepartment(list, draft);
     if (!draft.trim()) return;
-    if (existing) {
-      toast.error(`${noun} «${existing}» از قبل در فهرست هست.`);
-      return;
-    }
+    if (showFieldErrors({ [`${key}-new`]: existing && `${noun} «${existing}» از قبل در فهرست هست.` })) return;
     setDraft('');
     saveList([...list, draft.trim()]);
   };
@@ -300,7 +298,7 @@ const ManagedListEditor: React.FC<{ settings: AppSettings; config: ManagedList }
         }}
         className="flex gap-2"
       >
-        <input aria-label={`${noun} جدید`} value={draft} maxLength={100} onChange={(e) => setDraft(e.target.value)} placeholder={`${noun} جدید`} className={inputClass} />
+        <input id={`${key}-new`} aria-label={`${noun} جدید`} value={draft} maxLength={100} onChange={(e) => setDraft(e.target.value)} placeholder={`${noun} جدید`} className={inputClass} />
         <button type="submit" disabled={busy} className="px-3 rounded-xl bg-surface hover:bg-line" aria-label={`افزودن ${noun}`}><Plus className="w-4 h-4" /></button>
       </form>
     </section>

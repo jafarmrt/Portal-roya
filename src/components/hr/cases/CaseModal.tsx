@@ -5,8 +5,9 @@ import { usePortal } from '../../../context/PortalContext';
 import { Modal, inputClass, labelClass, primaryButtonClass, secondaryButtonClass } from '../../common/Modal';
 import { Letterhead, PrintPortal } from '../../common/PrintSheet';
 import { api, errorMessage } from '../../../lib/api';
+import { showFieldErrors } from '../../../lib/fieldErrors';
 import { formatDateTime, toPersianDigits } from '../../../lib/jalali';
-import { CASE_FORMS, CASE_STATUS_LABELS, type CaseDecision, type CaseStatus, type CaseValues, salaryTotal, scoreTotal, stepDef } from '../../../../shared/hrCases';
+import { CASE_FORMS, CASE_STATUS_LABELS, type CaseDecision, type CaseStatus, type CaseValues, groupFields, salaryTotal, scoreTotal, stepDef, valueProblems } from '../../../../shared/hrCases';
 import { formatRial } from '../../../../shared/hrServices';
 import { hrChanged } from '../hrStore';
 import { CASE_ACTION_LABELS, type CaseDetail, type CaseEventView, type CaseStepView, type CaseView, useCase } from './caseStore';
@@ -117,6 +118,7 @@ const DECISION_TEXT: Record<CaseDecision, string> = { approve: 'تأیید شم�
 /** The signer's box: the fields this step fills in, a note, and the decisions this step allows. */
 const DecisionBox: React.FC<{ detail: CaseDetail }> = ({ detail }) => {
   const id = useId();
+  const { employees } = usePortal();
   const def = stepDef(detail.form, detail.currentStep!)!;
   const [fields, setFields] = useState<CaseValues>(() => {
     const saved = detail.stepData[def.key] ?? {};
@@ -127,10 +129,14 @@ const DecisionBox: React.FC<{ detail: CaseDetail }> = ({ detail }) => {
   const [comment, setComment] = useState('');
   const [busy, setBusy] = useState(false);
   const decide = async (decision: CaseDecision) => {
-    if (decision !== 'approve' && !comment.trim()) {
-      toast.error(decision === 'reject' ? 'علت رد را بنویسید.' : 'بنویسید چه چیزی باید اصلاح شود.');
-      return;
-    }
+    const why = decision === 'reject' ? 'علت رد را بنویسید.' : 'بنویسید چه چیزی باید اصلاح شود.';
+    const people = { departments: [], hasPerson: (pid: string) => employees.some((e) => e.id === pid) };
+    const checked = decision === 'approve' && def.fields ? valueProblems(groupFields(def.fields), fields, people) : [];
+    const wrong = showFieldErrors({
+      ...Object.fromEntries(checked.map((p) => [`${id}-f-${p.path}`, p.error])),
+      [`${id}-comment`]: decision !== 'approve' && !comment.trim() && why,
+    });
+    if (wrong) return;
     setBusy(true);
     try {
       await api.post(`/api/hr/cases/${detail.id}/decision`, { decision, comment: comment.trim(), ...(def.fields && decision === 'approve' ? { fields } : {}) });
@@ -149,7 +155,7 @@ const DecisionBox: React.FC<{ detail: CaseDetail }> = ({ detail }) => {
       {def.hint && <p className="text-sm text-ink-soft">{def.hint}</p>}
       {current?.parts && myParts.length > 0 && <p className="text-xs text-muted">به نام {myParts.map((p) => p.label).join(' و ')} امضا می‌کنید.</p>}
       {def.fields && (
-        <CaseFieldsEditor groups={def.fields} values={fields} onChange={setFields} options={{ departments: () => [] }} />
+        <CaseFieldsEditor idPrefix={`${id}-f`} groups={def.fields} values={fields} onChange={setFields} options={{ departments: () => [] }} />
       )}
       {detail.form === 'salary' && def.key === 'hr' && (
         <p className="text-xs text-ink-soft">
@@ -194,10 +200,7 @@ const CancelBox: React.FC<{ detail: CaseDetail; onDone: () => void }> = ({ detai
     );
   }
   const cancel = async () => {
-    if (!comment.trim()) {
-      toast.error('علت لغو را بنویسید.');
-      return;
-    }
+    if (showFieldErrors({ [`${id}-why`]: !comment.trim() && 'علت لغو را بنویسید.' })) return;
     setBusy(true);
     try {
       await api.post(`/api/hr/cases/${detail.id}/cancel`, { comment: comment.trim() });

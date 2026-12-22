@@ -1,4 +1,6 @@
 import { expect, test } from '@playwright/test';
+import moment from 'moment-jalaali';
+import { suggestedDates } from '../shared/specialEvents';
 
 // «رویداد ویژه»: the administrator builds a draft event (only managers, organizers and jurors see a
 // draft, so the other tests are not affected), adds a competition, signs up himself and a colleague,
@@ -23,6 +25,11 @@ test.describe('special event', () => {
     // into as many as there are (an event starts with one; the last test of this file is about that).
     const draft = (await (await page.request.get('/api/special_events/current')).json()) as { event: { id: string } };
     expect((await page.request.put(`/api/special_events/${draft.event.id}/limits`, { data: { competitionsPerPerson: 20 } })).ok()).toBe(true);
+    // A new event starts on this year's Yalda night. These tests are about the weeks before it, whatever the
+    // day they run on: from the day after Yalda, signing up and suggesting songs would already be over.
+    const programDate = moment().add(30, 'days').format('jYYYY/jMM/jDD');
+    expect((await page.request.patch(`/api/special_events/${draft.event.id}`, { data: { programDate, ...suggestedDates(programDate) } })).ok()).toBe(true);
+    await page.reload();
 
     // A competition from the form.
     await page.getByRole('button', { name: 'مسابقهٔ تازه' }).click();

@@ -5,6 +5,7 @@ import { usePortal } from '../../context/PortalContext';
 import { Modal, inputClass, labelClass, primaryButtonClass, secondaryButtonClass } from '../common/Modal';
 import { JalaliDateInput } from '../common/JalaliDateInput';
 import { api, errorMessage } from '../../lib/api';
+import { showFieldErrors } from '../../lib/fieldErrors';
 import { toJalali, toPersianDigits } from '../../lib/jalali';
 import { DELEGATION_DAYS_MAX, SHORT_MAX } from '../../../shared/hrServices';
 import { PeoplePicker } from '../recruitment/parts';
@@ -33,14 +34,11 @@ export const DelegationModal: React.FC<{ forOthers: boolean; onClose: () => void
   const [note, setNote] = useState('');
   const [busy, setBusy] = useState(false);
   const save = async () => {
-    if (forOthers && personIds.length === 0) {
-      toast.error('همکاری را که در مرخصی است انتخاب کنید.');
-      return;
-    }
-    if (substituteIds.length === 0) {
-      toast.error('جانشین را انتخاب کنید.');
-      return;
-    }
+    const wrong = showFieldErrors({
+      [`${id}-person`]: forOthers && personIds.length === 0 && 'همکاری را که در مرخصی است انتخاب کنید.',
+      [`${id}-substitute`]: substituteIds.length === 0 && 'جانشین را انتخاب کنید.',
+    });
+    if (wrong) return;
     setBusy(true);
     try {
       await api.post('/api/hr/delegations', { ...(forOthers ? { personId: personIds[0] } : {}), substituteId: substituteIds[0], from, to, note: note.trim() });
@@ -74,12 +72,12 @@ export const DelegationModal: React.FC<{ forOthers: boolean; onClose: () => void
         {forOthers && (
           <div className="space-y-1.5">
             <span className={labelClass}>همکاری که در مرخصی است</span>
-            <PeoplePicker value={personIds} onChange={setPersonIds} max={1} label="همکاری که در مرخصی است" />
+            <PeoplePicker id={`${id}-person`} value={personIds} onChange={setPersonIds} max={1} label="همکاری که در مرخصی است" />
           </div>
         )}
         <div className="space-y-1.5">
           <span className={labelClass}>جانشین</span>
-          <PeoplePicker value={substituteIds} onChange={setSubstituteIds} max={1} label="جانشین" />
+          <PeoplePicker id={`${id}-substitute`} value={substituteIds} onChange={setSubstituteIds} max={1} label="جانشین" />
         </div>
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <div>

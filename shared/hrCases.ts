@@ -60,6 +60,10 @@ export interface FieldContext {
 
 const isEmpty = (v: unknown) => v === undefined || v === null || v === '' || (Array.isArray(v) && v.length === 0);
 
+/** A row left completely empty is simply dropped. */
+const isEmptyRow = (f: CaseField, row: CaseRow) =>
+  (f.columns ?? []).every((c) => isEmpty(row[c.key]) || (typeof row[c.key] === 'string' && !(row[c.key] as string).trim()));
+
 /** Checks one value and gives it back clean, or the reason it is wrong. */
 function checkField(f: CaseField, raw: unknown, ctx: FieldContext): { value: unknown } | { error: string } {
   if (isEmpty(raw) || (f.type === 'rial' && raw === 0)) {
@@ -102,8 +106,7 @@ function checkField(f: CaseField, raw: unknown, ctx: FieldContext): { value: unk
       for (const item of raw) {
         if (!item || typeof item !== 'object') return { error: `«${f.label}» درست نیست.` };
         const row = item as CaseRow;
-        // A row left completely empty is simply dropped.
-        if ((f.columns ?? []).every((c) => isEmpty(row[c.key]) || (typeof row[c.key] === 'string' && !(row[c.key] as string).trim()))) continue;
+        if (isEmptyRow(f, row)) continue;
         const checked = checkValues(f.columns ?? [], row, ctx);
         if ('error' in checked) return { error: `ردیف ${toPersianDigits(rows.length + 1)} «${f.label}»: ${checked.error}` };
         rows.push(checked.values);
@@ -124,6 +127,24 @@ export function checkValues(fields: CaseField[], input: CaseValues | null | unde
     values[f.key] = checked.value;
   }
   return { values };
+}
+
+/**
+ * Everything checkValues would refuse, not only the first, each with the path of its field («title», or
+ * «rows.0.title» in a table), so the form can write it under that field.
+ */
+export function valueProblems(fields: CaseField[], input: CaseValues | null | undefined, ctx: FieldContext): { path: string; error: string }[] {
+  return fields.flatMap((f) => {
+    const raw = input?.[f.key];
+    if (f.type === 'rows' && Array.isArray(raw)) {
+      const inRows = (raw as CaseRow[]).flatMap((row, i) =>
+        isEmptyRow(f, row) ? [] : valueProblems(f.columns ?? [], row, ctx).map((p) => ({ ...p, path: `${f.key}.${i}.${p.path}` })),
+      );
+      if (inRows.length > 0) return inRows;
+    }
+    const checked = checkField(f, raw, ctx);
+    return 'error' in checked ? [{ path: f.key, error: checked.error }] : [];
+  });
 }
 
 export const groupFields = (groups: CaseFieldGroup[]) => groups.flatMap((g) => g.fields);

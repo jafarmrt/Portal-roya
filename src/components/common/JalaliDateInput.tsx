@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import moment from 'moment-jalaali';
 import { Calendar as CalendarIcon, ChevronLeft, ChevronRight, X } from 'lucide-react';
 import { JALALI_MONTH_NAMES, isValidJalaliDate, toLatinDigits, toPersianDigits } from '../../lib/jalali';
+import { fieldChanged } from '../../lib/fieldErrors';
 import { inputClass } from './Modal';
 
 interface JalaliDateInputProps {
@@ -79,6 +80,7 @@ export const JalaliDateInput: React.FC<JalaliDateInputProps> = ({ id, value, onC
   const cells: (number | null)[] = [...Array(firstWeekday).fill(null), ...Array.from({ length: daysInMonth }, (_, i) => i + 1)];
 
   const pick = (day: number) => {
+    fieldChanged(wrapperRef.current);
     onChange(`${year}/${String(month + 1).padStart(2, '0')}/${String(day).padStart(2, '0')}`);
     setOpen(false);
   };
