@@ -4,14 +4,21 @@ import { api } from '../../lib/api';
 export interface EventBadge {
   icon: string;
   label: string;
+  /** Won within the past year. */
+  recent: boolean;
 }
 type Badges = Record<string, EventBadge[]>;
 
-// Champions and award winners of the past year's events, loaded once and kept for a while (they change
-// only on the night of an event).
+// What colleagues won at the special events and the administrator approved, loaded once and kept for a while
+// (it changes only when badges are approved).
 let cache: { at: number; data: Badges } | null = null;
 let pending: Promise<Badges> | null = null;
 const KEEP_MS = 10 * 60_000;
+
+/** After the administrator decided on badges: the next profile opened reads them again. */
+export function forgetEventBadges() {
+  cache = null;
+}
 
 function load() {
   if (cache && Date.now() - cache.at < KEEP_MS) return Promise.resolve(cache.data);

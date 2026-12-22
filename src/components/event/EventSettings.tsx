@@ -104,7 +104,8 @@ const DatesFields: React.FC<{ value: DatesForm; onChange: (v: DatesForm) => void
 /** For those who manage events, when there is none yet: one short form. */
 export const CreateEventForm: React.FC = () => {
   const run = useEventAction();
-  const year = currentJalaliYear();
+  // This year's Yalda, or next year's once it has passed.
+  const year = todayJalali() <= `${currentJalaliYear()}/09/30` ? currentJalaliYear() : currentJalaliYear() + 1;
   const programDate = `${year}/09/30`;
   const [form, setForm] = useState<DatesForm>({
     title: `شب یلدا ${toPersianDigits(year)}`,

@@ -109,6 +109,9 @@ test.describe('«سپاس»: the tutorials', () => {
 
     // It really went, and the tutorial does not open again.
     expect(await sql(`select is_public, message from recognitions where from_id = $1 and to_id = $2 and withdrawn_at is null`, [neda.id, tina.id])).toEqual([{ is_public: false, message: MESSAGE }]);
+    // The last step is saved in the background; the next visit comes after it.
+    const saved = async () => ((await (await page.request.get('/api/recognitions/tutorial')).json()) as { progress: { main: unknown } }).progress.main;
+    await expect.poll(saved).toEqual({ state: 'done', step: 12 });
     await page.reload();
     await expect(page.getByRole('region', { name: 'کیف این ماه' })).toBeVisible();
     await expect(page.getByRole('dialog')).toHaveCount(0);

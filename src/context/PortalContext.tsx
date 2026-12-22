@@ -10,7 +10,7 @@ import { systemLink } from '../../shared/systemLinks';
 import { type FeatureKey, featureOfTab } from '../../shared/features';
 import type { TodoStep } from '../../shared/todos';
 import type { TaskAnswer } from '../../shared/tasks';
-import type { SpecialEventPayload } from '../components/event/types';
+import { hasEvent, type SpecialEventPayload } from '../components/event/types';
 import { featureOn as isFeatureOn } from '../lib/features';
 import { announcePushChange, disablePushHere, showLocal } from '../lib/push';
 import { reportServerBuild } from '../lib/appUpdate';
@@ -633,7 +633,10 @@ export const PortalProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       },
       notices: () => api.get<Notice[]>('/api/notices').then(setNotices),
       tasks: () => api.get<TaskLists>('/api/tasks').then(setTasks),
-      special_event: () => api.get<SpecialEventPayload>('/api/special_events/current').then(setSpecialEventState),
+      special_event: () => api.get<SpecialEventPayload>('/api/special_events/current').then((next) =>
+          // A refetch that left before an action and arrives after its answer would put the old page back.
+          setSpecialEventState((prev) => (hasEvent(prev) && hasEvent(next) && prev.event.id === next.event.id && prev.serverNow > next.serverNow ? prev : next)),
+        ),
       roles: () => api.get<RoleInfo[]>('/api/roles').then(setRoles),
       // An admin may change this user's role or the role's permissions at any time.
       me: () => api.get<{ user: CurrentUser }>('/api/auth/me').then(({ user }) => setCurrentUser(user)),

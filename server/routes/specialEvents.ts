@@ -97,6 +97,7 @@ import { awardsView, processAwards } from './eventAwards.js';
 import { gamesView } from './eventGames.js';
 import { quizView } from './eventQuiz.js';
 import { wishesView } from './eventWishes.js';
+import { processEventHonors } from './eventHonors.js';
 import { clearKidPhotos, kidView } from './eventKids.js';
 import { songsView } from './eventSongs.js';
 import { inheritTeamPhoto } from './eventTeamPhotos.js';
@@ -2294,6 +2295,7 @@ export async function processSpecialEvents(now = new Date()) {
   let changed = false;
   for (const ev of events) {
     const phase = eventPhase(ev, now);
+    await processEventHonors(ev, now);
     if (phase === 'ended') {
       // The childhood photos were only for the night (and the days after it).
       if (await clearKidPhotos(ev)) changed = true;

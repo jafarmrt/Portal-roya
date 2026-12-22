@@ -7,10 +7,11 @@ test.describe('managers’ forms', () => {
 
   test('a unit training from the catalog to the finished case', async ({ page }) => {
     const me = (await (await page.request.get('/api/auth/me')).json()) as { user: { id: string } };
+    // All of the settings are saved at once: the plans stay, for hr-insurance.spec.ts may run at the same time.
     const saved = await page.request.put('/api/hr/settings', {
       data: {
         org: { deputies: [{ id: 'e2e-sales', title: 'معاونت فروش', personId: me.user.id, departments: ['فروش'] }], hrManagerIds: [me.user.id], financeManagerIds: [], paymentIds: [], ceoIds: [] },
-        hr: { attendanceUrl: '', listDays: [15, 25], maxPerMonth: 2, probationMonths: 3 },
+        hr: { attendanceUrl: '', listDays: [15, 25], maxPerMonth: 2, probationMonths: 3, insurancePlans: ['طرح ۱', 'طرح ۲'] },
       },
     });
     expect(saved.ok()).toBe(true);

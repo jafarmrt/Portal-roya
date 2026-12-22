@@ -25,6 +25,8 @@ import { MyGoodNews } from './stage/MyGoodNews';
 import { NightSky, YaldaTrio } from './stage/YaldaArt';
 import { COMPETITIONS_MAX } from '../../../shared/specialEvents';
 import { toPersianDigits } from '../../lib/jalali';
+import { HonorsCard } from './HonorsCard';
+import { EventArchive } from './EventArchive';
 import { hasEvent, type EventView } from './types';
 
 type Section = 'competitions' | 'fun' | 'console' | 'remote' | 'settings';
@@ -50,6 +52,7 @@ const FOCUS_IDS: Record<string, string> = {
   wheel: 'event-wheel',
   kid: 'event-kid',
   photos: 'event-team-photos',
+  honors: 'event-honors',
 };
 
 const Hero: React.FC<{ view: EventView }> = ({ view }) => {
@@ -111,7 +114,7 @@ export const EventPage: React.FC = () => {
   const loaded = Boolean(specialEvent?.event);
   useEffect(() => {
     if (!focusId || !loaded) return undefined;
-    if (focusId === 'objections') setSection('console');
+    if (focusId === 'objections' || focusId === 'honors') setSection('console');
     if (focusId === 'fun' || focusId === 'wishes' || focusId === 'wheel' || focusId === 'kid') setSection('fun');
     if (focusId === 'predict' || focusId === 'guess' || focusId === 'schedule') setSection('competitions');
     const timer = window.setTimeout(
@@ -245,6 +248,7 @@ export const EventPage: React.FC = () => {
       )}
       {current === 'console' && (
         <div className="space-y-4">
+          <HonorsCard />
           <OrganizerConsole view={view} />
           <ClosingNewsCard view={view} />
           <WishesModeration view={view} />
@@ -252,7 +256,12 @@ export const EventPage: React.FC = () => {
         </div>
       )}
       {current === 'remote' && <RemotePanel view={view} />}
-      {current === 'settings' && <EventSettings view={view} />}
+      {current === 'settings' && (
+        <div className="space-y-4">
+          <EventArchive view={view} />
+          <EventSettings view={view} />
+        </div>
+      )}
 
       {creating && <CompetitionFormModal eventId={event.id} onClose={() => setCreating(false)} />}
     </div>

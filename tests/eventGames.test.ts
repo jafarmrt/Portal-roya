@@ -230,7 +230,7 @@ describe('«رویداد ویژه»: winner predictions, «چند دانه؟» a
     expect(closed.predictions.matches[final.id]).toMatchObject({ open: false, mine: final.entryA });
   });
 
-  it('gives the champion a badge in the phone book for a year', async () => {
+  it('counts the right predictions once the final is played, and gives no badge without the administrator', async () => {
     expect((await w1.agent.get('/api/event_badges').expect(200)).body).toEqual({});
     const final = (await matches(organizer.agent)).find((m) => m.round === 2)!;
     await jurors[0].agent.post(`/api/event_matches/${final.id}/result`).send({ scoreA: 1, scoreB: 0 }).expect(200);
@@ -239,9 +239,9 @@ describe('«رویداد ویژه»: winner predictions, «چند دانه؟» a
     // w1 picked the final's first side: two right of two.
     expect(done.predictions.leaders[0]).toMatchObject({ employeeId: w1.id, correct: 2, total: 2, rank: 1 });
 
-    const badges = (await w2.agent.get('/api/event_badges').expect(200)).body as Record<string, { icon: string; label: string }[]>;
-    expect(badges[champion.members[0]]).toEqual([{ icon: '🏆', label: 'قهرمان فیفا · یلدا' }]);
-    expect(Object.keys(badges)).toHaveLength(1);
+    // No badge by itself: the administrator approves it first (tests/eventHonors.test.ts).
+    expect(champion.members).toHaveLength(1);
+    expect((await w2.agent.get('/api/event_badges').expect(200)).body).toEqual({});
     // Guests get nothing unless the phone book is open to them.
     const guest = await request(app).get('/api/event_badges');
     expect([200, 401]).toContain(guest.status);

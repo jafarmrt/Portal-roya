@@ -68,7 +68,7 @@ const FEATURE_ROUTES: {
   { key: 'noticeBoard', pattern: /^\/notices(\/|$)/, emptyReads: { '/notices': [], '/notices/manage': [] } },
   {
     key: 'specialEvents',
-    pattern: /^\/(special_events|event_competitions|event_entries|event_matches|event_objections|event_awards|event_nominations|event_songs|event_ideas|event_badges|event_quiz|event_wishes|event_wheel|event_kid_photos)(\/|$)/,
+    pattern: /^\/(special_events|event_competitions|event_entries|event_matches|event_objections|event_awards|event_nominations|event_songs|event_ideas|event_badges|event_honors|event_quiz|event_wishes|event_wheel|event_kid_photos)(\/|$)/,
     emptyReads: { '/special_events/current': { event: null, canManage: false }, '/event_badges': {} },
   },
   { key: 'pushNotifications', pattern: /^\/push(\/|$)/, emptyReads: {} },

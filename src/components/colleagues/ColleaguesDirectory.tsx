@@ -38,7 +38,8 @@ export const ColleaguesDirectory: React.FC = () => {
   // for a viewer who shows themselves too; the server decides).
   const { data: presence } = usePresence(!!currentUser && featureOn('onlineColleagues'));
   const onlineIds = new Set((presence?.online ?? []).map((p) => p.id));
-  const badges = useEventBadges(featureOn('specialEvents'));
+  // Beside the name only what was won in the past year; the profile keeps them all.
+  const badges = Object.fromEntries(Object.entries(useEventBadges(featureOn('specialEvents'))).map(([id, list]) => [id, list.filter((b) => b.recent)]));
   const isManager = can('users.manage');
 
   const [searchQuery, setSearchQuery] = useState('');
