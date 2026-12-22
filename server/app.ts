@@ -48,6 +48,7 @@ import { reactionsRouter } from './routes/reactions.js';
 import { noticesRouter } from './routes/notices.js';
 import { pushRouter } from './routes/push.js';
 import { specialEventsRouter } from './routes/specialEvents.js';
+import { eventHonorsRouter } from './routes/eventHonors.js';
 import { eventAwardsRouter } from './routes/eventAwards.js';
 import { eventSongsRouter } from './routes/eventSongs.js';
 import { eventGamesRouter } from './routes/eventGames.js';
@@ -153,6 +154,7 @@ export function createApp() {
   api.use(eventKidsRouter);
   api.use(eventTeamPhotosRouter);
   api.use(eventClosingRouter);
+  api.use(eventHonorsRouter);
   api.use(uploadsRouter);
   api.use((_req, res) => res.status(404).json({ error: 'مسیر یافت نشد.' }));
 

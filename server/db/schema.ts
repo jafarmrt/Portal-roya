@@ -42,6 +42,7 @@ import type { BatchStatus, Delegation, HrAction, HrFormId, HrSettings, HrStatus,
 import type { CaseFormDef, CaseRoles, CaseSignature, CaseStatus, CaseValues } from '../../shared/hrCases.js';
 import type { ActionStatus, Approval, Attendance, FileTextSource, FileTextStatus, MeetingKind, MeetingRole, MeetingScreenState, MeetingSettings, MeetingStatus, OwnerKind, Rsvp, SeriesRecurrence } from '../../shared/meetings.js';
 import type { MonthlySummary } from '../../shared/reports.js';
+import type { HonorStatus } from '../../shared/eventHonors.js';
 import type { EntryKind, EventEffects, EventLimits, EventOverall, EventPhase, EventStatus, EventTheme, Format, IdeaKind, QuizState, RankBy, ScheduleItem, Scoring, ScreenState, StagePolicy, TieRule, WishStatus } from '../../shared/specialEvents.js';
 import type { SuggestionBoxNames } from '../../shared/suggestions.js';
 import type { TaskStatus } from '../../shared/tasks.js';
@@ -1166,6 +1167,8 @@ export const specialEvents = pgTable('special_events', {
   quizState: jsonb('quiz_state').$type<QuizState>(),
   // The news draft of the closing report, made from the event's page (kept to refresh it, not make another).
   closingNewsId: text('closing_news_id'),
+  // When the overall winners were written to event_honors, before the childhood photos (part of their points) went.
+  honorsKeptAt: timestamp('honors_kept_at', { withTimezone: true }),
   activatedAt: timestamp('activated_at', { withTimezone: true }),
   createdById: text('created_by_id').references(() => employees.id, { onDelete: 'set null' }),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
@@ -1500,6 +1503,31 @@ export const eventGuesses = pgTable(
     updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [primaryKey({ columns: [t.eventId, t.employeeId] })],
+);
+
+/**
+ * «نشان‌های رویداد»: a place or title a colleague won at an event (shared/eventHonors.ts) and what the
+ * portal's administrator decided about it; an approved one is a badge in their profile.
+ */
+export const eventHonors = pgTable(
+  'event_honors',
+  {
+    eventId: text('event_id').notNull().references(() => specialEvents.id, { onDelete: 'cascade' }),
+    key: text('key').notNull(),
+    employeeId: text('employee_id').notNull().references(() => employees.id, { onDelete: 'cascade' }),
+    icon: text('icon').notNull(),
+    label: text('label').notNull(),
+    // The event as it was when the badge was decided («شب یلدا ۱۴۰۵»), so a badge never moves to another year.
+    eventName: text('event_name').notNull(),
+    eventDate: text('event_date').notNull(), // Jalali
+    status: text('status').$type<HonorStatus>().notNull().default('waiting'),
+    decidedById: text('decided_by_id').references(() => employees.id, { onDelete: 'set null' }),
+    decidedAt: timestamp('decided_at', { withTimezone: true }),
+    // The winner is told once, however often the decision changes.
+    notifiedAt: timestamp('notified_at', { withTimezone: true }),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.eventId, t.key, t.employeeId] })],
 );
 
 /** «فال حافظ»: the one verse each colleague drew on an event (one fal a night). */

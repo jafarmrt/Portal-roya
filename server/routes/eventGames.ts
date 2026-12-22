@@ -1,14 +1,13 @@
-import { and, asc, eq, inArray, isNotNull, sql } from 'drizzle-orm';
+import { and, asc, eq, inArray, sql } from 'drizzle-orm';
 import { Router } from 'express';
 import { z } from 'zod';
-import { jalaliToDate, TIME_RE, toJalali, toPersianDigits } from '../../shared/jalali.js';
+import { jalaliToDate, TIME_RE, toPersianDigits } from '../../shared/jalali.js';
 import {
   SCHEDULE_MAX,
   SCHEDULE_TITLE_MAX,
   GUESS_MAX,
   GUESS_QUESTION_MAX,
   PREDICT_DRAW,
-  eventPhase,
   guessOrder,
   predictionRight,
   programStart,
@@ -16,15 +15,13 @@ import {
 } from '../../shared/specialEvents.js';
 import type { SessionUser } from '../auth.js';
 import { db } from '../db/index.js';
-import { eventAwards, eventCompetitions, eventEntryMembers, eventFals, eventGuesses, eventMatches, eventPredictions, specialEvents } from '../db/schema.js';
-import { HttpError, currentUser, newId, parse, route, viewerOf } from '../http.js';
+import { eventCompetitions, eventEntryMembers, eventFals, eventGuesses, eventMatches, eventPredictions, specialEvents } from '../db/schema.js';
+import { HttpError, currentUser, newId, parse, route } from '../http.js';
 import { createNotifications } from '../notify.js';
-import { guestSettings } from '../settings.js';
-import { type EventRow, type Viewer, announceChange, championInfo, eventOf, eventView, logAction, phaseOf, requireReferee, rolesOf } from './specialEvents.js';
+import { type EventRow, type Viewer, announceChange, eventOf, eventView, logAction, phaseOf, requireReferee, rolesOf } from './specialEvents.js';
 
 // Games for everyone, not only the players: «پیش‌بینی برنده» (who wins each match, with a table of the
-// best predictors) and «چند دانه؟» (a number guessed before the program and opened on stage). Also the
-// badges of last year's champions and award winners, shown next to their names in the phone book.
+// best predictors) and «چند دانه؟» (a number guessed before the program and opened on stage).
 
 export const eventGamesRouter = Router();
 
@@ -345,61 +342,5 @@ eventGamesRouter.post(
       await tx.insert(eventFals).values({ eventId: ev.id, employeeId: viewer.id, verse: pickFal(drawn.map((f) => f.verse)) }).onConflictDoNothing();
     });
     res.json(await freshView(ev.id, viewer));
-  }),
-);
-
-// ─── Badges in the phone book ────────────────────────────────────────────────
-
-export interface EventBadge {
-  icon: string;
-  label: string;
-}
-
-/** Champions and award winners of the events of the past year, by colleague. */
-export async function eventBadges(now = new Date()) {
-  const since = toJalali(new Date(now.getTime() - 365 * 86_400_000));
-  const events = (await db.select().from(specialEvents).where(eq(specialEvents.status, 'active'))).filter(
-    (ev) => ev.programDate >= since && ['live', 'memories', 'ended'].includes(eventPhase(ev, now)),
-  );
-  const badges: Record<string, EventBadge[]> = {};
-  if (events.length === 0) return badges;
-  const add = (id: string, badge: EventBadge) => {
-    if (!badges[id]?.some((b) => b.label === badge.label)) badges[id] = [...(badges[id] ?? []), badge];
-  };
-  const title = new Map(events.map((ev) => [ev.id, ev.title]));
-  const eventIds = events.map((ev) => ev.id);
-  const competitions = (await db.select().from(eventCompetitions).where(inArray(eventCompetitions.eventId, eventIds))).filter((c) => c.publishedAt);
-  if (competitions.length > 0) {
-    const ids = competitions.map((c) => c.id);
-    const [matches, members] = await Promise.all([
-      db.select().from(eventMatches).where(inArray(eventMatches.competitionId, ids)),
-      db.select().from(eventEntryMembers).where(inArray(eventEntryMembers.competitionId, ids)),
-    ]);
-    for (const c of competitions) {
-      const { champion } = championInfo(
-        c,
-        matches.filter((m) => m.competitionId === c.id),
-      );
-      if (!champion) continue;
-      for (const m of members.filter((x) => x.entryId === champion)) add(m.employeeId, { icon: '🏆', label: `قهرمان ${c.title} · ${title.get(c.eventId)}` });
-    }
-  }
-  const awards = await db
-    .select()
-    .from(eventAwards)
-    .where(and(inArray(eventAwards.eventId, eventIds), isNotNull(eventAwards.revealedAt), isNotNull(eventAwards.winnerId)));
-  for (const a of awards) add(a.winnerId!, { icon: '🏅', label: `${a.title} · ${title.get(a.eventId)}` });
-  return badges;
-}
-
-eventGamesRouter.get(
-  '/event_badges',
-  route(async (req, res) => {
-    // Guests see them only when the phone book is open to them.
-    if (!viewerOf(req) && !(await guestSettings()).guestDirectory) {
-      res.json({});
-      return;
-    }
-    res.json(await eventBadges());
   }),
 );
