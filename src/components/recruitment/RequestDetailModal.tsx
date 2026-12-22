@@ -2,6 +2,7 @@ import React, { useEffect, useId, useState } from 'react';
 import toast from 'react-hot-toast';
 import { Ban, Check, CheckCircle2, Circle, Clock, FileText, Lock, Pencil, Printer, RotateCcw, XCircle } from 'lucide-react';
 import { Modal, inputClass, labelClass, primaryButtonClass, secondaryButtonClass } from '../common/Modal';
+import { usePortal } from '../../context/PortalContext';
 import { PrintPortal } from '../common/PrintSheet';
 import { api, errorMessage } from '../../lib/api';
 import { showFieldErrors } from '../../lib/fieldErrors';
@@ -14,8 +15,6 @@ import {
   type Grade,
   gradeLabel,
   originLabel,
-  STEP_LABELS,
-  STEP_SIGNERS,
 } from '../../../shared/recruitment';
 import { recruitmentChanged, useRequestDetail, type StaffingRequestDetail } from './recruitmentStore';
 import { currentRound, RequestStatusPill, signaturesOf } from './parts';
@@ -44,7 +43,7 @@ const StepList: React.FC<{ detail: StaffingRequestDetail }> = ({ detail }) => {
           <span className="text-muted"> · {detail.requester.name}{sent ? ` · ${formatDateTime(sent.at)}` : ''}</span>
         </div>
       </li>
-      {detail.steps.map((s) => {
+      {detail.steps.filter((s) => s.state !== 'skipped').map((s) => {
         const signed = signaturesOf(round, s.step);
         const current = s.state === 'current' && detail.status === 'pending';
         const icon =
@@ -59,7 +58,7 @@ const StepList: React.FC<{ detail: StaffingRequestDetail }> = ({ detail }) => {
           <li key={s.step} className="flex items-start gap-2.5">
             {icon}
             <div className="text-sm min-w-0">
-              <span className="font-bold text-ink">{STEP_LABELS[s.step]}</span>
+              <span className="font-bold text-ink">{s.label}</span>
               {signed.map((e) => (
                 <span key={e.id} className="block text-xs text-muted">
                   {e.action === 'auto_approved' ? 'با ثبت درخواست' : 'تأیید'}: {e.actorName} · {formatDateTime(e.at)}
@@ -67,7 +66,7 @@ const StepList: React.FC<{ detail: StaffingRequestDetail }> = ({ detail }) => {
               ))}
               {current && (
                 <span className="block text-xs text-amber-800">
-                  منتظر {detail.waitingOn.map((p) => p.name).join('، ') || 'تأییدکننده'}
+                  منتظر {detail.waitingOn.map((p) => (p.for ? `${p.name} (جانشین ${p.for})` : p.name)).join('، ') || 'تأییدکننده'}
                   {s.rule === 'all' && s.approvers.length > 1 ? ' (همه باید تأیید کنند)' : s.approvers.length > 1 ? ' (تأیید یکی کافی است)' : ''}
                   {detail.daysWaiting > 0 ? ` · ${toPersianDigits(detail.daysWaiting)} روز` : ''}
                 </span>
@@ -79,7 +78,7 @@ const StepList: React.FC<{ detail: StaffingRequestDetail }> = ({ detail }) => {
       })}
       {detail.stuck && (
         <li role="alert" className="p-2.5 rounded-xl bg-red-50 text-red-800 text-xs font-bold">
-          برای این مرحله کسی که بتواند تأیید کند تعیین نشده است. مدیر جذب باید در «تنظیمات جذب» آن را درست کند.
+          برای این مرحله کسی که بتواند تأیید کند تعیین نشده است. مدیر جذب باید در «تنظیمات جذب» یا منابع انسانی در «ساختار سازمانی» آن را درست کند.
         </li>
       )}
     </ol>
@@ -91,7 +90,7 @@ const History: React.FC<{ detail: StaffingRequestDetail }> = ({ detail }) => (
     {detail.events.map((e) => (
       <li key={e.id} className="flex flex-wrap gap-x-2 gap-y-0.5 border-r-2 border-line pr-2.5">
         <span className="font-bold text-ink">{ACTION_LABELS[e.action]}</span>
-        {e.step && <span className="text-muted">({STEP_SIGNERS[e.step]})</span>}
+        {e.signer && <span className="text-muted">({e.signer})</span>}
         <span className="text-ink-soft">{e.actorName}</span>
         <span className="text-faint">{formatDateTime(e.at)}</span>
         {e.grade && <span className="text-ink-soft">ردهٔ قطعی: {gradeLabel(e.grade)}</span>}
@@ -103,6 +102,7 @@ const History: React.FC<{ detail: StaffingRequestDetail }> = ({ detail }) => (
 
 /** The approver's box: a comment, the grade at the HR step, and approve, return or reject. */
 const DecisionBox: React.FC<{ detail: StaffingRequestDetail; onDone: () => void }> = ({ detail, onDone }) => {
+  const { currentUser } = usePortal();
   const id = useId();
   const [comment, setComment] = useState('');
   const [grade, setGrade] = useState<Grade>(detail.grade ?? detail.proposedGrade);
@@ -122,10 +122,13 @@ const DecisionBox: React.FC<{ detail: StaffingRequestDetail; onDone: () => void 
       setBusy(null);
     }
   };
-  const step = detail.currentStep;
+  const step = detail.steps.find((s) => s.step === detail.currentStep);
+  const inPlaceOf = detail.waitingOn.find((p) => p.id === currentUser?.id)?.for;
   return (
     <section className="p-4 rounded-2xl border-2 border-amber-300 bg-amber-50/60 space-y-3" aria-label="تصمیم شما">
-      <h3 className="text-sm font-black text-ink">{step ? STEP_LABELS[step] : 'تصمیم شما'}</h3>
+      <h3 className="text-sm font-black text-ink">{step?.label ?? 'تصمیم شما'}</h3>
+      {inPlaceOf && <p className="text-xs font-bold text-ink-soft">به جانشینی از {inPlaceOf}</p>}
+      {step?.hint && <p className="text-xs text-ink-soft">{step.hint}</p>}
       {detail.can.setGrade && (
         <fieldset>
           <legend className={labelClass}>ردهٔ قطعی <span className="font-normal text-faint">(پیشنهاد واحد: {gradeLabel(detail.proposedGrade)})</span></legend>
@@ -145,14 +148,18 @@ const DecisionBox: React.FC<{ detail: StaffingRequestDetail; onDone: () => void 
       </div>
       <div className="flex flex-wrap gap-2">
         <button type="button" onClick={() => decide('approve')} disabled={busy !== null} className={primaryButtonClass}>
-          <Check className="w-4 h-4" /> تأیید
+          <Check className="w-4 h-4" /> {step?.approveLabel || 'تأیید'}
         </button>
-        <button type="button" onClick={() => decide('return')} disabled={busy !== null} className={secondaryButtonClass}>
-          <RotateCcw className="w-4 h-4" /> برگشت برای اصلاح
-        </button>
-        <button type="button" onClick={() => decide('reject')} disabled={busy !== null} className={`${secondaryButtonClass} text-danger-800`}>
-          <XCircle className="w-4 h-4" /> رد
-        </button>
+        {detail.can.decisions.includes('return') && (
+          <button type="button" onClick={() => decide('return')} disabled={busy !== null} className={secondaryButtonClass}>
+            <RotateCcw className="w-4 h-4" /> برگشت برای اصلاح
+          </button>
+        )}
+        {detail.can.decisions.includes('reject') && (
+          <button type="button" onClick={() => decide('reject')} disabled={busy !== null} className={`${secondaryButtonClass} text-danger-800`}>
+            <XCircle className="w-4 h-4" /> رد
+          </button>
+        )}
       </div>
       <p className="text-xs text-muted flex items-center gap-1">
         <Lock className="w-3.5 h-3.5" /> تأیید شما با نام و زمان به‌جای امضا ثبت می‌شود و بعداً ویرایش نمی‌شود.

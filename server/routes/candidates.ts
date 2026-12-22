@@ -777,7 +777,7 @@ candidatesRouter.get(
           department: r.department,
           status: r.status,
           headcount: r.headcount,
-          currentStep: s.currentStep,
+          currentSigner: s.currentSigner,
           waitingOn: s.waitingOn,
           waitingOnMe: s.waitingOnMe,
           daysWaiting: s.daysWaiting,

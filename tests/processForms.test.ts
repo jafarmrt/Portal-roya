@@ -3,6 +3,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { db, pool } from '../server/db/index';
 import { hrCases, processForms, processFormVersions } from '../server/db/schema';
 import { loadForms } from '../server/processForms';
+import { CODED_FORM_IDS } from '../shared/codedForms';
 import { CASE_FORM_IDS, CASE_FORMS, type CaseFormDef } from '../shared/hrCases';
 import { createEmployee, resetDatabase, setupAdmin } from './helpers';
 
@@ -39,8 +40,8 @@ describe('the versions of the forms', () => {
     // Several pages open at the same moment on a new installation.
     await db.delete(processForms);
     const books = await Promise.all([loadForms(), loadForms(), loadForms()]);
-    for (const book of books) expect(book.ids().map((id) => `${id}@${book.startable(id, false)?.version}`)).toEqual(CASE_FORM_IDS.map((id) => `${id}@1`));
-    expect(await db.select().from(processFormVersions)).toHaveLength(CASE_FORM_IDS.length);
+    for (const book of books) expect(book.ids().map((id) => `${id}@${book.startable(id, false)?.version}`)).toEqual([...CASE_FORM_IDS, ...CODED_FORM_IDS].map((id) => `${id}@1`));
+    expect(await db.select().from(processFormVersions)).toHaveLength(CASE_FORM_IDS.length + CODED_FORM_IDS.length);
     expect(books[0].startable('exit', false)?.def).toEqual(CASE_FORMS.exit);
   });
 

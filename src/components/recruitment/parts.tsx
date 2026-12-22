@@ -93,6 +93,9 @@ export function currentRound(detail: StaffingRequestDetail): RequestEventView[] 
   return detail.events.slice(start);
 }
 
+/** Something that happened at a step, or at one of its several signatures. */
+export const isAt = (e: RequestEventView, step: string) => e.step === step || Boolean(e.step?.startsWith(`${step}:`));
+
 /** The signatures of a step in the current round (several where every approver must sign). */
 export const signaturesOf = (round: RequestEventView[], step: string) =>
-  round.filter((e) => e.step === step && (e.action === 'approved' || e.action === 'auto_approved'));
+  round.filter((e) => isAt(e, step) && (e.action === 'approved' || e.action === 'auto_approved'));

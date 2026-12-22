@@ -75,15 +75,6 @@ export const ADVANCE_LIST_FORM = { code: 'F-FI-007', revision: '01', title: 'ل�
  * settles the difference with the advance.
  */
 export type HrStep = 'unitHead' | 'deputy' | 'hr' | 'finance' | 'payment' | 'receipt' | 'report' | 'reportHead' | 'reportHr' | 'settle';
-export const APPROVAL_STEPS: HrStep[] = ['unitHead', 'deputy', 'hr', 'finance', 'reportHead', 'reportHr'];
-/** Steps only a request that carries money goes through (a mission without an advance skips them). */
-export const MONEY_STEPS: HrStep[] = ['finance', 'payment', 'receipt'];
-export const isApprovalStep = (step: HrStep) => APPROVAL_STEPS.includes(step);
-/** A mission's settlement after the trip; its approvers check the real costs, not the request. */
-export const SETTLEMENT_STEPS: HrStep[] = ['report', 'reportHead', 'reportHr', 'settle'];
-/** The settlement steps whose approver may lower the approved costs («مجموع هزینه‌های تأیید شده»). */
-export const SETTLEMENT_REVIEW_STEPS: HrStep[] = ['reportHead', 'reportHr'];
-export const isSettlementStep = (step: HrStep) => SETTLEMENT_STEPS.includes(step);
 
 export const HR_STEP_LABELS: Record<HrStep, string> = {
   unitHead: 'تأیید مدیر واحد',
@@ -109,8 +100,6 @@ export const HR_STEP_SIGNERS: Record<HrStep, string> = {
   reportHr: 'مدیر منابع انسانی',
   settle: 'تسویهٔ مالی',
 };
-/** The steps whose approver may change the amount (F-HR-009: «موافقت و مبلغ … تعیین می‌گردد»). */
-export const AMOUNT_STEPS: Record<HrFormId, HrStep[]> = { advance: ['hr'], mission: ['unitHead', 'deputy', 'hr'], insurance: [] };
 /** Forms an approver may approve several of at once from the inbox. */
 export const BULK_FORMS: HrFormId[] = ['advance'];
 
@@ -121,11 +110,11 @@ export const OPEN_HR_STATUSES: HrStatus[] = ['pending', 'returned'];
  * What a request's status reads as; an approved advance waits for the list, then is in it, and a mission
  * waits for its settlement report once its advance is received.
  */
-export function hrStatusLabel(form: HrFormId, status: HrStatus, listed = false, step: HrStep | null = null): string {
+export function hrStatusLabel(form: HrFormId, status: HrStatus, listed = false, step: { task: string | null; settlement: boolean } | null = null): string {
   switch (status) {
     case 'pending':
-      if (step === 'report') return 'منتظر گزارش تسویه';
-      if (step && isSettlementStep(step)) return 'در گردش تسویه';
+      if (step?.task === 'report') return 'منتظر گزارش تسویه';
+      if (step?.settlement) return 'در گردش تسویه';
       return 'در گردش تأیید';
     case 'returned':
       return 'برگشت برای اصلاح';

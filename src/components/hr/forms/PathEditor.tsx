@@ -1,7 +1,8 @@
 import React, { useId, useState } from 'react';
-import { ArrowDown, ArrowUp, Columns3, GitBranch, GripVertical, Pencil, Plus, Trash2, X } from 'lucide-react';
+import { ArrowDown, ArrowUp, Columns3, GitBranch, GripVertical, Lock, Pencil, Plus, Trash2, X } from 'lucide-react';
 import { inputClass, labelClass, secondaryButtonClass } from '../../common/Modal';
 import { toPersianDigits } from '../../../lib/jalali';
+import { isCodedForm, setsLabel } from '../../../../shared/codedForms';
 import { type CaseDecision, type CaseFormDef, type CaseStepDef, type CaseWho, formFields, groupFields } from '../../../../shared/hrCases';
 import { type FormProblem, type FormRole, newKey, newStep, PARTS_MAX, STEPS_MAX, whoChoices, whoLabel } from '../../../../shared/processForms';
 import { Check, ConditionEditor, conditionText, Labeled, Problems } from './bits';
@@ -46,6 +47,10 @@ const WhoPicker: React.FC<{ id: string; label: string; value: CaseWho[]; def: Ca
 const StepForm: React.FC<{ step: CaseStepDef; def: CaseFormDef; roles: FormRole[]; problems: (at: string) => string[]; onChange: (s: CaseStepDef) => void }> = ({ step: s, def, roles, problems, onChange }) => {
   const id = useId();
   const set = (part: Partial<CaseStepDef>) => onChange({ ...s, ...part });
+  const coded = isCodedForm(def.id);
+  const settles = setsLabel(def.id);
+  // How many of the CEO and the deputy sign is a setting of recruitment.
+  const ruledElsewhere = def.id === 'staffing' && s.key === 'final';
   const setDecision = (d: CaseDecision, on: boolean) => set({ decisions: (['approve', 'reject', 'return'] as const).filter((x) => (x === d ? on : s.decisions.includes(x))) });
   return (
     <div className="space-y-4">
@@ -82,12 +87,21 @@ const StepForm: React.FC<{ step: CaseStepDef; def: CaseFormDef; roles: FormRole[
       ) : (
         <>
           <WhoPicker id={`${id}-who`} label="با چه کسی است؟" value={s.who} def={def} roles={roles} onChange={(who) => set({ who, signer: s.signer || (who[0] ? whoLabel(who[0], formFields(def), roles).slice(0, 100) : '') })} />
-          <Labeled label="اگر این نقش چند نفر دارد" htmlFor={`${id}-every`}>
-            <select id={`${id}-every`} value={s.everyone ? 'all' : 'one'} disabled={Boolean(s.fields)} onChange={(e) => set({ everyone: e.target.value === 'all' || undefined })} className={inputClass}>
-              <option value="one">تأیید یکی کافی است</option>
-              <option value="all">همه باید امضا کنند</option>
-            </select>
-          </Labeled>
+          {ruledElsewhere ? (
+            <p className="text-xs text-muted">اینکه تأیید یکی کافی است یا همه باید امضا کنند، در «تنظیمات جذب» تعیین می‌شود.</p>
+          ) : (
+            <Labeled label="اگر این نقش چند نفر دارد" htmlFor={`${id}-every`}>
+              <select id={`${id}-every`} value={s.everyone ? 'all' : 'one'} disabled={Boolean(s.fields || s.sets)} onChange={(e) => set({ everyone: e.target.value === 'all' || undefined })} className={inputClass}>
+                <option value="one">تأیید یکی کافی است</option>
+                <option value="all">همه باید امضا کنند</option>
+              </select>
+            </Labeled>
+          )}
+          {settles && !s.everyone && !ruledElsewhere && (
+            <Check checked={s.sets === settles.sets} onChange={(v) => set({ sets: v ? settles.sets : undefined })}>
+              {settles.label}
+            </Check>
+          )}
         </>
       )}
       <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
@@ -113,7 +127,7 @@ const StepForm: React.FC<{ step: CaseStepDef; def: CaseFormDef; roles: FormRole[
           اگر کسی این نقش را نداشت، از این مرحله بگذرد
         </Check>
       )}
-      {!s.parts && !s.everyone && (
+      {!coded && !s.parts && !s.everyone && (
         <div className="space-y-2">
           <Check checked={Boolean(s.fields)} onChange={(v) => set({ fields: v ? [{ fields: [] }] : undefined })}>
             امضاکننده چیزی هم پر می‌کند (مثلاً شمارهٔ سند)
@@ -130,6 +144,7 @@ export const PathEditor: React.FC<{ def: CaseFormDef; roles: FormRole[]; problem
   const [open, setOpen] = useState<string | null>(null);
   const [dragging, setDragging] = useState<string | null>(null);
   const { steps } = def;
+  const coded = isCodedForm(def.id);
   const fields = formFields(def);
   const at = (place: string) => problems.filter((p) => p.at === place).map((p) => p.error);
   const put = (key: string, to: number) => {
@@ -146,7 +161,9 @@ export const PathEditor: React.FC<{ def: CaseFormDef; roles: FormRole[]; problem
       <Problems list={at('path')} />
       <ol className="space-y-3">
         {steps.map((s, i) => {
-          const isOpen = open === s.key;
+          // A job of the portal itself (a payment, the trip's report): it stays where it is.
+          const job = Boolean(s.task);
+          const isOpen = open === s.key && !job;
           const who = s.parts ? s.parts.map((p) => p.label || 'بی‌نام').join('، ') : s.who.map((w) => whoLabel(w, fields, roles)).join(' یا ') || 'هنوز تعیین نشده';
           const nested = problems.filter((p) => p.at.startsWith(`step:${s.key}/`)).length > 0 && !isOpen ? ['یکی از فیلدهای این مرحله کامل نیست.'] : [];
           return (
@@ -161,7 +178,7 @@ export const PathEditor: React.FC<{ def: CaseFormDef; roles: FormRole[]; problem
             >
               <div className="flex items-start gap-3">
                 <span className="w-7 h-7 rounded-full bg-action text-white text-xs font-black grid place-items-center shrink-0">{toPersianDigits(i + 1)}</span>
-                <button type="button" onClick={() => setOpen(isOpen ? null : s.key)} aria-expanded={isOpen} className="flex-1 min-w-0 text-right space-y-1">
+                <button type="button" disabled={job} onClick={() => setOpen(isOpen ? null : s.key)} aria-expanded={isOpen} className="flex-1 min-w-0 text-right space-y-1">
                   <span className="block text-sm font-black text-ink">{s.label || 'مرحلهٔ بی‌نام'}</span>
                   <span className="block text-xs text-ink-soft">
                     {who}
@@ -174,26 +191,32 @@ export const PathEditor: React.FC<{ def: CaseFormDef; roles: FormRole[]; problem
                     </span>
                   )}
                 </button>
-                <span className="flex items-center shrink-0">
-                  <span draggable onDragStart={() => setDragging(s.key)} onDragEnd={() => setDragging(null)} className="hidden sm:block cursor-grab text-faint p-1" aria-hidden="true">
-                    <GripVertical className="w-4 h-4" />
+                {job ? (
+                  <span className="flex items-center gap-1 text-xs text-muted shrink-0">
+                    <Lock className="w-3.5 h-3.5" /> کار خود پرتال
                   </span>
-                  <button type="button" className={iconButton} disabled={i === 0} onClick={() => put(s.key, i - 1)} aria-label={`مرحلهٔ «${s.label}» بالاتر`}>
-                    <ArrowUp className="w-4 h-4" />
-                  </button>
-                  <button type="button" className={iconButton} disabled={i === steps.length - 1} onClick={() => put(s.key, i + 1)} aria-label={`مرحلهٔ «${s.label}» پایین‌تر`}>
-                    <ArrowDown className="w-4 h-4" />
-                  </button>
-                  {isOpen ? (
-                    <button type="button" className={`${iconButton} hover:text-danger-700`} onClick={() => onChange(steps.filter((x) => x.key !== s.key))} aria-label={`حذف مرحلهٔ «${s.label}»`}>
-                      <Trash2 className="w-4 h-4" />
+                ) : (
+                  <span className="flex items-center shrink-0">
+                    <span draggable onDragStart={() => setDragging(s.key)} onDragEnd={() => setDragging(null)} className="hidden sm:block cursor-grab text-faint p-1" aria-hidden="true">
+                      <GripVertical className="w-4 h-4" />
+                    </span>
+                    <button type="button" className={iconButton} disabled={i === 0} onClick={() => put(s.key, i - 1)} aria-label={`مرحلهٔ «${s.label}» بالاتر`}>
+                      <ArrowUp className="w-4 h-4" />
                     </button>
-                  ) : (
-                    <button type="button" className={iconButton} onClick={() => setOpen(s.key)} aria-label={`ویرایش مرحلهٔ «${s.label}»`}>
-                      <Pencil className="w-4 h-4" />
+                    <button type="button" className={iconButton} disabled={i === steps.length - 1} onClick={() => put(s.key, i + 1)} aria-label={`مرحلهٔ «${s.label}» پایین‌تر`}>
+                      <ArrowDown className="w-4 h-4" />
                     </button>
-                  )}
-                </span>
+                    {isOpen ? (
+                      <button type="button" className={`${iconButton} hover:text-danger-700`} onClick={() => onChange(steps.filter((x) => x.key !== s.key))} aria-label={`حذف مرحلهٔ «${s.label}»`}>
+                        <Trash2 className="w-4 h-4" />
+                      </button>
+                    ) : (
+                      <button type="button" className={iconButton} onClick={() => setOpen(s.key)} aria-label={`ویرایش مرحلهٔ «${s.label}»`}>
+                        <Pencil className="w-4 h-4" />
+                      </button>
+                    )}
+                  </span>
+                )}
               </div>
               <Problems list={[...at(`step:${s.key}`), ...nested]} />
               {isOpen && <StepForm step={s} def={def} roles={roles} problems={at} onChange={(next) => onChange(steps.map((x) => (x.key === s.key ? next : x)))} />}
@@ -215,7 +238,7 @@ export const PathEditor: React.FC<{ def: CaseFormDef; roles: FormRole[]; problem
           </button>
         </div>
       )}
-      <p className="text-xs text-muted">اگر فرستنده خودش امضاکنندهٔ یک مرحله باشد، ارسال او همان امضاست و درخواست به مرحلهٔ بعد می‌رود؛ مگر مرحله‌ای که فیلد دارد.</p>
+      <p className="text-xs text-muted">اگر فرستنده خودش امضاکنندهٔ یک مرحله باشد، ارسال او همان امضاست و درخواست به مرحلهٔ بعد می‌رود{coded ? '.' : '؛ مگر مرحله‌ای که فیلد دارد.'}</p>
     </div>
   );
 };

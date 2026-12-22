@@ -31,7 +31,7 @@ export const TrialPanel: React.FC<{ def: CaseFormDef; whole?: boolean }> = ({ de
     let alive = true;
     const timer = window.setTimeout(() => {
       api
-        .post<CasePreview>('/api/hr/forms/trial', { def, requesterId, subjectId: subjectId || undefined, data: values })
+        .post<CasePreview>('/api/hr/forms/trial', { def, form: def.id, requesterId, subjectId: subjectId || undefined, data: values })
         .then((p) => {
           if (!alive) return;
           setPreview(p);

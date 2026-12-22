@@ -3,7 +3,7 @@ import { Briefcase, ChevronLeft } from 'lucide-react';
 import { usePortal } from '../../context/PortalContext';
 import { api } from '../../lib/api';
 import { toPersianDigits } from '../../lib/jalali';
-import { STEP_SIGNERS, type ApprovalStep, type RequestStatus } from '../../../shared/recruitment';
+import type { RequestStatus } from '../../../shared/recruitment';
 import { useLive, useRecruitmentSummary, type NamedPerson } from './recruitmentStore';
 
 interface MyPost {
@@ -13,7 +13,7 @@ interface MyPost {
   department: string;
   status: RequestStatus;
   headcount: number;
-  currentStep: ApprovalStep | null;
+  currentSigner: string | null;
   waitingOn: NamedPerson[];
   waitingOnMe: boolean;
   daysWaiting: number;
@@ -26,7 +26,7 @@ function whereItIs(p: MyPost): { text: string; mine: boolean } {
   if (p.status === 'pending') {
     if (p.waitingOnMe) return { text: 'منتظر تأیید شما', mine: true };
     const who = p.waitingOn.map((w) => w.name).join('، ');
-    const step = p.currentStep ? STEP_SIGNERS[p.currentStep] : 'تأیید';
+    const step = p.currentSigner ?? 'تأیید';
     return { text: `نزد ${step}${who ? ` (${who})` : ''}${p.daysWaiting > 0 ? ` · ${toPersianDigits(p.daysWaiting)} روز` : ''}`, mine: false };
   }
   const c = p.candidates;

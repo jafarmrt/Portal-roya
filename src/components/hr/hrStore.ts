@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useState } from 'react';
 import { HR_EVENT, usePortal } from '../../context/PortalContext';
 import { api } from '../../lib/api';
-import type { BatchStatus, HrAction, HrFormId, HrSettings, HrStatus, HrStep, OrgStructure } from '../../../shared/hrServices';
+import type { BatchStatus, HrAction, HrDecision, HrFormId, HrSettings, HrStatus, OrgStructure } from '../../../shared/hrServices';
+import type { CaseCondition } from '../../../shared/hrCases';
 import type { RatingReport, RatingScore } from '../../../shared/hrRating';
 
 export interface NamedPerson {
@@ -65,8 +66,21 @@ export interface HrSummary {
   hidden?: boolean;
 }
 
+export type HrTask = 'pay' | 'receive' | 'report' | 'settle';
+
 export interface HrStepView {
-  step: HrStep;
+  step: string;
+  label: string;
+  /** Who signs it, in a word or two. */
+  signer: string;
+  /** A job of its own (paying, receiving, the trip's report, settling); null for an approval. */
+  task: HrTask | null;
+  /** Part of a mission's settlement after the trip. */
+  settlement: boolean;
+  /** Its signer may change the amount. */
+  setsAmount: boolean;
+  hint: string;
+  approveLabel: string;
   state: 'done' | 'current' | 'later' | 'skipped';
   approvers: NamedPerson[];
   /** Who finished the step and on which day (Jalali); in the list of requests only. */
@@ -87,7 +101,7 @@ export interface HrRequestView {
   amount: number;
   status: HrStatus;
   steps: HrStepView[];
-  currentStep: HrStep | null;
+  currentStep: string | null;
   stepSince: string;
   waitingOn: NamedPerson[];
   waitingOnMe: boolean;
@@ -110,7 +124,9 @@ export interface HrRequestView {
 
 export interface HrEventView {
   id: number;
-  step?: HrStep | null;
+  step?: string | null;
+  /** Whose signature it is. */
+  signer?: string | null;
   action: HrAction;
   actorName: string;
   actorPosition: string;
@@ -123,6 +139,7 @@ export interface HrRequestDetail extends HrRequestView {
   events: HrEventView[];
   can: {
     decide: boolean;
+    decisions: HrDecision[];
     setAmount: boolean;
     /** Lower the approved costs of a mission's settlement. */
     setApproved: boolean;
@@ -174,8 +191,11 @@ export interface HrSettingsView {
 }
 
 export interface ChainPreview {
-  steps: { step: HrStep; approvers: NamedPerson[]; passes: boolean }[];
+  steps: { step: string; label: string; task: HrTask | null; settlement: boolean; approvers: NamedPerson[]; passes: boolean; when: CaseCondition | null }[];
 }
+
+/** The step a request waits on now. */
+export const currentOf = (r: Pick<HrRequestView, 'steps' | 'currentStep'>) => r.steps.find((s) => s.step === r.currentStep) ?? null;
 
 /** Tells the menu badge and the open lists that something changed here (the server also signals other pages). */
 export const hrChanged = () => window.dispatchEvent(new Event(HR_EVENT));

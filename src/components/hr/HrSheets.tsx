@@ -9,16 +9,14 @@ import {
   HR_FORMS,
   HR_STEP_LABELS,
   HR_STEP_SIGNERS,
-  type HrStep,
   hrStatusLabel,
   balanceLabel,
-  isSettlementStep,
   type MissionData,
   missionTotal,
   rialWords,
 } from '../../../shared/hrServices';
 import { type InsuranceData, insuranceConsent } from '../../../shared/hrInsurance';
-import type { BatchDetail, HrEventView, HrRequestDetail } from './hrStore';
+import type { BatchDetail, HrEventView, HrRequestDetail, HrStepView } from './hrStore';
 import { monthLabel } from './parts';
 
 /** The events since the request was last sent: what the printed form shows as signed. */
@@ -51,13 +49,13 @@ const Signatures: React.FC<{ events: HrEventView[]; signer: string }> = ({ event
 };
 
 /** A step's box: agree or disagree, the comments, a changed amount, and the electronic signature. */
-const StepBox: React.FC<{ index: number; step: HrStep; events: HrEventView[]; children?: React.ReactNode }> = ({ index, step, events, children }) => {
+const StepBox: React.FC<{ index: number; step: Pick<HrStepView, 'label' | 'signer'>; events: HrEventView[]; children?: React.ReactNode }> = ({ index, step, events, children }) => {
   const agreed = events.some((e) => SIGNED.has(e.action));
   const disagreed = events.some((e) => e.action === 'rejected' || e.action === 'list_removed');
   return (
     <section className="staff-box">
       <div className="staff-box-title">
-        {toPersianDigits(index)}- {HR_STEP_LABELS[step]}: {agreed ? '☒ موافق ☐ مخالف' : disagreed ? '☐ موافق ☒ مخالف' : '☐ موافق ☐ مخالف'}
+        {toPersianDigits(index)}- {step.label}: {agreed ? '☒ موافق ☐ مخالف' : disagreed ? '☐ موافق ☒ مخالف' : '☐ موافق ☐ مخالف'}
       </div>
       <div className="staff-box-body">
         {events
@@ -74,10 +72,24 @@ const StepBox: React.FC<{ index: number; step: HrStep; events: HrEventView[]; ch
           ))}
         {children}
       </div>
-      <Signatures events={events} signer={HR_STEP_SIGNERS[step]} />
+      <Signatures events={events} signer={step.signer} />
     </section>
   );
 };
+
+/** What happened on a step since the request was last sent, its several signatures included. */
+const eventsAt = (round: HrEventView[], step: string) => round.filter((e) => (e.step === step || e.step?.startsWith(`${step}:`)) && e.action !== 'submitted' && e.action !== 'resubmitted');
+
+/** The approvals of a form that has no other steps, as boxes numbered after its own. */
+const Approvals: React.FC<{ detail: HrRequestDetail; round: HrEventView[] }> = ({ detail, round }) => (
+  <>
+    {detail.steps
+      .filter((s) => s.state !== 'skipped')
+      .map((s, i) => (
+        <StepBox key={s.step} index={i + 2} step={s} events={eventsAt(round, s.step)} />
+      ))}
+  </>
+);
 
 const Meta: React.FC<{ detail: HrRequestDetail }> = ({ detail }) => (
   <div className="staff-meta">
@@ -93,7 +105,6 @@ export const AdvanceSheet: React.FC<{ detail: HrRequestDetail }> = ({ detail }) 
   const round = currentRound(detail.events);
   const sent = round[0];
   const data = detail.data as unknown as AdvanceData;
-  const at = (step: HrStep) => round.filter((e) => e.step === step && e.action !== 'submitted' && e.action !== 'resubmitted');
   const paid = round.find((e) => e.action === 'list_paid');
   return (
     <div className="sheet-page staff-form">
@@ -124,8 +135,8 @@ export const AdvanceSheet: React.FC<{ detail: HrRequestDetail }> = ({ detail }) 
           </span>
         </div>
       </section>
-      <StepBox index={2} step="hr" events={at('hr')} />
-      <StepBox index={3} step="finance" events={round.filter((e) => e.action === 'list_approved' || e.action === 'list_removed' || e.action === 'list_paid')}>
+      <Approvals detail={detail} round={round} />
+      <StepBox index={detail.steps.filter((s) => s.state !== 'skipped').length + 2} step={{ label: HR_STEP_LABELS.finance, signer: HR_STEP_SIGNERS.finance }} events={round.filter((e) => e.action === 'list_approved' || e.action === 'list_removed' || e.action === 'list_paid')}>
         {detail.batch && <p>{batchLabel(detail.batch.number)} مساعده</p>}
         <p>
           مبلغ <b>{paid?.amount ? formatRial(paid.amount) : '…………'}</b> ریال در تاریخ <b>{detail.batch?.paidDate ? toPersianDigits(detail.batch.paidDate) : '…………'}</b> واریز گردید.
@@ -142,9 +153,8 @@ export const MissionSheet: React.FC<{ detail: HrRequestDetail }> = ({ detail }) 
   const round = currentRound(detail.events);
   const sent = round[0];
   const data = detail.data as unknown as MissionData;
-  const at = (step: HrStep) => round.filter((e) => e.step === step && e.action !== 'submitted' && e.action !== 'resubmitted');
-  const steps = detail.steps.filter((s) => s.state !== 'skipped' && !isSettlementStep(s.step));
-  const settlementSteps = detail.steps.filter((s) => s.state !== 'skipped' && isSettlementStep(s.step) && s.step !== 'report');
+  const steps = detail.steps.filter((s) => s.state !== 'skipped' && !s.settlement);
+  const settlementSteps = detail.steps.filter((s) => s.state !== 'skipped' && s.settlement && s.task !== 'report');
   const settlement = data.settlement;
   const reported = [...round].reverse().find((e) => e.action === 'reported');
   return (
@@ -219,8 +229,8 @@ export const MissionSheet: React.FC<{ detail: HrRequestDetail }> = ({ detail }) 
         </div>
       </section>
       {steps.map((s, i) => (
-        <StepBox key={s.step} index={i + 2} step={s.step} events={at(s.step)}>
-          {s.step === 'payment' && detail.paymentRef && <p>شمارهٔ سند پرداخت: {toPersianDigits(detail.paymentRef)}</p>}
+        <StepBox key={s.step} index={i + 2} step={s} events={eventsAt(round, s.step)}>
+          {s.task === 'pay' && detail.paymentRef && <p>شمارهٔ سند پرداخت: {toPersianDigits(detail.paymentRef)}</p>}
         </StepBox>
       ))}
       {detail.amount > 0 && detail.amount !== detail.requestedAmount && (
@@ -278,8 +288,8 @@ export const MissionSheet: React.FC<{ detail: HrRequestDetail }> = ({ detail }) 
             </div>
           </section>
           {settlementSteps.map((s, i) => (
-            <StepBox key={s.step} index={i + 1} step={s.step} events={at(s.step).filter((e) => e.action !== 'reported')}>
-              {s.step === 'settle' && settlement.reference && <p>شمارهٔ سند تسویه: {toPersianDigits(settlement.reference)}</p>}
+            <StepBox key={s.step} index={i + 1} step={s} events={eventsAt(round, s.step).filter((e) => e.action !== 'reported')}>
+              {s.task === 'settle' && settlement.reference && <p>شمارهٔ سند تسویه: {toPersianDigits(settlement.reference)}</p>}
             </StepBox>
           ))}
         </>
@@ -457,7 +467,7 @@ export const InsuranceSheet: React.FC<{ detail: HrRequestDetail }> = ({ detail }
           </span>
         </div>
       </section>
-      <StepBox index={2} step="hr" events={round.filter((e) => e.step === 'hr' && e.action !== 'submitted' && e.action !== 'resubmitted')} />
+      <Approvals detail={detail} round={round} />
       <Foot />
     </div>
   );
