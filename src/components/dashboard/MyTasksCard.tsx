@@ -233,7 +233,7 @@ export const MyTasksCard: React.FC = () => {
               onClick={t.open}
               title={`${t.kind}: ${t.title} (${t.when})`}
               className={`w-full flex items-center gap-2 px-2.5 py-2 rounded-xl border text-right transition-colors ${
-                t.urgent ? 'bg-red-50 border-red-200 hover:border-red-500' : 'bg-surface-soft border-line hover:border-brand'
+                t.urgent ? 'bg-danger-50 border-danger-200 hover:border-danger-500' : 'bg-surface-soft border-line hover:border-brand'
               }`}
             >
               <span className="shrink-0" aria-hidden="true">{t.icon}</span>
@@ -241,7 +241,7 @@ export const MyTasksCard: React.FC = () => {
                 <span className="sr-only">{t.kind}: </span>
                 {t.title}
               </span>
-              <span className={`text-xs whitespace-nowrap ${t.urgent ? 'text-red-700 font-bold' : 'text-muted'}`}>{t.when}</span>
+              <span className={`text-xs whitespace-nowrap ${t.urgent ? 'text-danger-700 font-bold' : 'text-muted'}`}>{t.when}</span>
               <ChevronLeft className="w-3.5 h-3.5 text-faint shrink-0" />
             </button>
           </li>

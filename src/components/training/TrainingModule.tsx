@@ -94,7 +94,7 @@ export const TrainingModule: React.FC = () => {
             onClick={() => setSelectedCategory(cat.id)}
             className={`px-4 py-2 text-xs font-bold rounded-xl whitespace-nowrap transition-all ${
               selectedCategory === cat.id
-                ? 'bg-brand-strong text-white shadow-xs'
+                ? 'bg-action text-white shadow-xs'
                 : 'bg-surface hover:bg-line text-ink'
             }`}
           >
@@ -285,7 +285,7 @@ export const TrainingModule: React.FC = () => {
                           ? 'bg-amber-50 text-amber-900 border border-amber-300 hover:bg-amber-100'
                           : isFull
                           ? 'bg-white text-brand-strong border border-brand-strong hover:bg-brand-soft'
-                          : 'bg-brand-strong hover:bg-brand-deep text-white shadow-md'
+                          : 'bg-action hover:bg-action-hover text-white shadow-md'
                       }`}
                     >
                       {isPast ? (

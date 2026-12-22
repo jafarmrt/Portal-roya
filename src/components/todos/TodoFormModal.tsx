@@ -161,7 +161,7 @@ export const TodoFormModal: React.FC<TodoFormModalProps> = ({ todo, initial, onC
                     checked={step.done}
                     onChange={(e) => setSteps(steps.map((s, j) => (j === i ? { ...s, done: e.target.checked } : s)))}
                     aria-label={`انجام شد: ${step.text}`}
-                    className="w-4 h-4 accent-sky-700"
+                    className="w-4 h-4 accent-red-700"
                   />
                   <input
                     value={step.text}

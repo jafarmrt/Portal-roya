@@ -97,7 +97,7 @@ export const RahkaranModal: React.FC<{ status: RahkaranStatus; onChange: (status
                   <CheckCircle2 className="w-4 h-4" /> آخرین همگام‌سازی: {formatDateTime(last.at)}
                 </p>
               ) : (
-                <p className="flex items-center gap-1.5 text-red-700 font-bold">
+                <p className="flex items-center gap-1.5 text-danger-700 font-bold">
                   <AlertTriangle className="w-4 h-4" /> آخرین همگام‌سازی ناموفق بود: {formatDateTime(last.at)}
                 </p>
               )}

@@ -91,7 +91,7 @@ export const NoticePrintModal: React.FC<{ item: NewsItem; onClose: () => void }>
               role="radio"
               aria-checked={fullText === o.value}
               onClick={() => setFullText(o.value)}
-              className={`px-3 py-1.5 rounded-xl font-bold border ${fullText === o.value ? 'bg-red-700 text-white border-red-700' : 'bg-white border-line-strong'}`}
+              className={`px-3 py-1.5 rounded-xl font-bold border ${fullText === o.value ? 'bg-action text-white border-action' : 'bg-white border-line-strong'}`}
             >
               {o.label}
             </button>

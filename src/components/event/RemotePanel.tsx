@@ -109,7 +109,7 @@ const CustomTimer: React.FC<{ durationSec: number; onSet: (sec: number) => void 
         </button>
       </div>
       {problem && (
-        <p role="alert" className="text-xs font-bold text-red-700">
+        <p role="alert" className="text-xs font-bold text-danger-700">
           {problem}
         </p>
       )}
@@ -154,7 +154,7 @@ const TimerControls: React.FC<{ eventId: string; screen: ScreenState }> = ({ eve
             type="button"
             onClick={() => void send('reset', sec)}
             aria-pressed={screen.timer.durationSec === sec}
-            className={`px-3 py-1.5 rounded-xl text-xs font-bold border ${screen.timer.durationSec === sec ? 'bg-red-700 border-red-700 text-white' : 'bg-white border-line-strong'}`}
+            className={`px-3 py-1.5 rounded-xl text-xs font-bold border ${screen.timer.durationSec === sec ? 'bg-action border-action text-white' : 'bg-white border-line-strong'}`}
           >
             {timerPresetLabel(sec)}
           </button>
@@ -594,7 +594,7 @@ export const RemotePanel: React.FC<{ view: EventView }> = ({ view }) => {
                         type="button"
                         onClick={() => setTurn(side.key)}
                         aria-pressed={turn === side.key}
-                        className={`px-3 py-1 rounded-full text-[11px] font-bold border ${turn === side.key ? 'bg-red-700 border-red-700 text-white' : 'bg-white border-line-strong'}`}
+                        className={`px-3 py-1 rounded-full text-[11px] font-bold border ${turn === side.key ? 'bg-action border-action text-white' : 'bg-white border-line-strong'}`}
                       >
                         {turn === side.key ? 'نوبت این طرف' : 'نوبت این طرف شود'}
                       </button>

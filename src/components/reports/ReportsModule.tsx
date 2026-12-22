@@ -109,7 +109,7 @@ export const ReportsModule: React.FC = () => {
             aria-selected={tab === t.id}
             onClick={() => setTab(t.id)}
             className={`px-4 py-2 text-sm font-bold rounded-xl whitespace-nowrap transition-all ${
-              tab === t.id ? 'bg-brand text-white' : 'bg-white border border-line hover:bg-surface text-ink'
+              tab === t.id ? 'bg-action text-white' : 'bg-white border border-line hover:bg-surface text-ink'
             }`}
           >
             {t.label}
@@ -132,7 +132,7 @@ export const ReportsModule: React.FC = () => {
                   onClick={() => choose(p.id)}
                   aria-pressed={preset === p.id}
                   className={`px-3.5 py-1.5 text-xs font-bold rounded-xl transition-colors ${
-                    preset === p.id ? 'bg-ink text-white' : 'bg-surface hover:bg-line text-ink'
+                    preset === p.id ? 'bg-action text-white' : 'bg-surface hover:bg-line text-ink'
                   }`}
                 >
                   {p.label}
@@ -142,7 +142,7 @@ export const ReportsModule: React.FC = () => {
                 onClick={() => setPreset('custom')}
                 aria-pressed={preset === 'custom'}
                 className={`px-3.5 py-1.5 text-xs font-bold rounded-xl transition-colors ${
-                  preset === 'custom' ? 'bg-ink text-white' : 'bg-surface hover:bg-line text-ink'
+                  preset === 'custom' ? 'bg-action text-white' : 'bg-surface hover:bg-line text-ink'
                 }`}
               >
                 بازهٔ دلخواه

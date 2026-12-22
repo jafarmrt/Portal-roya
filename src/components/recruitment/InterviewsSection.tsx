@@ -200,7 +200,7 @@ const InterviewCard: React.FC<{ interview: InterviewView; applicationId: string;
             <button type="button" onClick={() => setEditing(true)} className="p-1.5 rounded-lg hover:bg-surface" aria-label="تغییر زمان یا مصاحبه‌کننده‌ها">
               <Pencil className="w-4 h-4" />
             </button>
-            <button type="button" onClick={cancel} className="p-1.5 rounded-lg hover:bg-red-50 text-red-800" aria-label="لغو مصاحبه">
+            <button type="button" onClick={cancel} className="p-1.5 rounded-lg hover:bg-danger-50 text-danger-800" aria-label="لغو مصاحبه">
               <Ban className="w-4 h-4" />
             </button>
           </>
@@ -260,7 +260,7 @@ const DecideBox: React.FC<{ applicationId: string; data: ApplicationInterviews }
       </div>
       <div className="flex flex-wrap gap-2">
         {VERDICTS.map((v) => (
-          <button key={v.id} type="button" disabled={busy} onClick={() => decide(v.id)} className={v.id === 'approve' ? primaryButtonClass : `${secondaryButtonClass} ${v.id === 'reject' ? 'text-red-800' : ''}`}>
+          <button key={v.id} type="button" disabled={busy} onClick={() => decide(v.id)} className={v.id === 'approve' ? primaryButtonClass : `${secondaryButtonClass} ${v.id === 'reject' ? 'text-danger-800' : ''}`}>
             {v.label}
           </button>
         ))}

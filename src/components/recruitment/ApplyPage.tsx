@@ -216,7 +216,7 @@ export const ApplyPage: React.FC = () => {
               <li key={f.id} className="flex items-center gap-2 text-sm">
                 <FileText className="w-4 h-4 text-ink-soft shrink-0" />
                 <span className="truncate flex-1">{f.name}</span>
-                <button type="button" onClick={() => remove(f.id)} disabled={busy} aria-label={`حذف ${f.name}`} className="p-1 rounded-lg text-red-700 hover:bg-red-50">
+                <button type="button" onClick={() => remove(f.id)} disabled={busy} aria-label={`حذف ${f.name}`} className="p-1 rounded-lg text-danger-700 hover:bg-danger-50">
                   <Trash2 className="w-4 h-4" />
                 </button>
               </li>

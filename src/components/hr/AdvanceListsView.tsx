@@ -79,7 +79,7 @@ const ApproveBox: React.FC<{ batch: BatchDetail }> = ({ batch }) => {
           .map((r) => {
             const out = r.id in removed;
             return (
-              <li key={r.id} className={`p-2.5 space-y-2 ${out ? 'bg-red-50' : ''}`}>
+              <li key={r.id} className={`p-2.5 space-y-2 ${out ? 'bg-danger-50' : ''}`}>
                 <div className="flex flex-wrap items-center gap-2 text-xs">
                   <span className={`font-bold ${out ? 'line-through text-muted' : 'text-ink'}`}>{r.subject.name}</span>
                   <span className="text-muted">{r.department}</span>
@@ -98,7 +98,7 @@ const ApproveBox: React.FC<{ batch: BatchDetail }> = ({ batch }) => {
                       <Undo2 className="w-3.5 h-3.5" /> برگرداندن
                     </button>
                   ) : (
-                    <button type="button" onClick={() => setRemoved({ ...removed, [r.id]: '' })} className="flex items-center gap-1 font-bold text-red-800 hover:underline">
+                    <button type="button" onClick={() => setRemoved({ ...removed, [r.id]: '' })} className="flex items-center gap-1 font-bold text-danger-800 hover:underline">
                       <X className="w-3.5 h-3.5" /> حذف از فهرست
                     </button>
                   )}

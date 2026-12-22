@@ -15,7 +15,7 @@ const decimal = (value: number | null) => (value === null ? '—' : toPersianDig
 
 const choiceClass = (active: boolean, present: boolean) =>
   `px-2.5 py-1 text-xs font-bold rounded-lg border transition-colors ${
-    active ? (present ? 'bg-emerald-600 border-emerald-600 text-white' : 'bg-red-700 border-red-700 text-white') : 'bg-white border-line-strong text-ink-soft hover:border-red-300'
+    active ? (present ? 'bg-emerald-600 border-emerald-600 text-white' : 'bg-danger-700 border-danger-700 text-white') : 'bg-white border-line-strong text-ink-soft hover:border-red-300'
   }`;
 
 const Spread: React.FC<{ title: string; average: number | null; spread: number[]; total: number }> = ({ title, average, spread, total }) => (
@@ -124,7 +124,7 @@ export const EnrollmentsModal: React.FC<{ training: TrainingProgram; onClose: ()
         onClick={() => setConfirming(r.userId)}
         aria-label={`لغو ثبت‌نام ${r.name}`}
         title="لغو ثبت‌نام"
-        className="p-1.5 text-faint hover:text-red-700 hover:bg-red-50 rounded-lg"
+        className="p-1.5 text-faint hover:text-danger-700 hover:bg-danger-50 rounded-lg"
       >
         <UserMinus className="w-4 h-4" />
       </button>
@@ -218,7 +218,7 @@ export const EnrollmentsModal: React.FC<{ training: TrainingProgram; onClose: ()
                       type="button"
                       onClick={() => saveTrainingMaterials(training.id, training.materials.filter((x) => x.url !== m.url))}
                       aria-label={`حذف ${m.name}`}
-                      className="p-1 text-faint hover:text-red-700 rounded"
+                      className="p-1 text-faint hover:text-danger-700 rounded"
                     >
                       <X className="w-3.5 h-3.5" />
                     </button>

@@ -335,7 +335,7 @@ export const ThanksWall: React.FC<{ fx: EffectsLevel; wallet: Wallet; focusId: s
             title="دیوار هنوز خالی است"
             hint="اولین قدردانی‌ای که «برای همه» فرستاده شود همین‌جا می‌آید. کار خوب یک همکار را دیده‌اید؟"
             action={
-              <button type="button" onClick={() => openGive()} disabled={wallet.left <= 0} className="mt-1 px-4 py-2 bg-brand hover:bg-brand-hover disabled:opacity-50 text-white text-xs font-bold rounded-xl flex items-center gap-1.5">
+              <button type="button" onClick={() => openGive()} disabled={wallet.left <= 0} className="mt-1 px-4 py-2 bg-action hover:bg-action-hover disabled:opacity-50 text-white text-xs font-bold rounded-xl flex items-center gap-1.5">
                 <HandHeart className="w-4 h-4" /> قدردانی کن
               </button>
             }

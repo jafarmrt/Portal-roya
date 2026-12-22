@@ -132,7 +132,7 @@ export function Tabs<T extends string>({ tabs, value, onChange, label }: { tabs:
           aria-selected={value === t.id}
           onClick={() => onChange(t.id)}
           className={`px-4 py-2 text-sm font-bold rounded-full border flex items-center gap-1.5 whitespace-nowrap transition-colors ${
-            value === t.id ? 'bg-brand-deep border-brand-deep text-white' : 'bg-white border-line text-ink-soft hover:border-brand-deep'
+            value === t.id ? 'bg-action border-action text-white' : 'bg-white border-line text-ink-soft hover:border-brand-deep'
           }`}
         >
           {t.label}

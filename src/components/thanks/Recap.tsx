@@ -97,7 +97,7 @@ export const RecapDialog: React.FC<{ recap: Recap; fx: EffectsLevel; onClose: ()
       <RecapCard recap={recap} />
       <p className="mt-4 text-xs text-faint">این کارنامه فقط برای خود شماست. بعداً هم در «گنجینهٔ من» هست.</p>
       <div className="mt-4 flex justify-end">
-        <button type="button" onClick={onClose} className="px-5 py-2 text-xs font-bold text-white bg-brand hover:bg-brand-hover rounded-xl">
+        <button type="button" onClick={onClose} className="px-5 py-2 text-xs font-bold text-white bg-action hover:bg-action-hover rounded-xl">
           ممنون
         </button>
       </div>

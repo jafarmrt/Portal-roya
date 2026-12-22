@@ -72,7 +72,7 @@ const PollCard: React.FC<{ poll: Poll; focused: boolean; open: (kind: 'answer' |
 
       <div className="flex flex-wrap items-center gap-2 mt-auto">
         {waiting && (
-          <button onClick={() => open('answer')} className="px-4 py-2 text-xs font-bold text-white bg-red-700 hover:bg-red-800 rounded-xl flex items-center gap-1.5">
+          <button onClick={() => open('answer')} className="px-4 py-2 text-xs font-bold text-white bg-action hover:bg-action-hover rounded-xl flex items-center gap-1.5">
             <Send className="w-3.5 h-3.5" /> پاسخ دادن
           </button>
         )}
@@ -85,7 +85,7 @@ const PollCard: React.FC<{ poll: Poll; focused: boolean; open: (kind: 'answer' |
           </>
         )}
         {isGuest && poll.isActive && (
-          <button onClick={() => requestLogin('برای شرکت در نظرسنجی وارد پرتال شوید.')} className="px-4 py-2 text-xs font-bold text-white bg-red-700 hover:bg-red-800 rounded-xl">
+          <button onClick={() => requestLogin('برای شرکت در نظرسنجی وارد پرتال شوید.')} className="px-4 py-2 text-xs font-bold text-white bg-action hover:bg-action-hover rounded-xl">
             ورود و شرکت در نظرسنجی
           </button>
         )}
@@ -174,7 +174,7 @@ export const PollsModule: React.FC = () => {
               key={f.value}
               aria-pressed={filter === f.value}
               onClick={() => setFilter(f.value)}
-              className={`px-4 py-2 text-xs font-bold rounded-xl transition-colors ${filter === f.value ? 'bg-brand-strong text-white' : 'text-muted hover:bg-surface'}`}
+              className={`px-4 py-2 text-xs font-bold rounded-xl transition-colors ${filter === f.value ? 'bg-action text-white' : 'text-muted hover:bg-surface'}`}
             >
               {f.label} ({toPersianDigits(count)})
             </button>

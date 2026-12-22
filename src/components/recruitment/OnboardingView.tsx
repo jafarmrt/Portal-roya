@@ -105,7 +105,7 @@ export const OnboardingView: React.FC = () => {
                 <span className="flex-1" />
                 <span className="text-xs text-muted">
                   شروع {formatDate(p.startDate)} · {toPersianDigits(p.progress.done)}/{toPersianDigits(p.progress.total)}
-                  {p.progress.overdue > 0 && <span className="text-red-700 font-bold"> · {toPersianDigits(p.progress.overdue)} عقب</span>}
+                  {p.progress.overdue > 0 && <span className="text-danger-700 font-bold"> · {toPersianDigits(p.progress.overdue)} عقب</span>}
                 </span>
               </button>
             </li>

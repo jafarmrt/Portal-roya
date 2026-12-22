@@ -54,7 +54,7 @@ const ToolButton: React.FC<{ label: string; active?: boolean; disabled?: boolean
     disabled={disabled}
     onMouseDown={(e) => e.preventDefault()}
     onClick={onClick}
-    className={`p-1.5 rounded-lg transition-colors disabled:opacity-30 ${active ? 'bg-red-700 text-white' : 'text-ink-soft hover:bg-line'}`}
+    className={`p-1.5 rounded-lg transition-colors disabled:opacity-30 ${active ? 'bg-action text-white' : 'text-ink-soft hover:bg-line'}`}
   >
     {children}
   </button>

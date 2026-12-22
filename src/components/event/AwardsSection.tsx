@@ -192,7 +192,7 @@ const NomineeRow: React.FC<{ view: EventView; award: EventAward; nominee: AwardN
             type="button"
             onClick={() => void run(() => api.put(`/api/event_awards/${award.id}/vote`, { nomineeId: nominee.id }), 'رأی شما ثبت شد.')}
             aria-pressed={chosen}
-            className={chosen ? `${primaryButtonClass} bg-emerald-700 hover:bg-emerald-800` : secondaryButtonClass}
+            className={chosen ? primaryButtonClass : secondaryButtonClass}
           >
             {chosen ? <Check className="w-4 h-4" /> : null}
             {chosen ? 'رأی من' : 'انتخاب'}
@@ -205,7 +205,7 @@ const NomineeRow: React.FC<{ view: EventView; award: EventAward; nominee: AwardN
               const reason = window.prompt(`چرا «${person?.name ?? ''}» از فهرست برداشته شود؟ (در تاریخچه می‌ماند)`);
               if (reason && reason.trim().length >= 3) void run(() => api.post(`/api/event_awards/${award.id}/nominees/${nominee.id}/remove`, { reason: reason.trim() }), 'از فهرست برداشته شد.');
             }}
-            className="p-2 rounded-xl hover:bg-red-50 text-red-700"
+            className="p-2 rounded-xl hover:bg-danger-50 text-danger-700"
             aria-label={`برداشتن ${person?.name ?? ''} از فهرست`}
           >
             <UserMinus className="w-4 h-4" />

@@ -139,6 +139,6 @@ export const inputClass =
   'w-full p-2.5 border border-line-strong rounded-xl bg-white text-sm focus:border-red-600 focus:ring-2 focus:ring-red-600/20 outline-hidden disabled:opacity-60 disabled:bg-surface';
 export const labelClass = 'block text-xs font-bold text-ink-soft mb-1';
 export const primaryButtonClass =
-  'px-5 py-2 text-xs font-bold text-white bg-red-700 hover:bg-red-800 rounded-xl shadow-sm transition-colors disabled:opacity-50 flex items-center gap-1.5 focus-visible:ring-2 focus-visible:ring-red-500 focus-visible:ring-offset-2';
+  'px-5 py-2 text-xs font-bold text-white bg-action hover:bg-action-hover rounded-xl shadow-sm transition-colors disabled:opacity-50 flex items-center gap-1.5 focus-visible:ring-2 focus-visible:ring-red-500 focus-visible:ring-offset-2';
 export const secondaryButtonClass =
   'px-4 py-2 text-xs font-bold text-ink bg-white hover:bg-surface border border-line-strong rounded-xl transition-colors flex items-center gap-1.5';

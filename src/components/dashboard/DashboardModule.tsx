@@ -277,7 +277,7 @@ export const DashboardModule: React.FC = () => {
                   </span>
                   <button
                     onClick={() => setActiveTab('polls', activePoll.id)}
-                    className="px-5 py-2.5 bg-brand hover:bg-brand-hover text-white text-xs font-bold rounded-xl shadow-md transition-all flex items-center gap-1.5"
+                    className="px-5 py-2.5 bg-action hover:bg-action-hover text-white text-xs font-bold rounded-xl shadow-md transition-all flex items-center gap-1.5"
                   >
                     <span>شرکت در نظرسنجی</span>
                     <ChevronLeft className="w-4 h-4" />
@@ -319,7 +319,7 @@ export const DashboardModule: React.FC = () => {
 
                 <button
                   onClick={() => setActiveTab('training', upcomingTraining.id)}
-                  className="w-full py-2 bg-brand-strong hover:bg-brand-deep text-white text-xs font-bold rounded-xl transition-colors text-center block mt-2"
+                  className="w-full py-2 bg-action hover:bg-action-hover text-white text-xs font-bold rounded-xl transition-colors text-center block mt-2"
                 >
                   مشاهده جزییات و ثبت‌نام
                 </button>

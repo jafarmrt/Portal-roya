@@ -6,7 +6,7 @@ import type { TodoGroup } from '../../../shared/todos';
 // Shared by the dashboard card and the «یادداشت‌های من» page.
 
 export const GROUP_STYLE: Record<TodoGroup, string> = {
-  overdue: 'text-red-700',
+  overdue: 'text-danger-700',
   today: 'text-amber-800',
   week: 'text-sky-800',
   later: 'text-muted',

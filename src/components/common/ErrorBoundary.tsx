@@ -88,7 +88,7 @@ export class ErrorBoundary extends React.Component<Props, State> {
           </p>
           <button
             onClick={() => window.location.reload()}
-            className="w-full py-3 bg-brand text-white font-bold rounded-xl hover:bg-brand-hover transition-colors flex items-center justify-center gap-2"
+            className="w-full py-3 bg-action text-white font-bold rounded-xl hover:bg-action-hover transition-colors flex items-center justify-center gap-2"
           >
             <RefreshCw className="w-4 h-4" /> بارگذاری دوباره
           </button>

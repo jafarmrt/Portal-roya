@@ -303,7 +303,7 @@ const MeetingCard: React.FC<{ m: MeetingView; onEdit: () => void; onPrint: () =>
             type="button"
             disabled={busy}
             onClick={() => window.confirm('این پیش‌نویس حذف شود؟') && void act(() => api.delete(`/api/recruitment/committee-meetings/${m.id}`), 'پیش‌نویس حذف شد.')}
-            className={`${secondaryButtonClass} text-red-800`}
+            className={`${secondaryButtonClass} text-danger-800`}
           >
             <Trash2 className="w-4 h-4" /> حذف
           </button>

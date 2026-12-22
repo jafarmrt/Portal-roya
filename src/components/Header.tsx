@@ -464,7 +464,7 @@ export const Header: React.FC<HeaderProps> = ({ onToggleMobileNav, isMobileNavOp
                 <button
                   type="button"
                   onClick={() => requestLogin()}
-                  className="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-brand-strong hover:bg-brand-deep text-white text-xs font-bold transition-colors cursor-pointer"
+                  className="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-action hover:bg-action-hover text-white text-xs font-bold transition-colors cursor-pointer"
                 >
                   <LogIn className="w-4 h-4" />
                   <span>ورود</span>

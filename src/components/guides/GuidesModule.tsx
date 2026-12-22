@@ -129,7 +129,7 @@ export const GuidesModule: React.FC = () => {
                 key={f.id}
                 aria-pressed={category === f.id}
                 onClick={() => setCategory(f.id)}
-                className={`px-3 py-1.5 rounded-xl text-xs font-bold border ${category === f.id ? 'bg-red-700 text-white border-red-700' : 'bg-white border-line-strong'}`}
+                className={`px-3 py-1.5 rounded-xl text-xs font-bold border ${category === f.id ? 'bg-action text-white border-action' : 'bg-white border-line-strong'}`}
               >
                 {f.label}
               </button>

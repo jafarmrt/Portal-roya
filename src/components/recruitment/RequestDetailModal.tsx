@@ -150,7 +150,7 @@ const DecisionBox: React.FC<{ detail: StaffingRequestDetail; onDone: () => void 
         <button type="button" onClick={() => decide('return')} disabled={busy !== null} className={secondaryButtonClass}>
           <RotateCcw className="w-4 h-4" /> برگشت برای اصلاح
         </button>
-        <button type="button" onClick={() => decide('reject')} disabled={busy !== null} className={`${secondaryButtonClass} text-red-800`}>
+        <button type="button" onClick={() => decide('reject')} disabled={busy !== null} className={`${secondaryButtonClass} text-danger-800`}>
           <XCircle className="w-4 h-4" /> رد
         </button>
       </div>
@@ -273,7 +273,7 @@ export const RequestDetailModal: React.FC<Props> = ({ id, onClose, onEdit, initi
                   role="tab"
                   aria-selected={shownTab === value}
                   onClick={() => setTab(value)}
-                  className={`px-3 py-1.5 rounded-xl text-xs font-bold border ${shownTab === value ? 'bg-brand-deep text-white border-brand-deep' : 'bg-white text-ink border-line-strong hover:bg-surface'}`}
+                  className={`px-3 py-1.5 rounded-xl text-xs font-bold border ${shownTab === value ? 'bg-action text-white border-action' : 'bg-white text-ink border-line-strong hover:bg-surface'}`}
                 >
                   {label}
                   {value === 'plan' && plan?.plan && (

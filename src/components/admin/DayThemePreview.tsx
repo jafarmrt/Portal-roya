@@ -5,7 +5,7 @@ import { ThemeBannerView } from '../dashboard/DayThemeBanner';
 import { ThemeEffect } from '../dashboard/ThemeEffect';
 
 const chipClass = (active: boolean) =>
-  `px-2.5 py-1 rounded-lg text-xs font-bold border transition-colors ${active ? 'bg-red-700 text-white border-red-700' : 'bg-white border-line-strong hover:border-red-300'}`;
+  `px-2.5 py-1 rounded-lg text-xs font-bold border transition-colors ${active ? 'bg-action text-white border-action' : 'bg-white border-line-strong hover:border-red-300'}`;
 
 /** Shows the administrator each day's banner and plays its effect, whatever today is. */
 export const DayThemePreview: React.FC = () => {

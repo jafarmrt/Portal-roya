@@ -117,7 +117,7 @@ export const ReceiptsModal: React.FC<{ item: ReceiptsSource; onClose: () => void
       {receipts && (
         <div className="space-y-4">
           {deadline !== null && (
-            <p className={`text-xs flex items-center gap-1.5 ${deadline < Date.now() ? 'text-red-700 font-bold' : 'text-ink-soft'}`}>
+            <p className={`text-xs flex items-center gap-1.5 ${deadline < Date.now() ? 'text-danger-700 font-bold' : 'text-ink-soft'}`}>
               <AlarmClock className="w-4 h-4" />
               مهلت تأیید: {formatDate(item.ackDeadline!)}
               {deadline < Date.now() && ' (گذشته است)'}
@@ -149,7 +149,7 @@ export const ReceiptsModal: React.FC<{ item: ReceiptsSource; onClose: () => void
                     aria-pressed={department === name}
                     onClick={() => setDepartment(department === name ? ALL : name)}
                     className={`px-2.5 py-1.5 rounded-xl text-xs font-bold border transition-colors ${
-                      department === name ? 'bg-red-700 text-white border-red-700' : g.done < g.total ? 'bg-amber-50 border-amber-200' : 'bg-emerald-50 border-emerald-200'
+                      department === name ? 'bg-action text-white border-action' : g.done < g.total ? 'bg-amber-50 border-amber-200' : 'bg-emerald-50 border-emerald-200'
                     }`}
                   >
                     {name} {toPersianDigits(g.done)}/{toPersianDigits(g.total)}
@@ -180,7 +180,7 @@ export const ReceiptsModal: React.FC<{ item: ReceiptsSource; onClose: () => void
                   role="tab"
                   aria-selected={tab === t}
                   onClick={() => setTab(t)}
-                  className={`px-3 py-1.5 rounded-xl font-bold ${tab === t ? 'bg-red-700 text-white' : 'bg-surface'}`}
+                  className={`px-3 py-1.5 rounded-xl font-bold ${tab === t ? 'bg-action text-white' : 'bg-surface'}`}
                 >
                   {t === 'pending' ? pendingLabel : doneLabel}
                 </button>

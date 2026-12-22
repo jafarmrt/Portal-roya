@@ -46,7 +46,7 @@ function Choice<T extends string>({ label, value, options, onChange, disabled }:
             type="button"
             onClick={() => onChange(o.id)}
             aria-pressed={value === o.id}
-            className={`px-3 py-2 rounded-xl text-xs font-bold border disabled:opacity-60 ${value === o.id ? 'bg-red-700 border-red-700 text-white' : 'bg-white border-line-strong text-ink hover:bg-surface'}`}
+            className={`px-3 py-2 rounded-xl text-xs font-bold border disabled:opacity-60 ${value === o.id ? 'bg-action border-action text-white' : 'bg-white border-line-strong text-ink hover:bg-surface'}`}
           >
             {o.label}
           </button>

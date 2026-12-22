@@ -51,7 +51,7 @@ export const CostRows: React.FC<{
                 <input id={`${id}-cn${i}`} value={c.note} maxLength={SHORT_MAX} onChange={(e) => setCost(i, { note: e.target.value })} className={inputClass} />
               </div>
             </div>
-            <button type="button" onClick={() => onChange(costs.filter((_, j) => j !== i))} className="flex items-center gap-1 text-xs font-bold text-red-800 hover:underline">
+            <button type="button" onClick={() => onChange(costs.filter((_, j) => j !== i))} className="flex items-center gap-1 text-xs font-bold text-danger-800 hover:underline">
               <Trash2 className="w-3.5 h-3.5" /> حذف این هزینه
             </button>
           </li>

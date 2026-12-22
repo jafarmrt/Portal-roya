@@ -19,7 +19,7 @@ import {
 } from '../../../shared/notices';
 
 const chipClass = (active: boolean) =>
-  `px-3 py-1.5 rounded-xl text-xs font-bold border transition-colors ${active ? 'bg-emerald-700 text-white border-emerald-700' : 'bg-white border-line-strong hover:border-emerald-400'}`;
+  `px-3 py-1.5 rounded-xl text-xs font-bold border transition-colors ${active ? 'bg-action text-white border-action' : 'bg-white border-line-strong hover:border-red-300'}`;
 
 /** Writes a notice for «تابلوی اعلانات», or edits one: the text, who it is from, its days and its audience. */
 export const NoticeFormModal: React.FC<{ notice?: ManagedNotice; onClose: () => void; onSaved?: () => void }> = ({ notice, onClose, onSaved }) => {
@@ -167,7 +167,7 @@ export const NoticeFormModal: React.FC<{ notice?: ManagedNotice; onClose: () => 
             </span>
           </label>
           <label className="flex items-start gap-2 cursor-pointer">
-            <input type="checkbox" checked={notify} onChange={(e) => setNotify(e.target.checked)} className="mt-0.5 accent-emerald-700" />
+            <input type="checkbox" checked={notify} onChange={(e) => setNotify(e.target.checked)} className="mt-0.5 accent-red-700" />
             <span>
               <strong>اعلان زنگوله هم برود</strong>
               <span className="block text-xs text-muted">

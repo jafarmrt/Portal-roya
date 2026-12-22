@@ -172,7 +172,7 @@ export const NewsModule: React.FC = () => {
               aria-selected={filter === f.id}
               onClick={() => setFilter(f.id)}
               className={`px-4 py-2 text-xs font-bold rounded-xl whitespace-nowrap transition-all ${
-                filter === f.id ? 'bg-brand text-white' : 'bg-surface hover:bg-line text-ink'
+                filter === f.id ? 'bg-action text-white' : 'bg-surface hover:bg-line text-ink'
               }`}
             >
               {f.label}
@@ -309,7 +309,7 @@ const StatusBadges: React.FC<{ article: NewsItem }> = ({ article }) => (
 const DeadlineBadge: React.FC<{ article: NewsItem }> = ({ article }) => {
   const state = deadlineState(article);
   if (state === 'none') return null;
-  const tone = state === 'open' ? 'bg-white text-amber-900 border border-amber-300' : 'bg-red-700 text-white';
+  const tone = state === 'open' ? 'bg-white text-amber-900 border border-amber-300' : 'bg-danger-700 text-white';
   return (
     <span className={`px-2.5 py-1 text-xs font-bold rounded-full flex items-center gap-1 ${tone}`}>
       <AlarmClock className="w-3 h-3" />
@@ -446,7 +446,7 @@ const ArticleModal: React.FC<ArticleModalProps> = ({ article, isManager, onClose
               onLike();
             }}
             aria-pressed={article.likedByMe}
-            className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-bold transition-colors ${article.likedByMe ? 'bg-brand text-white' : 'bg-white border border-line'}`}
+            className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-bold transition-colors ${article.likedByMe ? 'bg-action text-white' : 'bg-white border border-line'}`}
           >
             <Heart className={`w-4 h-4 ${article.likedByMe ? 'fill-white' : ''}`} />
             <span>پسندیدن{article.likesCount > 0 ? ` (${toPersianDigits(article.likesCount)})` : ''}</span>
@@ -496,7 +496,7 @@ const ArticleModal: React.FC<ArticleModalProps> = ({ article, isManager, onClose
                     <AlertTriangle className="w-4 h-4" /> این بخشنامه نیاز به تأیید مطالعه دارد.
                   </p>
                   {deadline !== 'none' && (
-                    <p className={`text-xs flex items-center gap-1.5 ${deadline === 'open' ? 'text-amber-900' : 'text-red-700 font-bold'}`}>
+                    <p className={`text-xs flex items-center gap-1.5 ${deadline === 'open' ? 'text-amber-900' : 'text-danger-700 font-bold'}`}>
                       <AlarmClock className="w-4 h-4" />
                       {deadline === 'overdue'
                         ? `مهلت تأیید (${formatDate(article.ackDeadline!)}) گذشته است؛ لطفاً هر چه زودتر تأیید کنید.`

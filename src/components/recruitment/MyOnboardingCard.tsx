@@ -58,10 +58,10 @@ export const MyOnboardingCard: React.FC = () => {
         <ul className="space-y-1">
           {tasks.slice(0, 6).map((t) => (
             <li key={t.id}>
-              <button type="button" onClick={() => setOpen(t.planId)} className={`w-full text-right flex items-center gap-2 px-2 py-2 rounded-xl hover:bg-surface ${t.overdue ? 'bg-red-50' : ''}`}>
+              <button type="button" onClick={() => setOpen(t.planId)} className={`w-full text-right flex items-center gap-2 px-2 py-2 rounded-xl hover:bg-surface ${t.overdue ? 'bg-danger-50' : ''}`}>
                 <span className="min-w-0 flex-1">
                   <span className="block text-sm font-bold text-ink truncate">{t.title}</span>
-                  <span className={`block text-xs ${t.overdue ? 'text-red-700 font-bold' : 'text-muted'}`}>
+                  <span className={`block text-xs ${t.overdue ? 'text-danger-700 font-bold' : 'text-muted'}`}>
                     {t.personName} · تا {formatDate(t.dueDate)}
                     {t.overdue && ' · عقب افتاده'}
                   </span>

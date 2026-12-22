@@ -180,7 +180,7 @@ export const JalaliDateInput: React.FC<JalaliDateInputProps> = ({ id, value, onC
                   key={day}
                   type="button"
                   onClick={() => pick(day)}
-                  className={`py-1.5 rounded-lg font-bold ${selected ? 'bg-red-700 text-white' : today ? 'ring-1 ring-red-600 text-red-700' : 'hover:bg-surface'}`}
+                  className={`py-1.5 rounded-lg font-bold ${selected ? 'bg-action text-white' : today ? 'ring-1 ring-red-600 text-red-700' : 'hover:bg-surface'}`}
                 >
                   {toPersianDigits(day)}
                 </button>

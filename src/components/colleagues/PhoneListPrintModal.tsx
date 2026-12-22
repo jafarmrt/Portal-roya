@@ -99,7 +99,7 @@ export const PhoneListPrintModal: React.FC<{ onClose: () => void }> = ({ onClose
       role="radio"
       aria-checked={value === current}
       onClick={() => set(value)}
-      className={`px-3 py-1.5 rounded-xl font-bold border ${value === current ? 'bg-red-700 text-white border-red-700' : 'bg-white border-line-strong'}`}
+      className={`px-3 py-1.5 rounded-xl font-bold border ${value === current ? 'bg-action text-white border-action' : 'bg-white border-line-strong'}`}
     >
       {label}
     </button>

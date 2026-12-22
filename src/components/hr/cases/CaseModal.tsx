@@ -17,7 +17,7 @@ import { CASE_ICONS } from './CaseFormModal';
 const STATUS_STYLES: Record<CaseStatus, string> = {
   pending: 'bg-amber-100 text-amber-900',
   returned: 'bg-orange-100 text-orange-900',
-  rejected: 'bg-red-100 text-red-900',
+  rejected: 'bg-danger-100 text-danger-900',
   cancelled: 'bg-surface-strong text-muted',
   done: 'bg-emerald-100 text-emerald-900',
 };
@@ -178,7 +178,7 @@ const DecisionBox: React.FC<{ detail: CaseDetail }> = ({ detail }) => {
           </button>
         )}
         {def.decisions.includes('reject') && (
-          <button type="button" onClick={() => decide('reject')} disabled={busy} className={`${secondaryButtonClass} text-red-800`}>
+          <button type="button" onClick={() => decide('reject')} disabled={busy} className={`${secondaryButtonClass} text-danger-800`}>
             <XCircle className="w-4 h-4" /> رد
           </button>
         )}
@@ -194,7 +194,7 @@ const CancelBox: React.FC<{ detail: CaseDetail; onDone: () => void }> = ({ detai
   const [busy, setBusy] = useState(false);
   if (!open) {
     return (
-      <button type="button" onClick={() => setOpen(true)} className={`${secondaryButtonClass} text-red-800`}>
+      <button type="button" onClick={() => setOpen(true)} className={`${secondaryButtonClass} text-danger-800`}>
         <Ban className="w-4 h-4" /> لغو فرم
       </button>
     );
@@ -439,7 +439,7 @@ export const CaseModal: React.FC<{ id: string; onClose: () => void; onEdit: (det
           <CaseProgress c={detail} />
         </div>
         {detail.stuck && (
-          <p role="alert" className="flex items-center gap-2 p-3 rounded-xl bg-red-50 text-red-800 text-xs font-bold">
+          <p role="alert" className="flex items-center gap-2 p-3 rounded-xl bg-danger-50 text-danger-800 text-xs font-bold">
             <AlertTriangle className="w-4 h-4 shrink-0" />
             برای این مرحله کسی تعیین نشده است. مدیر اداری و منابع انسانی باید آن را در تنظیمات این بخش تعیین کند.
           </p>

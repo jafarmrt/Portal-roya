@@ -114,7 +114,7 @@ export const PeopleManagement: React.FC = () => {
               aria-selected={view === v.id}
               onClick={() => setView(v.id)}
               className={`px-3.5 py-1.5 text-xs font-semibold rounded-xl whitespace-nowrap transition-all ${
-                view === v.id ? 'bg-brand text-white' : 'bg-surface hover:bg-line text-ink'
+                view === v.id ? 'bg-action text-white' : 'bg-surface hover:bg-line text-ink'
               }`}
             >
               {v.label} <span className="opacity-75">({toPersianDigits(employees.filter(v.test).length)})</span>

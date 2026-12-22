@@ -34,7 +34,7 @@ const STATE_HINTS: Record<FeatureState, string> = {
 };
 
 const chipClass = (active: boolean) =>
-  `px-3 py-1.5 rounded-xl text-xs font-bold border transition-colors ${active ? 'bg-red-700 text-white border-red-700' : 'bg-white border-line-strong hover:border-red-300'}`;
+  `px-3 py-1.5 rounded-xl text-xs font-bold border transition-colors ${active ? 'bg-action text-white border-action' : 'bg-white border-line-strong hover:border-red-300'}`;
 
 /** How to introduce a part that is switched on for everyone. */
 const LaunchModal: React.FC<{ feature: FeatureRow; onClose: () => void; onLaunch: (announce: { badge: boolean; card: boolean; draft: boolean }) => Promise<void> }> = ({
@@ -161,7 +161,7 @@ const PilotGroupEditor: React.FC<{ data: FeatureSettingsData; onSaved: (data: Fe
               return (
                 <span key={id} className="flex items-center gap-1 pl-1.5 pr-2.5 py-1 rounded-xl bg-surface text-xs font-bold">
                   {p ? `${p.firstName} ${p.lastName}` : 'همکار حذف‌شده'}
-                  <button type="button" onClick={() => setUserIds(userIds.filter((x) => x !== id))} aria-label="برداشتن از گروه" className="p-0.5 text-red-700">
+                  <button type="button" onClick={() => setUserIds(userIds.filter((x) => x !== id))} aria-label="برداشتن از گروه" className="p-0.5 text-danger-700">
                     <X className="w-3 h-3" />
                   </button>
                 </span>
