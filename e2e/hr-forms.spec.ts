@@ -64,4 +64,23 @@ test.describe('the form builder', () => {
     await expect(form.getByText('«شرح درخواست» را پر کنید.')).toBeVisible();
     await colleague.close();
   });
+
+  test('a form in code: only its path changes', async ({ page }) => {
+    await page.goto('/#hr/forms');
+    await page.getByRole('button', { name: /درخواست نیرو/ }).first().click();
+    await expect(page.getByRole('heading', { name: 'درخواست نیرو', level: 1 })).toBeVisible();
+    await expect(page.getByText('پرسش‌ها، محاسبه‌ها و کارهای بعد از تأیید آن در خود پرتال نوشته شده است')).toBeVisible();
+    await expect(page.getByRole('tab')).toHaveCount(2);
+    const path = page.getByRole('region', { name: 'مسیر تأیید' });
+    await path.getByRole('button', { name: 'مرحله', exact: true }).click();
+    await path.getByLabel('نام مرحله').fill('نظر مالی');
+    await path.getByLabel('با چه کسی است؟').selectOption('finance');
+    await path.getByLabel('این مرحله برای کدام درخواست‌هاست؟').selectOption({ label: 'فقط اگر «تعداد نیرو»…' });
+    await page.getByRole('button', { name: 'ذخیرهٔ پیش‌نویس' }).click();
+    await expect(page.getByText('پیش‌نویس ذخیره شد.')).toBeVisible();
+    // The draft is thrown away, so the other tests keep the form as it was.
+    await page.getByRole('button', { name: 'دور انداختن پیش‌نویس' }).click();
+    await page.getByRole('dialog').getByRole('button').last().click();
+    await expect(page.getByText('پیش‌نویس کنار گذاشته شد.')).toBeVisible();
+  });
 });

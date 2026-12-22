@@ -1,11 +1,10 @@
-import React, { useId, useState } from 'react';
+import React, { useEffect, useId, useState } from 'react';
 import toast from 'react-hot-toast';
 import { Send, UserPlus } from 'lucide-react';
 import { Modal, inputClass, labelClass, primaryButtonClass, secondaryButtonClass } from '../common/Modal';
 import { api, errorMessage } from '../../lib/api';
 import { toLatinDigits, toPersianDigits } from '../../lib/jalali';
 import {
-  approvalChain,
   COMMENT_MAX,
   GRADES,
   type Grade,
@@ -14,12 +13,9 @@ import {
   ORIGINS,
   type RequestOrigin,
   STAFFING_FORM,
-  STEP_SIGNERS,
-  stepApprovers,
   TEXT_MAX,
 } from '../../../shared/recruitment';
-import { recruitmentChanged, useRecruitmentSettings, type StaffingRequestView } from './recruitmentStore';
-import { useNameOf } from './parts';
+import { type PathPreview, recruitmentChanged, type StaffingRequestView } from './recruitmentStore';
 
 interface Props {
   /** Units this person may ask staff for. */
@@ -33,8 +29,6 @@ interface Props {
 /** «فرم درخواست نیرو» (F-HR-010): sent at once into its approval chain, or corrected and sent again. */
 export const RequestFormModal: React.FC<Props> = ({ departments, request, onClose, onSaved }) => {
   const formId = useId();
-  const nameOf = useNameOf();
-  const { data: settingsView } = useRecruitmentSettings(true);
   const [department, setDepartment] = useState(request?.department ?? (departments.length === 1 ? departments[0] : ''));
   const [jobTitle, setJobTitle] = useState(request?.jobTitle ?? '');
   const [headcount, setHeadcount] = useState(request ? String(request.headcount) : '1');
@@ -48,8 +42,21 @@ export const RequestFormModal: React.FC<Props> = ({ departments, request, onClos
   const count = Number(toLatinDigits(headcount));
   const countOk = Number.isInteger(count) && count >= 1 && count <= HEADCOUNT_MAX;
   const ready = Boolean(department && jobTitle.trim() && reason.trim() && proposedGrade && countOk);
-  // Where the request will go, as the recruitment settings say now.
-  const chain = settingsView && department ? approvalChain(settingsView.settings, department) : [];
+  // Where the request will go, as the form's version and the settings say now.
+  const [path, setPath] = useState<PathPreview | null>(null);
+  const requestId = request?.id;
+  useEffect(() => {
+    if (!department) return;
+    let alive = true;
+    const query = new URLSearchParams({ department, origin, ...(proposedGrade ? { grade: String(proposedGrade) } : {}), ...(countOk ? { headcount: String(count) } : {}), ...(requestId ? { id: requestId } : {}) });
+    api
+      .get<PathPreview>(`/api/recruitment/preview?${query}`)
+      .then((p) => alive && setPath(p))
+      .catch(() => alive && setPath(null));
+    return () => {
+      alive = false;
+    };
+  }, [department, origin, proposedGrade, countOk, count, requestId]);
   const choices = request && !departments.includes(request.department) ? [request.department, ...departments] : departments;
 
   const submit = async (e: React.FormEvent) => {
@@ -167,15 +174,10 @@ export const RequestFormModal: React.FC<Props> = ({ departments, request, onClos
           </div>
         )}
 
-        {settingsView && department && (
+        {department && path && path.steps.length > 0 && (
           <div className="p-3 rounded-xl bg-surface text-xs text-ink-soft leading-relaxed">
             <span className="font-bold text-ink">مسیر تأیید: </span>
-            {chain
-              .map((step) => {
-                const names = stepApprovers(settingsView.settings, step, department).map(nameOf).filter(Boolean);
-                return `${STEP_SIGNERS[step]}${names.length ? ` (${names.join('، ')})` : ' (تعیین نشده)'}`;
-              })
-              .join(' ← ')}
+            {path.steps.map((s) => `${s.signer} (${s.approvers.map((p) => p.name).join('، ') || 'تعیین نشده'})`).join(' ← ')}
           </div>
         )}
       </form>

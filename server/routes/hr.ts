@@ -3,9 +3,7 @@ import { Router } from 'express';
 import { z } from 'zod';
 import { isValidJalaliDate, jalaliToDate, toJalali, toPersianDigits } from '../../shared/jalali.js';
 import {
-  activeDelegations,
   AMOUNT_MAX,
-  AMOUNT_STEPS,
   type AdvanceData,
   type BatchStatus,
   balanceLabel,
@@ -20,19 +18,14 @@ import {
   formatRial,
   HR_DECISIONS,
   HR_FORMS,
-  HR_STEP_SIGNERS,
   type HrAction,
-  hrChain,
   type HrFormId,
   hrNumber,
   type HrSettings,
   hrSettings,
   type HrStatus,
-  type HrStep,
   inProbation,
-  isApprovalStep,
   isListDay,
-  isSettlementStep,
   JALALI_MONTH_RE,
   LIST_DAY_MAX,
   LIST_DAYS_MAX,
@@ -41,17 +34,14 @@ import {
   type MissionData,
   type MissionSettlement,
   missionTotal,
-  MONEY_STEPS,
   nextListDay,
   NOTE_MAX,
   ORG_ROLE_MAX,
   ORG_ROLES,
-  type OrgStructure,
   PROBATION_MONTHS_MAX,
   REFERENCE_MAX,
   REMIND_AFTER_WORKDAYS,
   REMIND_HOUR,
-  SETTLEMENT_REVIEW_STEPS,
   settlementBalance,
   SHORT_MAX,
 } from '../../shared/hrServices.js';
@@ -67,19 +57,45 @@ import {
   plainDigits,
 } from '../../shared/hrInsurance.js';
 import { DEPUTIES_MAX, DEPUTY_TITLE_MAX } from '../../shared/recruitment.js';
+import { CODED_FORM_IDS, CODED_FORMS, isSettlement } from '../../shared/codedForms.js';
+import { inPilotGroup } from '../../shared/features.js';
+import { type CaseFormDef, type CaseStepDef, stepApplies, stepDef } from '../../shared/hrCases.js';
 import { audit } from '../audit.js';
 import { can, type SessionUser } from '../auth.js';
 import { isDayOff } from '../dayWeek.js';
 import { db } from '../db/index.js';
-import { departmentPages, employees, hrBatches, hrEvents, hrRequests, settings } from '../db/schema.js';
+import { employees, hrBatches, hrEvents, hrRequests, settings } from '../db/schema.js';
 import { broadcastChange } from '../events.js';
 import { HttpError, currentUser, newId, parse, route } from '../http.js';
 import { createNotifications } from '../notify.js';
-import { loadOrgStructure, saveOrgStructure } from '../orgStructure.js';
+import { saveOrgStructure } from '../orgStructure.js';
+import { featureConfig } from '../features.js';
+import { activePeople, person, shorten, workdaysBetween } from '../people.js';
+import {
+  currentDef,
+  type Engine,
+  holdersOf,
+  loadEngine,
+  missingSigner,
+  nextStep,
+  type OnItsWay,
+  ownerOf,
+  partsOf,
+  passesItself,
+  type Shape,
+  signerName,
+  signParts,
+  standingFor,
+  standsFor as standsForWhom,
+  stepPeople,
+  stepSigners,
+  stepsFor,
+  waitingOn as engineWaitsOn,
+} from '../processEngine.js';
+import type { FormBook } from '../processForms.js';
 import { fullName } from '../serializers.js';
 import { ensureSettings } from '../settings.js';
 import { caseWaitingItems } from './hrCases.js';
-import { activePeople, type People, person, shorten, workdaysBetween } from './recruitment.js';
 
 // «اداری و منابع انسانی»: the forms colleagues send, their approval chains, and the advance list HR sends
 // to finance. Everyone who sees the part may send its forms; a request is read only by the people it is
@@ -95,23 +111,13 @@ export async function loadHrSettings(): Promise<HrSettings & { lastListReminder?
   return { ...hrSettings(row?.hr), lastListReminder: row?.hr?.lastListReminder, delegations: delegationsOf(row?.hr?.delegations) };
 }
 
-/** Who acts for whom today: each away approver's substitute, if both can still sign in. */
-function substitutesOn(delegations: Delegation[], people: People, today = toJalali(new Date())) {
-  const map = new Map<string, string>();
-  for (const d of activeDelegations(delegations, today)) {
-    if (people.has(d.personId) && people.has(d.substituteId) && d.personId !== d.substituteId) map.set(d.personId, d.substituteId);
-  }
-  return map;
-}
-
 /** What one person may do in this part, worked out once per request. */
-export interface Access {
+export interface Access extends Engine {
+  forms: FormBook;
   viewer: SessionUser;
-  org: OrgStructure;
   hr: HrSettings & { delegations: Delegation[] };
-  people: People;
-  /** Each unit's head (the «مسئول واحد» of its page), if they can still sign in. */
-  heads: Map<string, string>;
+  /** In the pilot group: sends on a form's version in pilot. */
+  pilot: boolean;
   /** «مدیریت اداری و منابع انسانی». */
   manage: boolean;
   hrManager: boolean;
@@ -122,32 +128,23 @@ export interface Access {
   /** Units the person heads, and units under their deputyships. */
   headed: string[];
   deputyOf: string[];
-  /** Today's delegations: the away approver → their substitute. */
-  substitutes: Map<string, string>;
   /** The approvers the viewer stands in for today. */
   standsFor: string[];
 }
 
 export async function accessOf(viewer: SessionUser): Promise<Access> {
-  const [org, hr, people, pages] = await Promise.all([
-    loadOrgStructure(),
-    loadHrSettings(),
-    activePeople(),
-    db.select({ department: departmentPages.department, headId: departmentPages.headId }).from(departmentPages).where(isNotNull(departmentPages.headId)),
-  ]);
-  const heads = new Map(pages.filter((p) => p.headId && people.has(p.headId)).map((p) => [p.department, p.headId!]));
+  const [engine, hr, features] = await Promise.all([loadEngine(), loadHrSettings(), featureConfig()]);
+  const { org, heads, substitutes } = engine;
   const manage = can(viewer, 'hr.manage');
-  const substitutes = substitutesOn(hr.delegations, people);
   const standsFor = [...substitutes.entries()].filter(([, sub]) => sub === viewer.id).map(([person]) => person);
   // A substitute holds the away approver's roles for the days of the delegation.
   const holds = (ids: string[]) => ids.includes(viewer.id) || ids.some((id) => standsFor.includes(id));
   const hrManager = holds(org.hrManagerIds);
   return {
+    ...engine,
     viewer,
-    org,
     hr,
-    people,
-    heads,
+    pilot: inPilotGroup(features, viewer),
     manage,
     hrManager,
     financeManager: holds(org.financeManagerIds),
@@ -155,19 +152,8 @@ export async function accessOf(viewer: SessionUser): Promise<Access> {
     seesAll: manage || hrManager,
     headed: [...heads.entries()].filter(([, id]) => id === viewer.id).map(([d]) => d),
     deputyOf: org.deputies.filter((d) => d.personId === viewer.id).flatMap((d) => d.departments),
-    substitutes,
     standsFor,
   };
-}
-
-/**
- * Whoever the settings name for a step of this request, if they can still sign in, and the substitutes of
- * those away today. The colleague's own steps (receipt, report) are theirs alone.
- */
-function approversOf(access: Access, r: Pick<RequestRow, 'department' | 'subjectId' | 'requesterId'>, step: HrStep): string[] {
-  const direct = directApproversOf(access, r, step);
-  if (step === 'receipt' || step === 'report') return direct;
-  return withSubstitutes(access, direct);
 }
 
 /** The ids with the substitutes of whoever among them is away today. */
@@ -191,49 +177,34 @@ function onBehalf(access: Access, direct: string[]) {
 }
 const withBehalf = (behalf: string, comment = '') => [behalf, comment].filter(Boolean).join(' · ');
 
-function directApproversOf(access: Access, r: Pick<RequestRow, 'department' | 'subjectId' | 'requesterId'>, step: HrStep): string[] {
-  const { org } = access;
-  const ids =
-    step === 'unitHead'
-      ? [access.heads.get(r.department)]
-      : step === 'deputy'
-        ? [org.deputies.find((d) => d.personId && d.departments.includes(r.department))?.personId]
-        : step === 'hr' || step === 'reportHr'
-          ? org.hrManagerIds
-          : step === 'reportHead'
-            ? [access.heads.get(r.department)]
-            : step === 'finance'
-              ? org.financeManagerIds
-              : step === 'payment' || step === 'settle'
-                ? org.paymentIds
-                : // receipt, report: a colleague without a portal account cannot confirm; whoever sent the mission for them does.
-                  [reporterOf(access, r)];
-  return [...new Set(ids.filter((id): id is string => Boolean(id) && access.people.has(id!)))];
+type PathRow = Pick<RequestRow, 'form' | 'formVersion' | 'department' | 'subjectId' | 'requesterId' | 'amount' | 'data' | 'paidAt'>;
+
+/** A request's path as the engine reads it: whose it is, and the answers a condition may look at. */
+function pathOf(r: PathRow): Shape {
+  const { fromDate, toDate, dependents } = r.data as Partial<MissionData & InsuranceData>;
+  const [from, to] = [fromDate, toDate].map((d) => (d ? jalaliToDate(d) : null));
+  return {
+    form: r.form,
+    formVersion: r.formVersion,
+    department: r.department,
+    subjectId: r.subjectId,
+    requesterId: r.requesterId,
+    data: {
+      amount: r.amount,
+      // Nothing to settle when it is zero; not known (null) until the trip's costs are reported.
+      balance: balanceOf(r),
+      days: from && to ? Math.round((to.getTime() - from.getTime()) / 86_400_000) + 1 : null,
+      people: dependents?.length ?? 0,
+    },
+  };
 }
+const shapeOf = (r: RequestRow): OnItsWay => ({ ...pathOf(r), status: r.status, steps: r.steps, stepIndex: r.stepIndex, signatures: r.signatures });
 
-/** Whoever confirms the advance and reports the trip's costs: the colleague, or the sender for one without an account. */
-const reporterOf = (access: Access, r: Pick<RequestRow, 'subjectId' | 'requesterId'>) => (r.subjectId && access.people.has(r.subjectId) ? r.subjectId : r.requesterId);
-
-/**
- * Who signs a step: nobody approves a request they sent or that is for them. The settlement checks the costs
- * the colleague reported, so there only the one who reported them is left out (a unit head who sent the
- * mission for a colleague still checks the colleague's costs).
- */
-function signersOf(access: Access, r: Pick<RequestRow, 'department' | 'subjectId' | 'requesterId'>, step: HrStep) {
-  const approvers = approversOf(access, r, step);
-  if (!isApprovalStep(step)) return approvers;
-  if (isSettlementStep(step)) return approvers.filter((id) => id !== reporterOf(access, r) && id !== r.subjectId);
-  return approvers.filter((id) => id !== r.requesterId && id !== r.subjectId);
-}
-
-/** An approval step whose only approvers are the requester or the person it is for passes on to the next one. */
-function passesItself(access: Access, r: Pick<RequestRow, 'department' | 'subjectId' | 'requesterId'>, step: HrStep) {
-  if (!isApprovalStep(step)) return false;
-  const approvers = approversOf(access, r, step);
-  return approvers.length > 0 && signersOf(access, r, step).length === 0;
-}
-
-const currentStep = (r: Pick<RequestRow, 'status' | 'steps' | 'stepIndex'>): HrStep | null => (r.status === 'pending' ? (r.steps[r.stepIndex] ?? null) : null);
+const defOf = (access: Pick<Access, 'forms'>, r: Pick<RequestRow, 'form' | 'formVersion'>) => access.forms.of(r);
+const currentStep = (access: Pick<Access, 'forms'>, r: RequestRow) => currentDef(access, r);
+const inSettlement = (access: Pick<Access, 'forms'>, r: RequestRow, step: CaseStepDef) => isSettlement(defOf(access, r), step.key);
+/** Everyone who holds a step, the parts of one signed by several people included. */
+const whoOf = (step: CaseStepDef) => (step.parts ? step.parts.flatMap((p) => p.who) : step.who);
 
 /** Whether a mission's last day is behind (its return date, Jalali); the settlement report is asked for after it. */
 const tripOver = (r: Pick<RequestRow, 'data'>, today = toJalali(new Date())) => {
@@ -242,11 +213,7 @@ const tripOver = (r: Pick<RequestRow, 'data'>, today = toJalali(new Date())) => 
 };
 
 /** Who the request waits on now: the signers of its step, or its requester when it came back for correction. */
-function waitingOn(access: Access, r: RequestRow): string[] {
-  if (r.status === 'returned') return r.requesterId && access.people.has(r.requesterId) ? [r.requesterId] : [];
-  const step = currentStep(r);
-  return step ? signersOf(access, r, step) : [];
-}
+const waitingOn = (access: Engine, r: RequestRow) => engineWaitsOn(access, shapeOf(r));
 
 /** The settlement a mission's colleague reported after the trip, if they have. */
 const settlementOf = (r: Pick<RequestRow, 'form'> & { data?: RequestRow['data'] }) =>
@@ -262,13 +229,6 @@ const balanceOf = (r: MoneyShape) => {
   return settlement ? settlementBalance(settlement.approvedTotal, advancePaid(r)) : null;
 };
 
-/**
- * A money step of a request with no money is passed over, and so is the final settlement when the approved
- * costs equal the advance (nothing to pay or return).
- */
-const skipped = (r: MoneyShape, step: HrStep) =>
-  (MONEY_STEPS.includes(step) && r.amount <= 0) || (step === 'settle' && balanceOf(r) === 0);
-
 const isMine = (access: Access, r: Pick<RequestRow, 'requesterId' | 'subjectId'>) => r.requesterId === access.viewer.id || r.subjectId === access.viewer.id;
 
 /**
@@ -280,7 +240,15 @@ function sees(access: Access, r: RequestRow, acted: Set<string>) {
   const me = access.viewer.id;
   // The steps it got to: all of them once it is through, up to the one it stopped at otherwise.
   const reached = r.status === 'approved' || r.status === 'done' ? r.steps : r.steps.slice(0, r.stepIndex + 1);
-  if (reached.some((step) => step !== 'receipt' && step !== 'report' && approversOf(access, r, step).includes(me))) return true;
+  const def = defOf(access, r);
+  const shape = pathOf(r);
+  if (
+    reached.some((key) => {
+      const step = stepDef(def, key);
+      return step && stepApplies(def, step, shape.data) && stepPeople(access, shape, step).includes(me);
+    })
+  )
+    return true;
   return Boolean(r.batchId) && (access.financeManager || access.payer);
 }
 
@@ -295,7 +263,7 @@ async function actedOn(viewerId: string) {
 const daysSince = (from: Date, now = new Date()) => Math.max(0, Math.floor((now.getTime() - from.getTime()) / 86_400_000));
 
 /** Who finished a step of a request and on which day, for the tracker of «درخواست‌های من». */
-type StepMarks = Map<string, Map<HrStep, { by: string; at: string }>>;
+type StepMarks = Map<string, Map<string, { by: string; at: string }>>;
 const STEP_DONE_ACTIONS: HrAction[] = ['approved', 'auto_approved', 'paid', 'received', 'reported', 'settled'];
 
 /** The last time each step of these requests was done (a step done again after a return counts once more). */
@@ -310,22 +278,23 @@ async function stepMarksOf(ids: string[]): Promise<StepMarks> {
   for (const e of rows) {
     if (!e.step) continue;
     const own = marks.get(e.recordId) ?? new Map();
-    own.set(e.step, { by: e.actorName, at: toJalali(e.createdAt) });
+    own.set(e.step.split(':')[0], { by: e.actorName, at: toJalali(e.createdAt) });
     marks.set(e.recordId, own);
   }
   return marks;
 }
 
 function serialize(r: RequestRow, access: Access, batches: Map<string, BatchRow>, now = new Date(), marks?: StepMarks) {
-  const step = currentStep(r);
+  const def = defOf(access, r);
+  const shape = pathOf(r);
+  const step = currentStep(access, r);
   const waiting = waitingOn(access, r);
   // A substitute is named with whose place they take: «… (جانشین …)».
-  const named = (id: string, s: HrStep) => {
+  const named = (id: string, s: CaseStepDef) => {
     const p = person(access.people, id);
     if (!p) return null;
-    const direct = directApproversOf(access, r, s);
-    const forWhom = direct.includes(id) ? [] : direct.filter((d) => access.substitutes.get(d) === id);
-    return forWhom.length ? { ...p, for: forWhom.map((d) => person(access.people, d)?.name ?? '').join('، ') } : p;
+    const away = standsForWhom(access, id, shape, whoOf(s));
+    return away.length ? { ...p, for: away.map((d) => person(access.people, d)?.name ?? '').join('، ') } : p;
   };
   const batch = r.batchId ? batches.get(r.batchId) : undefined;
   const finished = r.status === 'approved' || r.status === 'done';
@@ -341,17 +310,27 @@ function serialize(r: RequestRow, access: Access, batches: Map<string, BatchRow>
     requestedAmount: r.requestedAmount,
     amount: r.amount,
     status: r.status,
-    steps: r.steps.map((s, i) => {
-      const state = skipped(r, s) ? 'skipped' : finished || i < r.stepIndex ? 'done' : i === r.stepIndex && r.status === 'pending' ? 'current' : 'later';
-      const done = state === 'done' ? marks?.get(r.id)?.get(s) : undefined;
+    steps: r.steps.map((key, i) => {
+      const s = stepDef(def, key)!;
+      const state = !stepApplies(def, s, shape.data) ? 'skipped' : finished || i < r.stepIndex ? 'done' : i === r.stepIndex && r.status === 'pending' ? 'current' : 'later';
+      const done = state === 'done' ? marks?.get(r.id)?.get(key) : undefined;
+      const parts = partsOf(access, shape, s);
       return {
-        step: s,
+        step: key,
+        label: s.label,
+        signer: s.signer,
+        /** A job of its own (paying, receiving, the trip's report, settling), or an approval. */
+        task: s.task ?? null,
+        settlement: isSettlement(def, key),
+        setsAmount: s.sets === 'amount',
+        hint: s.hint ?? '',
+        approveLabel: s.approveLabel ?? '',
         state,
-        approvers: (isApprovalStep(s) ? signersOf(access, r, s) : approversOf(access, r, s)).map((id) => named(id, s)!),
+        approvers: [...new Set(parts ? parts.flatMap((p) => p.signers) : stepSigners(access, shape, s))].map((id) => named(id, s)!),
         ...(done ? { doneBy: done.by, doneAt: done.at } : {}),
       };
     }),
-    currentStep: step,
+    currentStep: step?.key ?? null,
     stepSince: r.stepSince.toISOString(),
     waitingOn: step ? waiting.map((id) => named(id, step)).filter(Boolean) : waiting.map((id) => person(access.people, id)).filter(Boolean),
     waitingOnMe: waiting.includes(access.viewer.id),
@@ -376,23 +355,26 @@ function serialize(r: RequestRow, access: Access, batches: Map<string, BatchRow>
 
 /** What the viewer may do with a request, beyond reading it. */
 function allowed(access: Access, r: RequestRow) {
-  const step = currentStep(r);
+  const step = currentStep(access, r);
   const waitsOnMe = waitingOn(access, r).includes(access.viewer.id);
   const mine = r.requesterId === access.viewer.id;
   // Once money went out (or the costs were reported) a mission is not cancelled: it is settled, with a report
   // of no costs if the trip did not happen.
-  const settling = Boolean(step && isSettlementStep(step) && step !== 'report');
+  const settlement = Boolean(step && inSettlement(access, r, step));
+  const settling = settlement && step?.task !== 'report';
+  const decide = Boolean(step && !step.task && waitsOnMe);
   const cancellable =
     ((r.status === 'pending' || r.status === 'returned') && !r.paidAt && !settling) || (r.form === 'advance' && r.status === 'approved' && !r.batchId);
   return {
-    decide: Boolean(step && isApprovalStep(step) && waitsOnMe),
-    setAmount: Boolean(step && waitsOnMe && AMOUNT_STEPS[r.form].includes(step)),
+    decide,
+    decisions: decide ? step!.decisions : [],
+    setAmount: decide && !settlement && step!.sets === 'amount',
     /** Lower the approved costs of the settlement. */
-    setApproved: Boolean(step && waitsOnMe && SETTLEMENT_REVIEW_STEPS.includes(step)),
-    pay: step === 'payment' && waitsOnMe,
-    receive: step === 'receipt' && waitsOnMe,
-    report: step === 'report' && waitsOnMe,
-    settle: step === 'settle' && waitsOnMe,
+    setApproved: decide && settlement && step!.sets === 'amount',
+    pay: step?.task === 'pay' && waitsOnMe,
+    receive: step?.task === 'receive' && waitsOnMe,
+    report: step?.task === 'report' && waitsOnMe,
+    settle: step?.task === 'settle' && waitsOnMe,
     edit: r.status === 'returned' && mine,
     cancel: cancellable && (mine || access.manage),
   };
@@ -422,7 +404,7 @@ async function addEvent(
   recordId: string,
   actor: Pick<SessionUser, 'id' | 'firstName' | 'lastName' | 'position'>,
   action: HrAction,
-  extra: { step?: HrStep | null; comment?: string; amount?: number | null } = {},
+  extra: { step?: string | null; comment?: string; amount?: number | null } = {},
 ) {
   await db.insert(hrEvents).values({
     recordType,
@@ -459,27 +441,18 @@ async function enterStep(
   access: Access,
   expected: { status: HrStatus; stepIndex: number },
   extra: Partial<RequestRow> = {},
-  lead?: { action: HrAction; step?: HrStep | null; comment?: string; amount?: number | null },
+  lead?: { action: HrAction; step?: string | null; comment?: string; amount?: number | null },
 ) {
   const next = { ...r, ...extra };
-  let i = index;
-  const passed: HrStep[] = [];
-  while (i < next.steps.length) {
-    const step = next.steps[i];
-    if (skipped(next, step)) i++;
-    else if (passesItself(access, next, step)) {
-      passed.push(step);
-      i++;
-    } else break;
-  }
-  const done = i >= next.steps.length;
+  const { index: i, done, passed, signatures } = nextStep(access, { ...pathOf(next), steps: next.steps }, index, actor);
   const now = new Date();
   const [moved] = await db
     .update(hrRequests)
     .set({
       ...extra,
       status: done ? (next.form === 'advance' ? 'approved' : 'done') : 'pending',
-      stepIndex: done ? next.steps.length : i,
+      stepIndex: i,
+      signatures,
       stepSince: now,
       remindedAt: null,
       updatedAt: now,
@@ -489,10 +462,10 @@ async function enterStep(
   if (!moved) throw conflict();
   if (lead) {
     // A substitute's signature says whose place they took.
-    const behalf = lead.step && lead.step !== 'receipt' && lead.step !== 'report' ? onBehalf(access, directApproversOf(access, r, lead.step)) : '';
-    await addEvent('request', moved.id, actor, lead.action, { ...lead, comment: withBehalf(behalf, lead.comment) });
+    const by = lead.step ? stepDef(defOf(access, r), lead.step) : undefined;
+    await addEvent('request', moved.id, actor, lead.action, { ...lead, comment: withBehalf(by ? standingFor(access, actor.id, pathOf(r), by.who) : '', lead.comment) });
   }
-  for (const step of passed) await addEvent('request', moved.id, actor, 'auto_approved', { step });
+  for (const p of passed) if (p.how === 'self') await addEvent('request', moved.id, actor, 'auto_approved', { step: p.key });
   return moved;
 }
 
@@ -523,16 +496,16 @@ async function announce(r: RequestRow, actor: SessionUser, access: Access) {
     );
     return;
   }
-  const step = currentStep(r);
+  const step = currentStep(access, r);
   if (!step) return;
   const waiting = waitingOn(access, r);
-  if (step === 'report') {
+  if (step.task === 'report') {
     // Asked for once the trip is over; before that the reminders wait for the return date.
     if (!tripOver(r)) return;
     await tell(waiting, r.id, 'گزارش تسویهٔ مأموریت را بفرستید', `هزینه‌های واقعی ${titleOf(r)} را با مستندهایشان بنویسید تا مأموریت تسویه شود.`, actor.id);
     return;
   }
-  if (step === 'settle') {
+  if (step.task === 'settle') {
     await tell(
       waiting,
       r.id,
@@ -543,7 +516,7 @@ async function announce(r: RequestRow, actor: SessionUser, access: Access) {
     );
     return;
   }
-  if (step === 'reportHead' || step === 'reportHr') {
+  if (inSettlement(access, r, step)) {
     const settlement = settlementOf(r);
     await tell(
       waiting,
@@ -555,15 +528,15 @@ async function announce(r: RequestRow, actor: SessionUser, access: Access) {
     );
     return;
   }
-  if (step === 'receipt') {
+  if (step.task === 'receive') {
     await tell(waiting, r.id, 'مساعدهٔ مأموریت پرداخت شد', `مبلغ ${formatRial(r.amount)} ریال برای ${titleOf(r)} پرداخت شد. وقتی آن را گرفتید «دریافت شد» را بزنید.`);
     return;
   }
   await tell(
     waiting,
     r.id,
-    step === 'payment' ? `منتظر پرداخت: ${label} ${r.subjectName}` : `منتظر تأیید شما: ${label} ${r.subjectName}`,
-    step === 'payment'
+    step.task === 'pay' ? `منتظر پرداخت: ${label} ${r.subjectName}` : `منتظر تأیید شما: ${label} ${r.subjectName}`,
+    step.task === 'pay'
       ? `مساعدهٔ ${titleOf(r)} به مبلغ ${formatRial(r.amount)} ریال برای پرداخت تأیید شد. بعد از پرداخت، «پرداخت شد» را با شمارهٔ سند بزنید.`
       : `${r.requesterName} درخواست ${titleOf(r)} را فرستاده است. برای تأیید، برگشت یا رد، «اداری و منابع انسانی» را باز کنید.`,
     actor.id,
@@ -571,17 +544,13 @@ async function announce(r: RequestRow, actor: SessionUser, access: Access) {
   );
 }
 
-/** The role a step needs, as the settings name it. */
-const STEP_ROLE_LABELS: Record<HrStep, string> = {
+/** The roles of the steps these forms came with, as «ساختار سازمانی» names them. */
+const ROLE_NAMES: Record<string, string> = {
   unitHead: 'مسئول واحد',
-  deputy: 'معاونت',
   hr: 'مدیر اداری و منابع انسانی',
-  finance: 'مدیر مالی',
-  payment: 'ثبت پرداخت در مالی',
-  receipt: 'دریافت‌کننده',
-  report: 'گزارش مأمور',
   reportHead: 'مسئول واحد',
   reportHr: 'مدیر اداری و منابع انسانی',
+  payment: 'ثبت پرداخت در مالی',
   settle: 'ثبت پرداخت در مالی',
 };
 
@@ -590,16 +559,25 @@ const STEP_ROLE_LABELS: Record<HrStep, string> = {
  * nobody, and the final settlement of a mission without an advance may never be needed (when it is stuck,
  * the request shows it so the settings are fixed).
  */
-function requireApprovers(access: Access, r: Pick<RequestRow, 'form' | 'department' | 'subjectId' | 'requesterId' | 'steps' | 'amount'>) {
-  const needed = r.steps.filter((s) => s !== 'receipt' && s !== 'report' && !(s === 'settle' && r.amount <= 0) && !skipped(r, s));
+function requireApprovers(access: Access, r: PathRow & Pick<RequestRow, 'steps'>) {
+  const shape = pathOf(r);
+  const def = defOf(access, r);
+  const missing = missingSigner(access, { ...shape, steps: r.steps.filter((key) => r.amount > 0 || stepDef(def, key)?.task !== 'settle') });
+  let name = missing && (ROLE_NAMES[missing.step.key] ?? missing.name);
   // An advance goes to finance in the list, so finance must be there too.
-  if (r.form === 'advance') needed.push('finance', 'payment');
-  for (const step of needed) {
-    if (approversOf(access, r, step).length === 0) {
-      throw new HttpError(400, `در «ساختار سازمانی» برای «${STEP_ROLE_LABELS[step]}» کسی تعیین نشده است. لطفاً به منابع انسانی خبر دهید.`);
-    }
+  if (!name && r.form === 'advance') {
+    const nobody = (['finance', 'payment'] as const).find((who) => holdersOf(access, shape, [who]).length === 0);
+    if (nobody) name = nobody === 'finance' ? 'مدیر مالی' : ROLE_NAMES.payment;
   }
+  if (name) throw new HttpError(400, `در «ساختار سازمانی» برای «${name}» کسی تعیین نشده است. لطفاً به منابع انسانی خبر دهید.`);
 }
+
+/** The version of a form a new request is sent on; none while it is switched off in the form builder. */
+function startable(access: Access, form: HrFormId): { version: number | null; def: CaseFormDef } | null {
+  return CODED_FORM_IDS.includes(form) ? access.forms.startable(form, access.pilot) : { version: null, def: CODED_FORMS[form] };
+}
+const SWITCHED_OFF = 'این فرم فعلاً خاموش است و درخواست تازه نمی‌گیرد.';
+const switchedOff = (access: Access, form: HrFormId) => (startable(access, form) ? null : SWITCHED_OFF);
 
 // ——— The forms' fields ———
 
@@ -808,9 +786,9 @@ async function waitingItems(access: Access) {
   const items: { id: string; kind: 'request' | 'batch'; title: string; detail: string; since: string; returned: boolean }[] = [];
   for (const r of open) {
     if (!waitingOn(access, r).includes(access.viewer.id)) continue;
-    const step = currentStep(r);
+    const step = currentStep(access, r);
     // The settlement report waits on nobody while the colleague is still on the trip.
-    if (step === 'report' && !tripOver(r)) continue;
+    if (step?.task === 'report' && !tripOver(r)) continue;
     items.push({
       id: r.id,
       kind: 'request',
@@ -818,15 +796,15 @@ async function waitingItems(access: Access) {
       detail:
         r.status === 'returned'
           ? 'برگشت برای اصلاح'
-          : step === 'receipt'
+          : step?.task === 'receive'
             ? 'تأیید دریافت مساعده'
-            : step === 'payment'
+            : step?.task === 'pay'
               ? 'منتظر پرداخت'
-              : step === 'report'
+              : step?.task === 'report'
                 ? 'گزارش تسویهٔ مأموریت'
-                : step === 'settle'
+                : step?.task === 'settle'
                   ? 'منتظر تسویهٔ نهایی'
-                  : step === 'reportHead' || step === 'reportHr'
+                  : step && inSettlement(access, r, step)
                     ? 'تأیید هزینه‌های مأموریت'
                     : 'منتظر تأیید شما',
       since: r.stepSince.toISOString(),
@@ -851,7 +829,7 @@ async function waitingItems(access: Access) {
 }
 
 /** Who a list waits on: the finance manager to approve it, then finance to pay it. */
-function batchWaitingOn(access: Access, b: Pick<BatchRow, 'status'>) {
+function batchWaitingOn(access: Pick<Access, 'org' | 'people' | 'substitutes'>, b: Pick<BatchRow, 'status'>) {
   const ids = b.status === 'finance' ? access.org.financeManagerIds : b.status === 'payment' ? access.org.paymentIds : [];
   return withSubstitutes(access, ids.filter((id) => access.people.has(id)));
 }
@@ -893,9 +871,9 @@ hrRouter.get(
       waiting: items.length,
       items: items.slice(0, 20),
       forms: {
-        advance: { blocked: advanceBlocked(access, viewer) ?? (await advanceWaiting(viewer.id)) },
-        mission: { blocked: null },
-        insurance: { blocked: await insuranceWaiting(viewer.id) },
+        advance: { blocked: switchedOff(access, 'advance') ?? advanceBlocked(access, viewer) ?? (await advanceWaiting(viewer.id)) },
+        mission: { blocked: switchedOff(access, 'mission') },
+        insurance: { blocked: switchedOff(access, 'insurance') ?? (await insuranceWaiting(viewer.id)) },
       },
       insurancePlans: access.hr.insurancePlans,
       fileFor: fileForDepartments(access, portal.departments),
@@ -938,6 +916,7 @@ hrRouter.get(
       events: events.map((e) => ({
         id: e.id,
         step: e.step,
+        signer: signerName(access, r, e.step),
         action: e.action,
         actorName: e.actorName,
         actorPosition: e.actorPosition,
@@ -959,14 +938,25 @@ hrRouter.get(
     const subjectId = typeof req.query.subjectId === 'string' && req.query.subjectId ? req.query.subjectId : access.viewer.id;
     const [subject] = await db.select().from(employees).where(eq(employees.id, subjectId));
     if (!subject) throw new HttpError(404, 'همکار پیدا نشد.');
-    const shape = { form, department: subject.department, subjectId: subject.id, requesterId: access.viewer.id } as const;
-    const steps = hrChain(form, access.org, subject.department, access.heads.has(subject.department));
+    // The amount is not written yet: the steps that hang on it are shown, and the form says so.
+    const current = startable(access, form);
+    if (!current) return void res.json({ steps: [] });
+    const amount = Number(req.query.amount) || 0;
+    const shape = pathOf({ form, formVersion: current.version, department: subject.department, subjectId: subject.id, requesterId: access.viewer.id, amount, data: {}, paidAt: null });
     res.json({
-      steps: steps.map((step) => ({
-        step,
-        approvers: (isApprovalStep(step) ? signersOf(access, shape, step) : approversOf(access, shape, step)).map((id) => person(access.people, id)!),
-        passes: passesItself(access, shape, step),
-      })),
+      steps: stepsFor(access, shape).map((key) => {
+        const s = stepDef(current.def, key)!;
+        const parts = partsOf(access, shape, s);
+        return {
+          step: key,
+          label: s.label,
+          task: s.task ?? null,
+          settlement: isSettlement(current.def, key),
+          approvers: [...new Set(parts ? parts.flatMap((p) => p.signers) : stepSigners(access, shape, s))].map((id) => person(access.people, id)!),
+          passes: passesItself(access, shape, s) === 'self',
+          when: s.when ?? null,
+        };
+      }),
     });
   }),
 );
@@ -977,13 +967,23 @@ hrRouter.post(
     const viewer = currentUser(req);
     const input = parse(formSchema, req.body);
     const access = await accessOf(viewer);
+    const current = startable(access, input.form);
+    if (!current) throw new HttpError(400, SWITCHED_OFF);
     const built = await build(access, input);
-    const steps = hrChain(input.form, access.org, built.subject.department, access.heads.has(built.subject.department));
-    const shape = { form: input.form, department: built.subject.department, subjectId: built.subject.id, requesterId: viewer.id, steps, amount: built.amount };
-    requireApprovers(access, shape);
+    const unsent = {
+      form: input.form,
+      formVersion: current.version,
+      department: built.subject.department,
+      subjectId: built.subject.id,
+      requesterId: viewer.id,
+      amount: built.amount,
+      data: built.data as unknown as Record<string, unknown>,
+      paidAt: null,
+    };
+    const steps = stepsFor(access, pathOf(unsent));
+    requireApprovers(access, { ...unsent, steps });
     const now = new Date();
     const year = toJalali(now, 'jYYYY');
-    const info = HR_FORMS[input.form];
     let created: RequestRow | undefined;
     // Two requests sent in the same moment could take the same number; the second simply takes the next.
     for (let attempt = 0; attempt < 5 && !created; attempt++) {
@@ -1007,8 +1007,9 @@ hrRouter.post(
             amount: built.amount,
             steps,
             stepIndex: 0,
-            formCode: info.code,
-            formRevision: info.revision,
+            formVersion: current.version,
+            formCode: current.def.code,
+            formRevision: current.def.revision,
           })
           .returning();
       } catch (err) {
@@ -1035,7 +1036,6 @@ hrRouter.put(
     if (!allowed(access, r).edit) throw new HttpError(400, 'فقط درخواستی که برای اصلاح برگشته است ویرایش و دوباره فرستاده می‌شود.');
     if (input.form !== r.form) throw new HttpError(400, 'نوع فرم عوض نمی‌شود.');
     const built = await build(access, input, r);
-    const steps = hrChain(r.form, access.org, built.subject.department, access.heads.has(built.subject.department));
     const fields: Partial<RequestRow> = {
       subjectId: built.subject.id,
       subjectName: fullName(built.subject),
@@ -1045,8 +1045,9 @@ hrRouter.put(
       data: built.data as unknown as Record<string, unknown>,
       requestedAmount: built.amount,
       amount: built.amount,
-      steps,
     };
+    // The version it was first sent on, with the steps its unit has now.
+    fields.steps = stepsFor(access, pathOf({ ...r, ...fields } as RequestRow));
     requireApprovers(access, { ...r, ...fields } as RequestRow);
     const moved = await enterStep(r, 0, viewer, access, { status: 'returned', stepIndex: r.stepIndex }, fields, { action: 'resubmitted', comment: input.comment, amount: built.amount });
     await announce(moved, viewer, access);
@@ -1055,46 +1056,64 @@ hrRouter.put(
   }),
 );
 
+/**
+ * Signs a step and moves the request on. Where several people sign, it stays until the last of them has.
+ */
+async function approve(access: Access, r: RequestRow, step: CaseStepDef, comment: string, extra: Partial<RequestRow> = {}, amount: number | null = null) {
+  const viewer = access.viewer;
+  const parts = partsOf(access, pathOf(r), step);
+  let from = r;
+  if (parts) {
+    const mine = signParts(access, shapeOf(r), step, parts, viewer, comment);
+    const add = Object.fromEntries(mine.map((p) => [p.key, p.signature]));
+    const [row] = await db
+      .update(hrRequests)
+      .set({ signatures: sql`${hrRequests.signatures} || ${JSON.stringify(add)}::jsonb`, updatedAt: new Date() })
+      .where(and(eq(hrRequests.id, r.id), eq(hrRequests.status, 'pending'), eq(hrRequests.stepIndex, r.stepIndex)))
+      .returning();
+    if (!row) throw conflict();
+    for (const p of mine) await addEvent('request', r.id, viewer, 'approved', { step: step.everyone ? step.key : `${step.key}:${p.key}`, comment: p.comment });
+    if (!parts.every((p) => row.signatures[p.key])) return row;
+    from = row;
+  }
+  const lead = parts ? undefined : { action: 'approved' as const, step: step.key, comment, amount };
+  const moved = await enterStep(from, r.stepIndex + 1, viewer, access, { status: 'pending', stepIndex: r.stepIndex }, extra, lead);
+  await announce(moved, viewer, access);
+  return moved;
+}
+
 /** An approval: approve (with the amount where this step may change it), return for correction, or reject. */
 async function decide(access: Access, r: RequestRow, input: z.infer<typeof decisionSchema>) {
   const viewer = access.viewer;
-  const step = currentStep(r);
+  const step = currentStep(access, r);
   const can = allowed(access, r);
   if (!step || !can.decide) throw new HttpError(403, 'این درخواست الان منتظر تصمیم شما نیست.');
+  const settling = inSettlement(access, r, step);
+  if (!settling && !step.decisions.includes(input.decision)) throw new HttpError(400, 'این تصمیم در این مرحله نیست.');
   if (input.decision !== 'approve' && !input.comment) {
     throw new HttpError(400, input.decision === 'reject' ? 'علت رد را بنویسید.' : 'بنویسید چه چیزی باید اصلاح شود.');
   }
-  if (isSettlementStep(step)) return decideSettlement(access, r, step, input);
+  if (settling) return decideSettlement(access, r, step, input);
   if (input.decision === 'approve') {
     const changed = input.amount !== undefined && input.amount !== r.amount;
     if (changed && !can.setAmount) throw new HttpError(403, 'در این مرحله مبلغ عوض نمی‌شود.');
     if (changed && r.form === 'advance' && input.amount! <= 0) throw new HttpError(400, 'مبلغ مساعده باید بیشتر از صفر باشد. برای نپذیرفتن، درخواست را رد کنید.');
     const amount = changed ? input.amount! : r.amount;
-    const moved = await enterStep(
-      r,
-      r.stepIndex + 1,
-      viewer,
-      access,
-      { status: 'pending', stepIndex: r.stepIndex },
-      changed ? { amount } : {},
-      { action: 'approved', step, comment: input.comment, amount: changed ? amount : null },
-    );
-    await announce(moved, viewer, access);
-    return moved;
+    return approve(access, r, step, input.comment, changed ? { amount } : {}, changed ? amount : null);
   }
   const status = input.decision === 'reject' ? 'rejected' : 'returned';
   const [row] = await db
     .update(hrRequests)
-    .set({ status, updatedAt: new Date(), stepSince: new Date(), remindedAt: null })
+    .set({ status, signatures: {}, updatedAt: new Date(), stepSince: new Date(), remindedAt: null })
     .where(and(eq(hrRequests.id, r.id), eq(hrRequests.status, 'pending'), eq(hrRequests.stepIndex, r.stepIndex)))
     .returning();
   if (!row) throw conflict();
-  await addEvent('request', row.id, viewer, status, { step, comment: withBehalf(onBehalf(access, directApproversOf(access, r, step)), input.comment) });
+  await addEvent('request', row.id, viewer, status, { step: step.key, comment: withBehalf(standingFor(access, viewer.id, pathOf(r), whoOf(step)), input.comment) });
   await tell(
     [r.requesterId, r.subjectId],
     r.id,
     status === 'rejected' ? `${HR_FORMS[r.form].label} رد شد` : `${HR_FORMS[r.form].label} برای اصلاح برگشت`,
-    `${fullName(viewer)} (${HR_STEP_SIGNERS[step]}): «${shorten(input.comment, 200)}»`,
+    `${fullName(viewer)} (${step.signer}): «${shorten(input.comment, 200)}»`,
     viewer.id,
   );
   return row;
@@ -1104,46 +1123,38 @@ async function decide(access: Access, r: RequestRow, input: z.infer<typeof decis
  * A decision on a mission's settlement: the costs are approved (lowered where an approver thinks so), or go
  * back to the colleague to correct the report. The trip happened, so a settlement is never rejected.
  */
-async function decideSettlement(access: Access, r: RequestRow, step: HrStep, input: z.infer<typeof decisionSchema>) {
+async function decideSettlement(access: Access, r: RequestRow, step: CaseStepDef, input: z.infer<typeof decisionSchema>) {
   const viewer = access.viewer;
   const settlement = settlementOf(r);
   if (!settlement) throw conflict();
   if (input.decision === 'reject') throw new HttpError(400, 'گزارش تسویه رد نمی‌شود؛ اگر چیزی درست نیست آن را برای اصلاح برگردانید یا مبلغ تأییدشده را کم کنید.');
+  if (!step.decisions.includes(input.decision)) throw new HttpError(400, 'این تصمیم در این مرحله نیست.');
   if (input.decision === 'return') {
-    const reportAt = r.steps.indexOf('report');
+    const reportAt = r.steps.findIndex((key) => stepDef(defOf(access, r), key)?.task === 'report');
     const now = new Date();
     const [row] = await db
       .update(hrRequests)
-      .set({ stepIndex: reportAt, stepSince: now, remindedAt: null, updatedAt: now })
+      .set({ stepIndex: reportAt, signatures: {}, stepSince: now, remindedAt: null, updatedAt: now })
       .where(and(eq(hrRequests.id, r.id), eq(hrRequests.status, 'pending'), eq(hrRequests.stepIndex, r.stepIndex)))
       .returning();
     if (!row) throw conflict();
-    await addEvent('request', row.id, viewer, 'returned', { step, comment: withBehalf(onBehalf(access, directApproversOf(access, r, step)), input.comment) });
+    await addEvent('request', row.id, viewer, 'returned', { step: step.key, comment: withBehalf(standingFor(access, viewer.id, pathOf(r), whoOf(step)), input.comment) });
     await tell(
-      approversOf(access, r, 'report'),
+      [ownerOf(access, r)],
       r.id,
       'گزارش تسویهٔ مأموریت برای اصلاح برگشت',
-      `${fullName(viewer)} (${HR_STEP_SIGNERS[step]}): «${shorten(input.comment, 200)}»`,
+      `${fullName(viewer)} (${step.signer}): «${shorten(input.comment, 200)}»`,
       viewer.id,
     );
     return row;
   }
   const changed = input.amount !== undefined && input.amount !== settlement.approvedTotal;
+  if (changed && step.sets !== 'amount') throw new HttpError(403, 'در این مرحله مبلغ عوض نمی‌شود.');
   if (changed && input.amount! > settlement.reportedTotal) {
     throw new HttpError(400, `هزینه‌های تأییدشده از هزینه‌های گزارش‌شده (${formatRial(settlement.reportedTotal)} ریال) بیشتر نمی‌شود.`);
   }
   const approvedTotal = changed ? input.amount! : settlement.approvedTotal;
-  const moved = await enterStep(
-    r,
-    r.stepIndex + 1,
-    viewer,
-    access,
-    { status: 'pending', stepIndex: r.stepIndex },
-    changed ? { data: { ...r.data, settlement: { ...settlement, approvedTotal } } } : {},
-    { action: 'approved', step, comment: input.comment, amount: changed ? approvedTotal : null },
-  );
-  await announce(moved, viewer, access);
-  return moved;
+  return approve(access, r, step, input.comment, changed ? { data: { ...r.data, settlement: { ...settlement, approvedTotal } } } : {}, changed ? approvedTotal : null);
 }
 
 hrRouter.post(
@@ -1785,23 +1796,17 @@ export async function processHrReminders(now = new Date()) {
   const today = toJalali(now);
   const listDay = isListDay(hr.listDays, today) && hr.lastListReminder !== today;
   if ((pending.length === 0 && lists.length === 0 && !listDay) || (await isDayOff(now))) return 0;
-  const [org, people] = await Promise.all([loadOrgStructure(), activePeople()]);
-  const pages = await db.select({ department: departmentPages.department, headId: departmentPages.headId }).from(departmentPages).where(isNotNull(departmentPages.headId));
   // The substitutes of those away today are reminded too.
-  const access = {
-    org,
-    hr,
-    people,
-    heads: new Map(pages.filter((p) => p.headId && people.has(p.headId)).map((p) => [p.department, p.headId!])),
-    substitutes: substitutesOn(hr.delegations, people, today),
-    standsFor: [],
-  } as unknown as Access;
+  const access = await loadEngine(now);
+  const { org } = access;
   const cache = new Map<string, boolean>();
   let reminded = 0;
   for (const r of pending) {
     // The settlement report is asked for only after the trip's last day.
-    if (currentStep(r) === 'report' && !tripOver(r, today)) continue;
-    if ((await workdaysBetween(r.remindedAt ?? r.stepSince, now, cache)) < REMIND_AFTER_WORKDAYS) continue;
+    const step = currentStep(access, r);
+    if (step?.task === 'report' && !tripOver(r, today)) continue;
+    const after = defOf(access, r).remindAfter ?? REMIND_AFTER_WORKDAYS;
+    if (after === 0 || (await workdaysBetween(r.remindedAt ?? r.stepSince, now, cache)) < after) continue;
     const [claimed] = await db
       .update(hrRequests)
       .set({ remindedAt: now })
@@ -1809,20 +1814,19 @@ export async function processHrReminders(now = new Date()) {
       .returning({ id: hrRequests.id });
     if (!claimed) continue;
     const days = await workdaysBetween(r.stepSince, now, cache);
-    const step = currentStep(r);
     await tell(
       waitingOn(access, r),
       r.id,
-      step === 'receipt'
+      step?.task === 'receive'
         ? 'یادآوری: دریافت مساعدهٔ مأموریت را تأیید کنید'
-        : step === 'report'
+        : step?.task === 'report'
           ? 'یادآوری: گزارش تسویهٔ مأموریت را بفرستید'
           : `یادآوری: ${HR_FORMS[r.form].label} منتظر شما است`,
-      step === 'report'
+      step?.task === 'report'
         ? `مأموریت ${titleOf(r)} تمام شده است؛ هزینه‌های واقعی را بنویسید تا تسویه شود.`
         : `درخواست ${titleOf(r)} ${toPersianDigits(days)} روز کاری است منتظر شما است.`,
       undefined,
-      step !== 'receipt' && step !== 'report',
+      step?.task !== 'receive' && step?.task !== 'report',
     );
     reminded++;
   }

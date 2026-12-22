@@ -280,7 +280,8 @@ export function caseRoles(stored: Partial<CaseRoles> | null | undefined): CaseRo
  * - head: the head or the deputy of the case's unit (either may sign: «مدیر/معاون واحد»);
  * - toHead: the same for the unit in the field `toDepartment` (the destination of a transfer);
  * - receiverHead: the same for the unit of the person in the field `receiverId` (a handover's receiver);
- * - unitHead: only the head of the case's unit;
+ * - unitHead: only the head of the case's unit; deputy: only its deputy;
+ * - owner: the colleague a mission is for, or its sender when they have no account (steps in code only);
  * - subject: the colleague the case is about (HR signs instead when they have no account);
  * - hr, finance, ceo: from «ساختار سازمانی»; payment (who pays) too; the rest from CASE_ROLES;
  * - headOf:<field>: the head or the deputy of the unit in that field, or of the unit of the person in it;
@@ -292,6 +293,8 @@ export type CaseWho =
   | 'toHead'
   | 'receiverHead'
   | 'unitHead'
+  | 'deputy'
+  | 'owner'
   | 'subject'
   | 'hr'
   | 'finance'
@@ -333,6 +336,10 @@ export interface CaseStepDef {
   hint?: string;
   /** The step is only for requests whose form says so (an amount above a limit); the others pass it by. */
   when?: CaseCondition;
+  /** Forms in code (shared/codedForms.ts): the step is a job of its own there, not an approval. */
+  task?: 'pay' | 'receive' | 'report' | 'settle';
+  /** Forms in code: what the signer may change while approving. */
+  sets?: 'amount' | 'grade';
 }
 
 /** Who may start a form: managers for their units and HR (the default), everyone, or some units' colleagues. */
@@ -367,6 +374,12 @@ export interface CaseFormDef {
   remindAfter?: number;
   /** Off when an away signer's substitute may not sign for them. */
   substitutes?: boolean;
+  /**
+   * Whose signature sending a request is. When not set, a step its sender could sign goes by. 'others': nobody
+   * signs a request they sent or that is for them, so a step goes by only when nobody else holds it.
+   * 'sender': as when not set, and their signature counts among those of a step everyone signs.
+   */
+  signs?: 'others' | 'sender';
 }
 
 export const startersOf = (def: Pick<CaseFormDef, 'starters'>): CaseStarters => def.starters ?? { who: 'managers' };

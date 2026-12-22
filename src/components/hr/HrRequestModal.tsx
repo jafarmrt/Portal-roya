@@ -16,9 +16,7 @@ import {
   formatRial,
   HR_ACTION_LABELS,
   HR_FORMS,
-  HR_STEP_SIGNERS,
   type HrDecision,
-  isSettlementStep,
   type MissionCost,
   type MissionData,
   missionTotal,
@@ -27,7 +25,7 @@ import {
   rialWords,
   settlementBalance,
 } from '../../../shared/hrServices';
-import { hrChanged, type HrRequestDetail, useHrRequest } from './hrStore';
+import { currentOf, hrChanged, type HrRequestDetail, useHrRequest } from './hrStore';
 import { AmountInput, HrStatusPill, monthLabel, ProgressLine, requestTitle, tripOver, whereItIs } from './parts';
 import { CostRows, emptyCost, filledCosts } from './CostRows';
 import { AdvanceSheet, InsuranceSheet, MissionSheet } from './HrSheets';
@@ -183,7 +181,7 @@ const ReportBox: React.FC<{ detail: HrRequestDetail }> = ({ detail }) => {
   const [busy, setBusy] = useState(false);
   const total = missionTotal(costs);
   // The settlement's last word: sent back by an approver, or the report itself.
-  const lastReturn = [...detail.events].reverse().find((e) => e.action === 'reported' || (e.action === 'returned' && e.step && isSettlementStep(e.step)));
+  const lastReturn = [...detail.events].reverse().find((e) => e.action === 'reported' || (e.action === 'returned' && detail.steps.some((s) => s.step === e.step && s.settlement)));
   const send = async () => {
     setBusy(true);
     try {
@@ -267,12 +265,12 @@ const SettleBox: React.FC<{ detail: HrRequestDetail }> = ({ detail }) => {
 const DecisionBox: React.FC<{ detail: HrRequestDetail }> = ({ detail }) => {
   const id = useId();
   const { currentUser } = usePortal();
-  const step = detail.currentStep!;
+  const step = currentOf(detail)!;
   // A substitute is told whose place they take; what they sign says so too.
   const standsFor = detail.waitingOn.find((p) => p.id === currentUser?.id)?.for;
   const behalf = standsFor ? <p className="text-xs font-bold text-sky-900">به جانشینی از {standsFor} تصمیم می‌گیرید.</p> : null;
   // On a settlement the amount is the approved costs; it may only go down, and the settlement is never rejected.
-  const settlement = isSettlementStep(step) ? (detail.data as unknown as MissionData).settlement : undefined;
+  const settlement = step.settlement ? (detail.data as unknown as MissionData).settlement : undefined;
   const base = settlement ? settlement.approvedTotal : detail.amount;
   const [comment, setComment] = useState('');
   const [amount, setAmount] = useState(base);
@@ -300,7 +298,7 @@ const DecisionBox: React.FC<{ detail: HrRequestDetail }> = ({ detail }) => {
   };
   if (settlement) {
     return (
-      <Box title={`تأیید هزینه‌های مأموریت (${HR_STEP_SIGNERS[step]})`}>
+      <Box title={`تأیید هزینه‌های مأموریت (${step.signer})`}>
         {behalf}
         <p className="text-xs text-ink-soft">هزینه‌های گزارش‌شده و مستندهایشان پایین‌تر آمده است. اگر بخشی پذیرفته نیست، مبلغ تأییدشده را کم کنید و دلیلش را بنویسید.</p>
         {canChange && (
@@ -327,9 +325,10 @@ const DecisionBox: React.FC<{ detail: HrRequestDetail }> = ({ detail }) => {
     );
   }
   return (
-    <Box title={`تصمیم شما (${HR_STEP_SIGNERS[step]})`}>
+    <Box title={`تصمیم شما (${step.signer})`}>
       {behalf}
-      {detail.form === 'advance' && step === 'hr' && <p className="text-xs text-amber-900">یادآوری: {ADVANCE_CAP_HINT}. پیش از تأیید بررسی کنید.</p>}
+      {step.hint && <p className="text-xs text-ink-soft">{step.hint}</p>}
+      {detail.can.setAmount && detail.form === 'advance' && <p className="text-xs text-amber-900">یادآوری: {ADVANCE_CAP_HINT}. پیش از تأیید بررسی کنید.</p>}
       {detail.can.setAmount && (
         <AmountInput
           id={`${id}-amount`}
@@ -347,14 +346,18 @@ const DecisionBox: React.FC<{ detail: HrRequestDetail }> = ({ detail }) => {
       </div>
       <div className="flex flex-wrap gap-2">
         <button type="button" onClick={() => decide('approve')} disabled={busy !== null} className={primaryButtonClass}>
-          <Check className="w-4 h-4" /> {detail.can.setAmount && amount !== detail.amount ? 'تأیید با مبلغ تازه' : 'تأیید'}
+          <Check className="w-4 h-4" /> {detail.can.setAmount && amount !== detail.amount ? 'تأیید با مبلغ تازه' : step.approveLabel || 'تأیید'}
         </button>
-        <button type="button" onClick={() => decide('return')} disabled={busy !== null} className={secondaryButtonClass}>
-          <RotateCcw className="w-4 h-4" /> برگشت برای اصلاح
-        </button>
-        <button type="button" onClick={() => decide('reject')} disabled={busy !== null} className={`${secondaryButtonClass} text-danger-800`}>
-          <XCircle className="w-4 h-4" /> رد
-        </button>
+        {detail.can.decisions.includes('return') && (
+          <button type="button" onClick={() => decide('return')} disabled={busy !== null} className={secondaryButtonClass}>
+            <RotateCcw className="w-4 h-4" /> برگشت برای اصلاح
+          </button>
+        )}
+        {detail.can.decisions.includes('reject') && (
+          <button type="button" onClick={() => decide('reject')} disabled={busy !== null} className={`${secondaryButtonClass} text-danger-800`}>
+            <XCircle className="w-4 h-4" /> رد
+          </button>
+        )}
       </div>
     </Box>
   );
@@ -472,7 +475,7 @@ const History: React.FC<{ detail: HrRequestDetail }> = ({ detail }) => (
     {detail.events.map((e) => (
       <li key={e.id} className="flex flex-wrap gap-x-2 gap-y-0.5 border-r-2 border-line pr-2.5">
         <span className="font-bold text-ink">{HR_ACTION_LABELS[e.action]}</span>
-        {e.step && <span className="text-muted">({HR_STEP_SIGNERS[e.step]})</span>}
+        {e.signer && <span className="text-muted">({e.signer})</span>}
         <span className="text-ink-soft">{e.actorName}</span>
         <span className="text-faint">{formatDateTime(e.at)}</span>
         {e.amount !== null && e.action !== 'list_paid' && <span className="text-amber-800 font-bold">مبلغ: {formatRial(e.amount)} ریال</span>}

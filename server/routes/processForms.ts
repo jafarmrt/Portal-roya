@@ -2,6 +2,7 @@ import { and, eq, inArray, sql } from 'drizzle-orm';
 import { Router } from 'express';
 import { z } from 'zod';
 import { type CaseFormDef, type CaseStepDef, type CaseWho, CASE_ROWS_MAX, CASE_FILES_MAX, CASE_ROLES } from '../../shared/hrCases.js';
+import { codedForm, isCodedForm } from '../../shared/codedForms.js';
 import { AMOUNT_MAX } from '../../shared/hrServices.js';
 import {
   blankForm,
@@ -20,7 +21,7 @@ import {
 import { audit } from '../audit.js';
 import { can, type SessionUser } from '../auth.js';
 import { db } from '../db/index.js';
-import { employees, hrCases, processForms, processFormVersions, processRoles } from '../db/schema.js';
+import { employees, hrCases, hrRequests, processForms, processFormVersions, processRoles, staffingRequests } from '../db/schema.js';
 import { broadcastChange } from '../events.js';
 import { currentUser, HttpError, newId, parse, route } from '../http.js';
 import { type FormBook, loadForms, type VersionRow } from '../processForms.js';
@@ -75,7 +76,7 @@ const field = z.object({
 const groups = z
   .array(z.object({ title: text(200).optional(), hint: text(500).optional(), fields: z.array(field).max(FIELDS_MAX) }))
   .max(20);
-const PLAIN_WHO = ['head', 'toHead', 'receiverHead', 'unitHead', 'subject', 'hr', 'finance', 'payment', 'ceo', ...CASE_ROLES.map((r) => r.key)] as string[];
+const PLAIN_WHO = ['head', 'toHead', 'receiverHead', 'unitHead', 'deputy', 'owner', 'subject', 'hr', 'finance', 'payment', 'ceo', ...CASE_ROLES.map((r) => r.key)] as string[];
 const who = z.array(z.string().refine((w) => PLAIN_WHO.includes(w) || /^(headOf|personIn):[A-Za-z][A-Za-z0-9]{0,39}$/.test(w) || /^role:[\w-]{1,60}$/.test(w), 'امضاکنندهٔ مرحله درست نیست.')).max(6);
 const step = z.object({
   key,
@@ -90,6 +91,8 @@ const step = z.object({
   everyone: z.boolean().optional(),
   hint: text(600).optional(),
   when: condition.optional(),
+  task: z.enum(['pay', 'receive', 'report', 'settle']).optional(),
+  sets: z.enum(['amount', 'grade']).optional(),
 });
 const definition = z.object({
   code: text(40),
@@ -112,9 +115,26 @@ const definition = z.object({
   substitutes: z.boolean().optional(),
 });
 
+/** The requests on their way, by the version they are on. */
+async function openRequests(): Promise<{ form: string; version: number | null; count: number }[]> {
+  const count = sql<number>`count(*)::int`;
+  const [cases, requests, staffing] = await Promise.all([
+    db.select({ form: hrCases.form, version: hrCases.formVersion, count }).from(hrCases).where(inArray(hrCases.status, ['pending', 'returned'])).groupBy(hrCases.form, hrCases.formVersion),
+    db.select({ form: hrRequests.form, version: hrRequests.formVersion, count }).from(hrRequests).where(inArray(hrRequests.status, ['pending', 'returned'])).groupBy(hrRequests.form, hrRequests.formVersion),
+    db.select({ version: staffingRequests.formVersion, count }).from(staffingRequests).where(inArray(staffingRequests.status, ['pending', 'returned'])).groupBy(staffingRequests.formVersion),
+  ]);
+  return [...cases, ...requests, ...staffing.map((r) => ({ form: 'staffing', ...r }))];
+}
+
 /** The definition as it is kept: known parts only, its id from its form, its names filled in where left empty. */
 function read(input: unknown, id: string): CaseFormDef {
   const def = parse(definition, input);
+  if (isCodedForm(id)) return codedForm(id, { ...def, steps: def.steps.map((s) => ({ ...s, signer: s.signer || s.label.slice(0, 100) }) as CaseStepDef) });
+  // Only a form in code has jobs of its own and an amount or a grade to settle.
+  for (const s of def.steps) {
+    delete s.task;
+    delete s.sets;
+  }
   return {
     ...def,
     id,
@@ -161,12 +181,8 @@ processFormsRouter.get(
   route(async (req, res) => {
     await requireBuilder(currentUser(req));
     const book = await loadForms();
-    const open = await db
-      .select({ form: hrCases.form, count: sql<number>`count(*)::int` })
-      .from(hrCases)
-      .where(inArray(hrCases.status, ['pending', 'returned']))
-      .groupBy(hrCases.form);
-    const counts = new Map(open.map((o) => [o.form, o.count]));
+    const counts = new Map<string, number>();
+    for (const o of await openRequests()) counts.set(o.form, (counts.get(o.form) ?? 0) + o.count);
     res.json({
       forms: book
         .ids()
@@ -200,10 +216,7 @@ processFormsRouter.put(
     const removed = [...book.roles.values()].filter((r) => !kept.has(r.id));
     const uses = (def: CaseFormDef, id: string) => def.steps.some((s) => [...s.who, ...(s.parts ?? []).flatMap((p) => p.who)].includes(`role:${id}` as CaseWho));
     if (removed.length) {
-      const open = await db
-        .selectDistinct({ form: hrCases.form, version: hrCases.formVersion })
-        .from(hrCases)
-        .where(inArray(hrCases.status, ['pending', 'returned']));
+      const open = await openRequests();
       for (const r of removed) {
         const user = book.ids().find((id) =>
           book.versionsOf(id).some((v) => (v.status === 'draft' || v === book.current(id, false) || v === book.current(id, true) || open.some((o) => o.form === id && o.version === v.version)) && uses(v.definition, r.id)),
@@ -229,6 +242,8 @@ processFormsRouter.put(
 const trialSchema = z.object({
   def: z.unknown(),
   requesterId: z.string().max(100),
+  /** A form in code keeps its own rules in the trial. */
+  form: z.string().max(60).optional(),
   subjectId: z.string().max(100).optional(),
   data: z.record(z.string(), z.unknown()).optional().default({}),
 });
@@ -240,7 +255,7 @@ processFormsRouter.post(
     const viewer = currentUser(req);
     await requireBuilder(viewer);
     const input = parse(trialSchema, req.body);
-    const def = read(input.def, 'trial');
+    const def = { ...read(input.def, input.form && isCodedForm(input.form) ? input.form : 'trial'), id: 'trial' };
     const [requester] = await db
       .select({ id: employees.id, department: employees.department })
       .from(employees)
@@ -283,6 +298,7 @@ processFormsRouter.post(
     let def = blankForm(id, input.label);
     if (input.copyOf) {
       existing(book, input.copyOf);
+      if (isCodedForm(input.copyOf)) throw new HttpError(400, 'از این فرم نمی‌شود کپی ساخت؛ پرسش‌هایش در خود پرتال نوشته شده است.');
       const from = (book.current(input.copyOf, true) ?? draftOf(book, input.copyOf))!.definition;
       // The code and revision are one paper form's own.
       def = { ...from, id, label: input.label, title: input.label, code: '', revision: '00' };

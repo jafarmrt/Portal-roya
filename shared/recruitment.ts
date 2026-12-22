@@ -158,18 +158,6 @@ export function approvalChain(settings: RecruitmentSettings, department: string)
   return deputyshipOf(settings, department) ? ['deputy', 'hr', 'final'] : ['hr', 'final'];
 }
 
-/** Who acts on a step of a request of this unit. */
-export function stepApprovers(settings: RecruitmentSettings, step: ApprovalStep, department: string): string[] {
-  if (step === 'deputy') {
-    const deputy = deputyshipOf(settings, department);
-    return deputy?.personId ? [deputy.personId] : [];
-  }
-  return step === 'hr' ? settings.hrApproverIds : settings.finalApproverIds;
-}
-
-/** Whether a step needs every approver ('all') or one of them. */
-export const stepRule = (settings: RecruitmentSettings, step: ApprovalStep): FinalRule => (step === 'final' ? settings.finalRule : 'any');
-
 /** «۱۴۰۵/۰۱۲»: the year and the request's place in it; also the «شماره فرم طرح‌ریزی» of the later forms. */
 export const requestNumber = (year: number | string, sequence: number) => `${year}/${String(sequence).padStart(3, '0')}`;
 export const requestNumberLabel = (num: string) => toPersianDigits(num);

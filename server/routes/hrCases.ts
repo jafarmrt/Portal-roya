@@ -1,8 +1,8 @@
-import { and, asc, desc, eq, inArray, isNotNull, like, or, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, like, or, sql } from 'drizzle-orm';
 import { Router } from 'express';
 import { z } from 'zod';
 import { toJalali, toPersianDigits } from '../../shared/jalali.js';
-import { activeDelegations, delegationsOf, type OrgStructure, REMIND_AFTER_WORKDAYS, REMIND_HOUR } from '../../shared/hrServices.js';
+import { REMIND_AFTER_WORKDAYS, REMIND_HOUR } from '../../shared/hrServices.js';
 import {
   CASE_ROLE_MAX,
   CASE_ROLES,
@@ -11,11 +11,8 @@ import {
   caseNumber,
   type CaseRoles,
   caseRoles,
-  type CaseSignature,
   type CaseStatus,
-  type CaseStepDef,
   type CaseValues,
-  type CaseWho,
   checkValues,
   formFields,
   groupFields,
@@ -24,23 +21,40 @@ import {
   stepDef,
   versionKey,
 } from '../../shared/hrCases.js';
+import { isCodedForm } from '../../shared/codedForms.js';
 import { inPilotGroup } from '../../shared/features.js';
 import { audit } from '../audit.js';
 import { can, type SessionUser } from '../auth.js';
 import { checkRoom, fileName, receiveFiles } from '../candidateFiles.js';
 import { isDayOff } from '../dayWeek.js';
 import { db } from '../db/index.js';
-import { departmentPages, employees, hrCases, hrEvents, settings } from '../db/schema.js';
+import { employees, hrCases, hrEvents, settings } from '../db/schema.js';
 import { broadcastChange } from '../events.js';
 import { featureConfig } from '../features.js';
 import { HttpError, currentUser, newId, parse, route } from '../http.js';
 import { createNotifications } from '../notify.js';
-import { loadOrgStructure } from '../orgStructure.js';
 import { caseFile, caseFilesDir, claimCaseFiles, storeCaseFile } from '../processFiles.js';
-import { type FormBook, loadForms } from '../processForms.js';
+import { activePeople, person, shorten, workdaysBetween } from '../people.js';
+import {
+  approversOf,
+  currentDef,
+  type Engine,
+  loadEngine,
+  missingSigner,
+  nextStep,
+  partsOf,
+  passesItself,
+  type Shape,
+  signParts,
+  standingFor,
+  stepSigners,
+  waitingOn,
+  withStanding,
+} from '../processEngine.js';
+import type { FormBook } from '../processForms.js';
 import { fullName } from '../serializers.js';
 import { ensureSettings } from '../settings.js';
-import { activePeople, type People, person, shorten, workdaysBetween } from './recruitment.js';
+
 
 // «ویژهٔ مدیران»: the HR forms a manager or HR starts about a unit or a colleague. What a form asks and whom
 // it goes past is read from the version of it the case started with (processForms.ts). They live apart from the
@@ -50,20 +64,10 @@ import { activePeople, type People, person, shorten, workdaysBetween } from './r
 export const hrCasesRouter = Router();
 
 type CaseRow = typeof hrCases.$inferSelect;
-export type Shape = Pick<CaseRow, 'form' | 'formVersion' | 'department' | 'subjectId' | 'requesterId' | 'data'>;
 
-export async function loadCaseRoles(): Promise<CaseRoles> {
-  const [row] = await db.select({ roles: settings.hrCaseRoles }).from(settings).where(eq(settings.id, 'global'));
-  return caseRoles(row?.roles);
-}
-
-export interface Access {
+export interface Access extends Engine {
   forms: FormBook;
   viewer: SessionUser;
-  org: OrgStructure;
-  roles: CaseRoles;
-  people: People;
-  heads: Map<string, string>;
   manage: boolean;
   /** HR's managers and the holders of «مدیریت اداری و منابع انسانی» read every case and start any. */
   seesAll: boolean;
@@ -75,40 +79,15 @@ export interface Access {
   headed: string[];
   deputyOf: string[];
   departments: string[];
-  /** Today's delegations («جانشین», set in the section): the away approver → their substitute. */
-  substitutes: Map<string, string>;
-}
-
-/** Who acts for whom today, as the colleagues' own requests read it (routes/hr.ts). */
-async function loadSubstitutes(people: People) {
-  const [row] = await db.select({ hr: settings.hrServices }).from(settings).where(eq(settings.id, 'global'));
-  const map = new Map<string, string>();
-  for (const d of activeDelegations(delegationsOf(row?.hr?.delegations), toJalali(new Date()))) {
-    if (people.has(d.personId) && people.has(d.substituteId) && d.personId !== d.substituteId) map.set(d.personId, d.substituteId);
-  }
-  return map;
 }
 
 export async function accessOf(viewer: SessionUser): Promise<Access> {
-  const [forms, org, roles, people, pages, portal, features] = await Promise.all([
-    loadForms(),
-    loadOrgStructure(),
-    loadCaseRoles(),
-    activePeople(),
-    db.select({ department: departmentPages.department, headId: departmentPages.headId }).from(departmentPages).where(isNotNull(departmentPages.headId)),
-    ensureSettings(),
-    featureConfig(),
-  ]);
-  const heads = new Map(pages.filter((p) => p.headId && people.has(p.headId)).map((p) => [p.department, p.headId!]));
+  const [engine, portal, features] = await Promise.all([loadEngine(), ensureSettings(), featureConfig()]);
+  const { org, heads } = engine;
   const manage = can(viewer, 'hr.manage');
   return {
-    forms,
-    substitutes: await loadSubstitutes(people),
+    ...engine,
     viewer,
-    org,
-    roles,
-    people,
-    heads,
     manage,
     seesAll: manage || org.hrManagerIds.includes(viewer.id),
     ceo: org.ceoIds.includes(viewer.id),
@@ -119,132 +98,6 @@ export async function accessOf(viewer: SessionUser): Promise<Access> {
     deputyOf: org.deputies.filter((d) => d.personId === viewer.id).flatMap((d) => d.departments),
     departments: portal.departments,
   };
-}
-
-/** The head and the deputy of a unit: either signs «مدیر/معاون واحد». */
-function unitManagers(access: Access, department: string) {
-  return [access.heads.get(department), access.org.deputies.find((d) => d.personId && d.departments.includes(department))?.personId];
-}
-
-/** Today's substitutes for this case: none on a form that has them switched off. */
-const NOBODY = new Map<string, string>();
-const substitutesFor = (access: Access, c: Shape) => (access.forms.of(c).substitutes === false ? NOBODY : access.substitutes);
-
-/** The people one `who` of a step names for this case, as they are in the settings and the form. */
-function namedBy(access: Access, c: Shape, who: CaseWho): (string | null | undefined)[] {
-  const { org, roles } = access;
-  const data = c.data ?? {};
-  const at = who.indexOf(':');
-  if (at > 0) {
-    const ref = who.slice(at + 1);
-    if (who.startsWith('role:')) return access.forms.roles.get(ref)?.personIds ?? [];
-    if (who.startsWith('personIn:')) return [typeof data[ref] === 'string' ? data[ref] : null];
-    // The unit in the field, or the unit the person in it was in when the form was sent.
-    return unitManagers(access, String(data[`${ref}Department`] ?? data[ref] ?? ''));
-  }
-  switch (who) {
-    case 'head':
-      return unitManagers(access, c.department);
-    case 'unitHead':
-      return [access.heads.get(c.department)];
-    case 'toHead':
-      return unitManagers(access, String(data.toDepartment ?? ''));
-    case 'receiverHead':
-      return unitManagers(access, String(data.receiverIdDepartment ?? ''));
-    case 'subject':
-      // A colleague without a portal account cannot sign; HR signs for them.
-      return c.subjectId && access.people.has(c.subjectId) ? [c.subjectId] : org.hrManagerIds;
-    case 'hr':
-      return org.hrManagerIds;
-    case 'finance':
-      return org.financeManagerIds;
-    case 'payment':
-      return org.paymentIds;
-    case 'ceo':
-      return org.ceoIds;
-    default:
-      return roles[who as keyof CaseRoles] ?? [];
-  }
-}
-
-/** Those of them who can still sign in; one away on leave is stood in for by their substitute, and either may sign. */
-function idsFor(access: Access, c: Shape, who: CaseWho): string[] {
-  const named = namedBy(access, c, who).filter((id): id is string => Boolean(id) && access.people.has(id!));
-  const substitutes = substitutesFor(access, c);
-  return [...new Set(named.flatMap((id) => [id, substitutes.get(id)].filter((x): x is string => Boolean(x))))];
-}
-
-/** «به جانشینی از …» when the viewer signs only as someone's substitute. */
-function standingFor(access: Access, c: Shape, who: CaseWho[]) {
-  const me = access.viewer.id;
-  const own = new Set(who.flatMap((w) => idsFor({ ...access, substitutes: new Map() }, c, w)));
-  if (own.has(me)) return '';
-  const away = [...own].filter((id) => access.substitutes.get(id) === me);
-  return away.length ? `به جانشینی از ${away.map((id) => fullName(access.people.get(id)!)).join('، ')}` : '';
-}
-const withStanding = (note: string, comment: string) => (note ? (comment ? `${note}: ${comment}` : note) : comment);
-
-const approversOf = (access: Access, c: Shape, who: CaseWho[]) => [...new Set(who.flatMap((w) => idsFor(access, c, w)))];
-
-/** Who signs: never the colleague the case is about, unless the step is theirs. */
-const signersAmong = (c: Shape, who: CaseWho[], ids: string[]) => (who.includes('subject') ? ids : ids.filter((id) => id !== c.subjectId));
-
-interface Part {
-  key: string;
-  label: string;
-  ids: string[];
-  signers: string[];
-}
-
-/** The parts of a step signed in any order: the units of a clearance, or each member of a committee. */
-function partsOf(access: Access, c: Shape, def: CaseStepDef): Part[] | null {
-  if (def.parts) {
-    return def.parts.map((p) => {
-      const ids = approversOf(access, c, p.who);
-      return { key: p.key, label: p.label, ids, signers: signersAmong(c, p.who, ids) };
-    });
-  }
-  if (def.everyone) {
-    // Each member signs once: the member, or their substitute while they are away.
-    const members = approversOf({ ...access, substitutes: new Map() }, c, def.who);
-    return members.map((id) => {
-      const ids = [id, substitutesFor(access, c).get(id)].filter((x): x is string => Boolean(x));
-      return { key: id, label: fullName(access.people.get(id)!), ids, signers: signersAmong(c, def.who, ids) };
-    });
-  }
-  return null;
-}
-
-const stepSigners = (access: Access, c: Shape, def: CaseStepDef) => signersAmong(c, def.who, approversOf(access, c, def.who));
-
-/**
- * A step goes by without anyone acting when the form's answers do not call for it, when it is optional and
- * nobody holds its role, when its only
- * signers are the colleague it is about, or when the one who sent the case signs it (their sending is
- * their signature); a step with fields to fill in waits for them even then.
- */
-function passesItself(access: Access, c: Shape, def: CaseStepDef): 'skip' | 'self' | null {
-  if (!stepApplies(access.forms.of(c), def, c.data)) return 'skip';
-  if (def.parts || def.everyone) return null;
-  const approvers = approversOf(access, c, def.who);
-  if (approvers.length === 0) return def.optional ? 'skip' : null;
-  const signers = signersAmong(c, def.who, approvers);
-  if (signers.length === 0) return 'self';
-  if (!def.fields && c.requesterId && signers.includes(c.requesterId)) return 'self';
-  return null;
-}
-
-const currentDef = (access: Access, c: Pick<CaseRow, 'form' | 'formVersion' | 'status' | 'steps' | 'stepIndex'>) =>
-  c.status === 'pending' ? stepDef(access.forms.of(c), c.steps[c.stepIndex] ?? '') : undefined;
-
-/** Who the case waits on now: its step's signers (those of the parts not signed yet), or its sender when it came back. */
-function waitingOn(access: Access, c: CaseRow): string[] {
-  if (c.status === 'returned') return c.requesterId && access.people.has(c.requesterId) ? [c.requesterId] : [];
-  const def = currentDef(access, c);
-  if (!def) return [];
-  const parts = partsOf(access, c, def);
-  if (parts) return [...new Set(parts.filter((p) => !c.signatures[p.key]).flatMap((p) => p.signers))];
-  return stepSigners(access, c, def);
 }
 
 const isMine = (access: Access, c: Pick<CaseRow, 'requesterId'>) => c.requesterId === access.viewer.id;
@@ -375,8 +228,8 @@ async function addEvent(id: string, actor: Pick<SessionUser, 'id' | 'firstName' 
 
 type Named = Pick<CaseRow, 'form' | 'formVersion' | 'subjectName' | 'requesterName' | 'department' | 'number'>;
 /** «آموزش واحدی فروش», «جابه‌جایی علی رضایی». */
-const nameOf = (access: Access, c: Named) => `${access.forms.of(c).label} ${caseAbout(access.forms.of(c), { subject: c.subjectName, requester: c.requesterName, department: c.department })}`;
-const titleOf = (access: Access, c: Named) =>
+const nameOf = (access: Engine, c: Named) => `${access.forms.of(c).label} ${caseAbout(access.forms.of(c), { subject: c.subjectName, requester: c.requesterName, department: c.department })}`;
+const titleOf = (access: Engine, c: Named) =>
   `${nameOf(access, c)} (شمارهٔ ${toPersianDigits(c.number)})`;
 
 async function tell(ids: (string | null | undefined)[], c: CaseRow, title: string, message: string, actorId?: string, email = false) {
@@ -385,15 +238,6 @@ async function tell(ids: (string | null | undefined)[], c: CaseRow, title: strin
 }
 
 const conflict = () => new HttpError(409, 'وضعیت این فرم همین حالا عوض شد. صفحه را تازه کنید.');
-
-/** Parts of a step whose only signer is the colleague the case is about are signed for them, so they do not wait. */
-function autoSignatures(access: Access, c: Shape, def: CaseStepDef, actor: SessionUser): Record<string, CaseSignature> {
-  const out: Record<string, CaseSignature> = {};
-  for (const p of partsOf(access, c, def) ?? []) {
-    if (p.ids.length > 0 && p.signers.length === 0) out[p.key] = { id: actor.id, name: fullName(actor), position: actor.position, at: new Date().toISOString(), comment: '', auto: true };
-  }
-  return out;
-}
 
 /**
  * Moves a case into step `index`, passing over the steps it does not need (see passesItself). Past the last
@@ -409,38 +253,16 @@ async function enterStep(
   lead?: { action: Action; step?: string | null; comment?: string },
 ) {
   const next = { ...c, ...extra };
-  let i = index;
-  const passed: string[] = [];
-  let signatures: Record<string, CaseSignature> = {};
-  while (i < next.steps.length) {
-    const def = stepDef(access.forms.of(next), next.steps[i])!;
-    if (passesItself(access, next, def)) {
-      passed.push(def.key);
-      i++;
-      continue;
-    }
-    const parts = partsOf(access, next, def);
-    if (parts) {
-      signatures = autoSignatures(access, next, def, actor);
-      if (parts.length > 0 && parts.every((p) => signatures[p.key])) {
-        passed.push(def.key);
-        signatures = {};
-        i++;
-        continue;
-      }
-    }
-    break;
-  }
-  const done = i >= next.steps.length;
+  const { index: i, done, passed, signatures } = nextStep(access, next, index, actor);
   const now = new Date();
   const [moved] = await db
     .update(hrCases)
-    .set({ ...extra, signatures: done ? {} : signatures, status: done ? 'done' : 'pending', stepIndex: done ? next.steps.length : i, stepSince: now, remindedAt: null, updatedAt: now })
+    .set({ ...extra, signatures, status: done ? 'done' : 'pending', stepIndex: done ? next.steps.length : i, stepSince: now, remindedAt: null, updatedAt: now })
     .where(and(eq(hrCases.id, c.id), eq(hrCases.status, expected.status), eq(hrCases.stepIndex, expected.stepIndex)))
     .returning();
   if (!moved) throw conflict();
   if (lead) await addEvent(moved.id, actor, lead.action, lead.step ?? null, lead.comment ?? '');
-  for (const step of passed) await addEvent(moved.id, actor, 'auto_approved', step);
+  for (const step of passed) await addEvent(moved.id, actor, 'auto_approved', step.key);
   return moved;
 }
 
@@ -466,13 +288,8 @@ async function announce(access: Access, c: CaseRow, actor: SessionUser) {
 
 /** Every step the case will need someone for has someone before it is sent. */
 function requireApprovers(access: Access, c: Shape & { steps: string[] }) {
-  for (const key of c.steps) {
-    const def = stepDef(access.forms.of(c), key)!;
-    if (def.optional || !stepApplies(access.forms.of(c), def, c.data)) continue;
-    const parts = def.parts ? partsOf(access, c, def)! : null;
-    const missing = parts ? parts.find((p) => p.ids.length === 0)?.label : approversOf(access, c, def.who).length === 0 ? def.signer : null;
-    if (missing) throw new HttpError(400, `برای «${missing}» در تنظیمات «اداری و منابع انسانی» کسی تعیین نشده است. لطفاً به منابع انسانی خبر دهید.`);
-  }
+  const missing = missingSigner(access, c);
+  if (missing) throw new HttpError(400, `برای «${missing.name}» در تنظیمات «اداری و منابع انسانی» کسی تعیین نشده است. لطفاً به منابع انسانی خبر دهید.`);
 }
 
 // ——— Who may start what ———
@@ -514,7 +331,7 @@ interface Built {
 
 /** The version of a form a new case starts on. */
 function startable(access: Access, form: string) {
-  const current = access.forms.startable(form, access.pilot);
+  const current = isCodedForm(form) ? null : access.forms.startable(form, access.pilot);
   if (!current) throw new HttpError(400, 'این فرم در پرتال نیست.');
   return current;
 }
@@ -600,7 +417,8 @@ hrCasesRouter.get(
       approver: units.length > 0 || roles || access.org.financeManagerIds.includes(access.viewer.id),
       canManage: access.manage,
       forms: access.forms.ids().flatMap((id) => {
-        const def = access.forms.startable(id, access.pilot)?.def;
+        // The forms in code have pages of their own.
+        const def = isCodedForm(id) ? undefined : access.forms.startable(id, access.pilot)?.def;
         return def && mayStart(access, def) ? [{ ...def, units: unitsFor(access, def) }] : [];
       }),
     });
@@ -854,7 +672,7 @@ async function decide(access: Access, c: CaseRow, input: z.infer<typeof decision
       .where(and(eq(hrCases.id, c.id), eq(hrCases.status, 'pending'), eq(hrCases.stepIndex, c.stepIndex)))
       .returning();
     if (!row) throw conflict();
-    await addEvent(row.id, viewer, status, def.key, withStanding(standingFor(access, c, def.who), input.comment));
+    await addEvent(row.id, viewer, status, def.key, withStanding(standingFor(access, access.viewer.id, c, def.who), input.comment));
     await tell(
       [c.requesterId, ...(status === 'rejected' ? namedReaders(access, c) : [])],
       c,
@@ -867,20 +685,16 @@ async function decide(access: Access, c: CaseRow, input: z.infer<typeof decision
   const parts = partsOf(access, c, def);
   if (parts) {
     // The viewer signs every part still waiting on them (one person may hold two units).
-    const mine = parts.filter((p) => !c.signatures[p.key] && p.signers.includes(viewer.id));
+    const mine = signParts(access, c, def, parts, viewer, input.comment);
     if (mine.length === 0) throw new HttpError(403, 'سهم شما از این مرحله امضا شده است.');
-    const at = new Date().toISOString();
-    const add = Object.fromEntries(mine.map((p) => [p.key, { id: viewer.id, name: fullName(viewer), position: viewer.position, at, comment: input.comment } satisfies CaseSignature]));
+    const add = Object.fromEntries(mine.map((p) => [p.key, p.signature]));
     const [row] = await db
       .update(hrCases)
       .set({ signatures: sql`${hrCases.signatures} || ${JSON.stringify(add)}::jsonb`, updatedAt: new Date() })
       .where(and(eq(hrCases.id, c.id), eq(hrCases.status, 'pending'), eq(hrCases.stepIndex, c.stepIndex)))
       .returning();
     if (!row) throw conflict();
-    for (const p of mine) {
-      const who = def.parts?.find((x) => x.key === p.key)?.who ?? def.who;
-      await addEvent(row.id, viewer, 'approved', `${def.key}:${p.key}`, withStanding(def.everyone ? (p.key === viewer.id ? '' : `به جانشینی از ${p.label}`) : standingFor(access, c, who), input.comment));
-    }
+    for (const p of mine) await addEvent(row.id, viewer, 'approved', `${def.key}:${p.key}`, p.comment);
     if (!parts.every((p) => row.signatures[p.key])) return row;
     try {
       const moved = await enterStep(access, row, row.stepIndex + 1, viewer, { status: 'pending', stepIndex: row.stepIndex });
@@ -903,7 +717,7 @@ async function decide(access: Access, c: CaseRow, input: z.infer<typeof decision
   const moved = await enterStep(access, c, c.stepIndex + 1, viewer, { status: 'pending', stepIndex: c.stepIndex }, def.fields ? { stepData } : {}, {
     action: 'approved',
     step: def.key,
-    comment: withStanding(standingFor(access, c, def.who), input.comment),
+    comment: withStanding(standingFor(access, access.viewer.id, c, def.who), input.comment),
   });
   await announce(access, moved, viewer);
   return moved;
@@ -951,23 +765,7 @@ export async function processCaseReminders(now = new Date()) {
   if (now.getHours() < REMIND_HOUR) return 0;
   const pending = await db.select().from(hrCases).where(eq(hrCases.status, 'pending'));
   if (pending.length === 0 || (await isDayOff(now))) return 0;
-  const [forms, org, roles, people, pages, portal] = await Promise.all([
-    loadForms(),
-    loadOrgStructure(),
-    loadCaseRoles(),
-    activePeople(),
-    db.select({ department: departmentPages.department, headId: departmentPages.headId }).from(departmentPages).where(isNotNull(departmentPages.headId)),
-    ensureSettings(),
-  ]);
-  const access = {
-    forms,
-    substitutes: await loadSubstitutes(people),
-    org,
-    roles,
-    people,
-    heads: new Map(pages.filter((p) => p.headId && people.has(p.headId)).map((p) => [p.department, p.headId!])),
-    departments: portal.departments,
-  } as Access;
+  const access = await loadEngine();
   const cache = new Map<string, boolean>();
   let reminded = 0;
   for (const c of pending) {

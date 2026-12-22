@@ -19,7 +19,7 @@ import type { FeatureLaunch, FeatureState } from '../../shared/features.js';
 import type { RahkaranHold, RahkaranSettings } from '../../shared/rahkaran.js';
 import type { KudosEmoji } from '../../shared/kudos.js';
 import type { RecognitionPreference, RecognitionValue, StoredRecognitionRules } from '../../shared/recognition.js';
-import type { ApprovalStep, EventAction, Grade, RecruitmentSettings, RequestOrigin, RequestStatus } from '../../shared/recruitment.js';
+import type { EventAction, Grade, RecruitmentSettings, RequestOrigin, RequestStatus } from '../../shared/recruitment.js';
 import type { CandidateDecision, CommitteeId, HiringPlanData, MinutesStatus, PlanAction, PlanStatus } from '../../shared/hiring.js';
 import type { LinkStatus, ResumeGeneral, ResumePrivate } from '../../shared/orgResume.js';
 import type { OnboardingAction, Phase, PlanStatus as OnboardingStatus, Responsible } from '../../shared/onboarding.js';
@@ -38,7 +38,7 @@ import type {
   Verdict,
 } from '../../shared/candidates.js';
 import type { RecognitionTutorial } from '../../shared/recognitionTutorial.js';
-import type { BatchStatus, Delegation, HrAction, HrFormId, HrSettings, HrStatus, HrStep, StoredOrgStructure } from '../../shared/hrServices.js';
+import type { BatchStatus, Delegation, HrAction, HrFormId, HrSettings, HrStatus, StoredOrgStructure } from '../../shared/hrServices.js';
 import type { CaseFormDef, CaseRoles, CaseSignature, CaseStatus, CaseValues } from '../../shared/hrCases.js';
 import type { ActionStatus, Approval, Attendance, FileTextSource, FileTextStatus, MeetingKind, MeetingRole, MeetingScreenState, MeetingSettings, MeetingStatus, OwnerKind, Rsvp, SeriesRecurrence } from '../../shared/meetings.js';
 import type { MonthlySummary } from '../../shared/reports.js';
@@ -1670,7 +1670,7 @@ export const staffingRequests = pgTable(
     grade: integer('grade').$type<Grade>(),
     status: text('status').$type<RequestStatus>().notNull().default('pending'),
     /** The steps fixed when the request was (last) sent, and the one it waits on now. */
-    steps: text('steps').array().$type<ApprovalStep[]>().notNull().default([]),
+    steps: text('steps').array().$type<string[]>().notNull().default([]),
     stepIndex: integer('step_index').notNull().default(0),
     /** Who already approved the current step, where every approver must (the final step set to «همه»). */
     stepApprovedBy: text('step_approved_by').array().notNull().default([]),
@@ -1678,6 +1678,10 @@ export const staffingRequests = pgTable(
     stepSince: timestamp('step_since', { withTimezone: true }).notNull().defaultNow(),
     /** The last reminder about the current step. */
     remindedAt: timestamp('reminded_at', { withTimezone: true }),
+    /** The version of the form's path it is on (process_form_versions); none for one sent before v3.38.0. */
+    formVersion: integer('form_version'),
+    /** The signatures so far of a step several people sign. */
+    signatures: jsonb('signatures').$type<Record<string, CaseSignature>>().notNull().default({}),
     formCode: text('form_code').notNull(),
     formRevision: text('form_revision').notNull(),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
@@ -1697,7 +1701,7 @@ export const recruitmentEvents = pgTable(
     /** 'staffing_request' or 'application'; the later recruitment forms add their own kinds. */
     recordType: text('record_type').notNull(),
     recordId: text('record_id').notNull(),
-    step: text('step').$type<ApprovalStep>(),
+    step: text('step'),
     action: text('action').$type<EventAction | ApplicationAction | PlanAction | OnboardingAction>().notNull(),
     actorId: text('actor_id').references(() => employees.id, { onDelete: 'set null' }),
     /** The actor's name and position at the time. */
@@ -2156,7 +2160,7 @@ export const hrRequests = pgTable(
     amount: bigint('amount', { mode: 'number' }).notNull().default(0),
     status: text('status').$type<HrStatus>().notNull().default('pending'),
     /** The steps fixed when the request was (last) sent, and the one it waits on now. */
-    steps: text('steps').array().$type<HrStep[]>().notNull().default([]),
+    steps: text('steps').array().$type<string[]>().notNull().default([]),
     stepIndex: integer('step_index').notNull().default(0),
     stepSince: timestamp('step_since', { withTimezone: true }).notNull().defaultNow(),
     remindedAt: timestamp('reminded_at', { withTimezone: true }),
@@ -2165,6 +2169,10 @@ export const hrRequests = pgTable(
     /** «سند پرداخت شماره …» and when the payment was recorded. */
     paymentRef: text('payment_ref').notNull().default(''),
     paidAt: timestamp('paid_at', { withTimezone: true }),
+    /** The version of the form's path it is on (process_form_versions); none for one sent before its form had versions. */
+    formVersion: integer('form_version'),
+    /** The signatures so far of a step several people sign. */
+    signatures: jsonb('signatures').$type<Record<string, CaseSignature>>().notNull().default({}),
     formCode: text('form_code').notNull(),
     formRevision: text('form_revision').notNull(),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
@@ -2210,7 +2218,7 @@ export const hrEvents = pgTable(
     id: serial('id').primaryKey(),
     recordType: text('record_type').$type<'request' | 'batch' | 'case'>().notNull(),
     recordId: text('record_id').notNull(),
-    step: text('step').$type<HrStep>(),
+    step: text('step'),
     action: text('action').$type<HrAction>().notNull(),
     actorId: text('actor_id').references(() => employees.id, { onDelete: 'set null' }),
     /** The actor's name and position at the time. */

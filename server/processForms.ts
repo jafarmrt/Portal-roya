@@ -1,3 +1,4 @@
+import { CODED_FORM_IDS, CODED_FORMS, type CodedFormId } from '../shared/codedForms.js';
 import { CASE_FORM_IDS, CASE_FORMS, type CaseFormDef, versionKey } from '../shared/hrCases.js';
 import { FORM_ROLES_MAX, type FormRole } from '../shared/processForms.js';
 import { asc } from 'drizzle-orm';
@@ -9,6 +10,12 @@ import { processForms, processFormVersions, processRoles } from './db/schema.js'
 
 export type FormRow = typeof processForms.$inferSelect;
 export type VersionRow = typeof processFormVersions.$inferSelect;
+
+/** The forms the portal ships with, each version 1 of its form. */
+const BUILT_IN: CaseFormDef[] = [...CASE_FORM_IDS.map((id) => CASE_FORMS[id]), ...CODED_FORM_IDS.map((id) => CODED_FORMS[id])];
+
+/** Before the engine, a staffing request did not know substitutes; those of that time go on without them. */
+const BEFORE_ENGINE: Record<CodedFormId, CaseFormDef> = { ...CODED_FORMS, staffing: { ...CODED_FORMS.staffing, substitutes: false } };
 
 /** Every form and version, as they are now, and the roles made in the builder. */
 export class FormBook {
@@ -38,8 +45,12 @@ export class FormBook {
     return v ? { version: v.version, def: v.definition } : null;
   }
 
-  /** The form a request is on: exactly the version it started with. */
-  of(c: { form: string; formVersion: number }): CaseFormDef {
+  /**
+   * The form a request is on: exactly the version it started with. One sent before its form came to the engine
+   * has none and finishes on the path of that time, as the code has it.
+   */
+  of(c: { form: string; formVersion: number | null }): CaseFormDef {
+    if (c.formVersion === null) return BEFORE_ENGINE[c.form as CodedFormId];
     const v = this.versions.get(versionKey(c.form, c.formVersion));
     if (!v) throw new Error(`form ${versionKey(c.form, c.formVersion)} is missing`);
     return v.definition;
@@ -47,7 +58,7 @@ export class FormBook {
 
   /** The forms' ids, the built-in ones first in the catalog's order, then by when they were made. */
   ids(): string[] {
-    const place = (id: string) => (CASE_FORM_IDS as string[]).indexOf(id) >>> 0;
+    const place = (id: string) => BUILT_IN.findIndex((f) => f.id === id) >>> 0;
     return [...this.forms.values()].sort((a, b) => place(a.id) - place(b.id) || a.createdAt.getTime() - b.createdAt.getTime()).map((f) => f.id);
   }
 
@@ -61,10 +72,10 @@ export class FormBook {
 /** Puts version 1 of the forms the portal ships with in the database, where it is not there yet. */
 async function addBuiltIns() {
   await db.transaction(async (tx) => {
-    await tx.insert(processForms).values(CASE_FORM_IDS.map((id) => ({ id }))).onConflictDoNothing();
+    await tx.insert(processForms).values(BUILT_IN.map(({ id }) => ({ id }))).onConflictDoNothing();
     await tx
       .insert(processFormVersions)
-      .values(CASE_FORM_IDS.map((id) => ({ formId: id, version: 1, status: 'published' as const, definition: CASE_FORMS[id], publishedAt: new Date() })))
+      .values(BUILT_IN.map((def) => ({ formId: def.id, version: 1, status: 'published' as const, definition: def, publishedAt: new Date() })))
       .onConflictDoNothing();
   });
 }
@@ -76,7 +87,7 @@ export async function loadForms(): Promise<FormBook> {
       db.select().from(processRoles).orderBy(asc(processRoles.createdAt), asc(processRoles.id)).limit(FORM_ROLES_MAX),
     ]);
   let [forms, versions, roles] = await read();
-  if (CASE_FORM_IDS.some((id) => !versions.some((v) => v.formId === id && v.version === 1))) {
+  if (BUILT_IN.some(({ id }) => !versions.some((v) => v.formId === id && v.version === 1))) {
     await addBuiltIns();
     [forms, versions, roles] = await read();
   }

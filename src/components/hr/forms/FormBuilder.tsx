@@ -6,6 +6,7 @@ import { inputClass, Modal, primaryButtonClass, secondaryButtonClass } from '../
 import { api, errorMessage } from '../../../lib/api';
 import { toPersianDigits } from '../../../lib/jalali';
 import { addUnsavedCheck } from '../../../lib/unsavedWork';
+import { isCodedForm } from '../../../../shared/codedForms';
 import { type CaseFormDef, type CaseStarters, type CaseTold, type CaseValues, formFields, startersOf } from '../../../../shared/hrCases';
 import { REMIND_AFTER_WORKDAYS } from '../../../../shared/hrServices';
 import { type FormRole, formProblems, isBuiltIn, REMIND_MAX } from '../../../../shared/processForms';
@@ -102,6 +103,15 @@ const AboutTab: React.FC<{ def: CaseFormDef; set: (part: Partial<CaseFormDef>) =
       <input id={`${id}-${key}`} value={def[key]} maxLength={max} onChange={(e) => set({ [key]: e.target.value })} className={inputClass} />
     </Labeled>
   );
+  if (isCodedForm(def.id))
+    return (
+      <Card title="مشخصات فرم" icon={<FileText className="w-4 h-4 text-muted" />} className="max-w-2xl">
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          {input('code', 'شمارهٔ سند', 40)}
+          {input('revision', 'شمارهٔ بازنگری', 10)}
+        </div>
+      </Card>
+    );
   return (
     <div className="grid grid-cols-1 lg:grid-cols-2 gap-5 items-start">
       <Card title="چه کسی می‌فرستد؟" icon={<Users className="w-4 h-4 text-muted" />}>
@@ -231,7 +241,8 @@ const Builder: React.FC<{ detail: FormDetail; reload: () => void; onClose: () =>
   const [saved, setSaved] = useState(detail.def);
   const [draft, setDraft] = useState({ version: detail.draft, at: detail.draftAt });
   const [roles, setRoles] = useState<FormRole[]>(detail.roles);
-  const [tab, setTab] = useState<BuilderTab>('fields');
+  const coded = isCodedForm(detail.id);
+  const [tab, setTab] = useState<BuilderTab>(coded ? 'path' : 'fields');
   const [dialog, setDialog] = useState<'trial' | 'publish' | 'roles' | 'leave' | 'discard' | null>(null);
   const [busy, setBusy] = useState(false);
   const dirty = useMemo(() => JSON.stringify(def) !== JSON.stringify(saved), [def, saved]);
@@ -290,9 +301,9 @@ const Builder: React.FC<{ detail: FormDetail; reload: () => void; onClose: () =>
   // What a publish would put out: the page as it is, or a version already with the pilot group.
   const publishable = dirty || draft.version ? (draft.version ?? (detail.versions.at(-1)?.version ?? 0) + 1) : detail.pilot;
   const tabs: { id: BuilderTab; label: string; icon: React.ReactNode; count?: string }[] = [
-    { id: 'fields', label: 'فرم', icon: <ListChecks className="w-4 h-4" />, count: `${toPersianDigits(formFields(def).length)} فیلد` },
+    ...(coded ? [] : [{ id: 'fields' as const, label: 'فرم', icon: <ListChecks className="w-4 h-4" />, count: `${toPersianDigits(formFields(def).length)} فیلد` }]),
     { id: 'path', label: 'مسیر تأیید', icon: <GitCommitHorizontal className="w-4 h-4" />, count: `${toPersianDigits(def.steps.length)} مرحله` },
-    { id: 'about', label: 'چه کسی می‌فرستد', icon: <Users className="w-4 h-4" /> },
+    { id: 'about', label: coded ? 'شمارهٔ سند' : 'چه کسی می‌فرستد', icon: <Users className="w-4 h-4" /> },
   ];
 
   return (
@@ -337,7 +348,12 @@ const Builder: React.FC<{ detail: FormDetail; reload: () => void; onClose: () =>
         </div>
       </div>
 
-      {isBuiltIn(def.id) && (
+      {coded && (
+        <p className="p-3 rounded-2xl bg-surface text-xs text-ink-soft">
+          مسیر تأیید این فرم از اینجا عوض می‌شود. پرسش‌ها، محاسبه‌ها و کارهای بعد از تأیید آن در خود پرتال نوشته شده است و اینجا تغییر نمی‌کند.
+        </p>
+      )}
+      {!coded && isBuiltIn(def.id) && (
         <p className="p-3 rounded-2xl bg-surface text-xs text-ink-soft">این یکی از فرم‌های اصلی پرتال است. فیلدها و مسیرش عوض می‌شود، اما چند قاعدهٔ آن (مثل واحد مقصد در جابه‌جایی یا جمع حقوق) به فیلدهای خودش وابسته است.</p>
       )}
 
@@ -390,20 +406,22 @@ const Builder: React.FC<{ detail: FormDetail; reload: () => void; onClose: () =>
               <Check checked={def.substitutes !== false} onChange={(v) => set({ substitutes: v ? undefined : false })}>
                 جانشین هم می‌تواند تأیید کند
               </Check>
-              <fieldset className="space-y-2">
-                <legend className="text-xs font-bold text-ink-soft">بعد از پایان، جز فرستنده به چه کسی خبر برود؟</legend>
-                <div className="flex flex-wrap gap-x-5 gap-y-2 pt-2">
-                  {TOLD.map(([who, label]) => (
-                    <Check
-                      key={who}
-                      checked={Boolean(def.notifyDone?.includes(who))}
-                      onChange={(v) => set({ notifyDone: TOLD.map(([w]) => w).filter((w) => (w === who ? v : def.notifyDone?.includes(w))) })}
-                    >
-                      {label}
-                    </Check>
-                  ))}
-                </div>
-              </fieldset>
+              {!coded && (
+                <fieldset className="space-y-2">
+                  <legend className="text-xs font-bold text-ink-soft">بعد از پایان، جز فرستنده به چه کسی خبر برود؟</legend>
+                  <div className="flex flex-wrap gap-x-5 gap-y-2 pt-2">
+                    {TOLD.map(([who, label]) => (
+                      <Check
+                        key={who}
+                        checked={Boolean(def.notifyDone?.includes(who))}
+                        onChange={(v) => set({ notifyDone: TOLD.map(([w]) => w).filter((w) => (w === who ? v : def.notifyDone?.includes(w))) })}
+                      >
+                        {label}
+                      </Check>
+                    ))}
+                  </div>
+                </fieldset>
+              )}
               <button type="button" onClick={() => setDialog('roles')} className={secondaryButtonClass}>
                 <UserCog className="w-4 h-4" /> نقش‌های تازه…
               </button>

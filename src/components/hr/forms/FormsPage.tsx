@@ -4,6 +4,7 @@ import { ArrowRight, FilePlus2, Plus, Power, UserCog, Workflow } from 'lucide-re
 import { usePortal } from '../../../context/PortalContext';
 import { inputClass, Modal, primaryButtonClass, secondaryButtonClass } from '../../common/Modal';
 import { PageHeader } from '../../common/PageHeader';
+import { isCodedForm } from '../../../../shared/codedForms';
 import { api, errorMessage } from '../../../lib/api';
 import { showFieldErrors } from '../../../lib/fieldErrors';
 import { toPersianDigits } from '../../../lib/jalali';
@@ -55,7 +56,9 @@ const NewFormModal: React.FC<{ forms: FormSummary[]; onClose: () => void; onMade
         <Labeled label="از کجا شروع شود؟" htmlFor={`${id}-copy`}>
           <select id={`${id}-copy`} value={copyOf} onChange={(e) => setCopyOf(e.target.value)} className={inputClass}>
             <option value="">فرم خالی</option>
-            {forms.map((f) => (
+            {forms
+              .filter((f) => !isCodedForm(f.id))
+              .map((f) => (
               <option key={f.id} value={f.id}>
                 کپی از «{f.label}»
               </option>
@@ -116,7 +119,8 @@ export const FormsPage: React.FC<{ formId: string | null }> = ({ formId }) => {
                         <bdi>{f.code}</bdi> ·{' '}
                       </>
                     )}
-                    {toPersianDigits(f.fields)} فیلد · {toPersianDigits(f.steps)} مرحله
+                    {!isCodedForm(f.id) && `${toPersianDigits(f.fields)} فیلد · `}
+                    {toPersianDigits(f.steps)} مرحله
                     {f.open ? ` · ${toPersianDigits(f.open)} درخواست در جریان` : ''}
                   </span>
                   <FormState form={f} />

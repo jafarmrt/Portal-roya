@@ -1,9 +1,9 @@
 import React from 'react';
 import { AlarmClock, AlertTriangle, Check, ChevronLeft, CornerUpLeft, Smile } from 'lucide-react';
 import { JALALI_MONTH_NAMES, toPersianDigits } from '../../lib/jalali';
-import { formatRial, type HrStep, isSettlementStep, type MissionData, REMIND_AFTER_WORKDAYS, type AdvanceData } from '../../../shared/hrServices';
+import { formatRial, type HrStep, type MissionData, REMIND_AFTER_WORKDAYS, type AdvanceData } from '../../../shared/hrServices';
 import { RATING_LABELS, type RatingScore } from '../../../shared/hrRating';
-import type { HrRequestView, HrStepView } from './hrStore';
+import { currentOf, type HrRequestView, type HrStepView } from './hrStore';
 import { HrStatusPill, monthLabel, requestTitle, tripOver, whereItIs } from './parts';
 import { FormTile } from './Catalog';
 
@@ -46,11 +46,11 @@ function stepNode(r: HrRequestView, s: HrStepView, ended: boolean): Node {
         ? `${s.doneBy} · ${shortDay(s.doneAt)}`
         : ''
       : state === 'current'
-        ? r.waitingOnMe || (s.step === 'report' && !tripOver(r)) || r.stuck
+        ? r.waitingOnMe || (s.task === 'report' && !tripOver(r)) || r.stuck
           ? whereItIs(r).text
           : `نزد ${names(r.waitingOn) || 'ایشان'} ${since(r.daysWaiting)}`
         : names(s.approvers);
-  return { key: s.step, label: TRACK_LABELS[s.step], state, sub };
+  return { key: s.step, label: TRACK_LABELS[s.step as HrStep] ?? s.signer, state, sub };
 }
 
 /**
@@ -60,9 +60,9 @@ function stepNode(r: HrRequestView, s: HrStepView, ended: boolean): Node {
 function nodesOf(r: HrRequestView): Node[] {
   const ended = r.status === 'rejected' || r.status === 'cancelled';
   const steps = r.steps.filter((s) => s.state !== 'skipped');
-  const before = steps.filter((s) => !isSettlementStep(s.step));
-  const after = steps.filter((s) => isSettlementStep(s.step));
-  const settling = Boolean(r.currentStep && isSettlementStep(r.currentStep)) || (after.length > 0 && after.some((s) => s.state === 'done'));
+  const before = steps.filter((s) => !s.settlement);
+  const after = steps.filter((s) => s.settlement);
+  const settling = Boolean(currentOf(r)?.settlement) || (after.length > 0 && after.some((s) => s.state === 'done'));
   const sent: Node = { key: 'sent', label: 'ثبت', state: 'done', sub: shortDay(r.requestDate) };
   if (settling) {
     const last = [...before].reverse().find((s) => s.doneAt);
@@ -141,7 +141,7 @@ export const RequestTracker: React.FC<{ request: HrRequestView; me: string | und
   onOpen,
 }) => {
   const where = whereItIs(r);
-  const preTrip = r.currentStep === 'report' && !tripOver(r);
+  const preTrip = currentOf(r)?.task === 'report' && !tripOver(r);
   const remindable = r.status === 'pending' && !r.waitingOnMe && !r.stuck && !preTrip;
   const note =
     r.status === 'returned'

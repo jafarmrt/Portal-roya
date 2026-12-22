@@ -6,8 +6,8 @@ import { EmptyState } from '../common/Placeholder';
 import { secondaryButtonClass } from '../common/Modal';
 import { api, errorMessage } from '../../lib/api';
 import { jalaliToDate, toPersianDigits } from '../../lib/jalali';
-import { AMOUNT_STEPS, BULK_FORMS, formatRial, type HrFormId, type MissionData } from '../../../shared/hrServices';
-import { hrChanged, type HrRequestView, type HrSummary, useHrRequests, useHrSummary, useMyRatings } from './hrStore';
+import { BULK_FORMS, formatRial, type HrFormId, type MissionData } from '../../../shared/hrServices';
+import { currentOf, hrChanged, type HrRequestView, type HrSummary, useHrRequests, useHrSummary, useMyRatings } from './hrStore';
 
 import { requestTitle, whereItIs } from './parts';
 import { HrFormModal } from './HrFormModal';
@@ -64,7 +64,7 @@ const InboxRow: React.FC<{
   busy: boolean;
 }> = ({ request: r, onOpen, selectable, onApprove, busy }) => {
   const where = whereItIs(r);
-  const setsAmount = r.waitingOnMe && r.status === 'pending' && r.currentStep !== null && AMOUNT_STEPS[r.form].includes(r.currentStep);
+  const setsAmount = r.waitingOnMe && r.status === 'pending' && Boolean(currentOf(r)?.setsAmount);
   return (
     <li
       onClick={onOpen}
@@ -131,7 +131,7 @@ const Inbox_: React.FC<{ requests: HrRequestView[]; open: (id: string) => void; 
   ];
   const q = query.trim();
   const shown = (views.find((v) => v.id === view)?.list ?? []).filter((r) => !q || `${r.subject.name} ${r.department} ${r.number} ${requestTitle(r)}`.includes(q)).sort(order);
-  const bulkable = shown.filter((r) => r.waitingOnMe && r.status === 'pending' && BULK_FORMS.includes(r.form) && r.currentStep !== 'payment' && r.currentStep !== 'receipt');
+  const bulkable = shown.filter((r) => r.waitingOnMe && r.status === 'pending' && BULK_FORMS.includes(r.form) && !currentOf(r)?.task);
   const chosen = bulkable.filter((r) => picked.has(r.id));
   const approve = async (list: HrRequestView[]) => {
     setBusy(true);
