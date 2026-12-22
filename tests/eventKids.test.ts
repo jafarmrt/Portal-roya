@@ -100,6 +100,33 @@ describe('«رویداد ویژه»: «این بچه کیه؟» and the closing 
     await organizer.agent.post(`/api/event_kid_photos/${forOrganizer.photos[0].id}/show`).expect(400);
   });
 
+  it('never deletes a file that something else in the portal uses', async () => {
+    // Reza sends the addresses of a news picture and of Sara's own photo as if they were his.
+    const newsFile = photoFile('kid-test-news.png');
+    const own = photoFile('kid-test-reza.png');
+    files.push(newsFile, own);
+    const exists = (url: string) => fs.existsSync(path.join(config.uploadDir, path.basename(url)));
+    const send = (url: string) => reza.agent.put(`/api/special_events/${eventId}/kid_photo`).send({ url }).expect(200);
+    const takeBack = () => reza.agent.delete(`/api/special_events/${eventId}/kid_photo`).expect(200);
+    await admin.post('/api/news').send({ title: 'خبر عکس‌دار', summary: 'خلاصه', content: 'متن خبر', category: 'عمومی', image: newsFile }).expect(201);
+    const saraFile = (await view(sara.agent)).kid.mine!.url;
+
+    await send(newsFile);
+    await send(saraFile);
+    expect(exists(newsFile)).toBe(true);
+    await takeBack();
+    expect(exists(saraFile)).toBe(true);
+    // An organizer taking it out of the game does not delete it either.
+    await send(newsFile);
+    const forged = (await view(organizer.agent)).kid.photos.find((p) => p.employeeId === reza.id)!;
+    await organizer.agent.delete(`/api/event_kid_photos/${forged.id}`).expect(200);
+    expect(exists(newsFile)).toBe(true);
+    // One's own photo still goes.
+    await send(own);
+    await takeBack();
+    expect(exists(own)).toBe(false);
+  });
+
   it('shows one on the screen, takes guesses on the phones, then tells whose it was', async () => {
     await db.update(specialEvents).set({ programDate: today, programTime: '00:00', signupEnd: day(-3), showUntil: day(2) }).where(eq(specialEvents.id, eventId));
     const aliPhoto = (await view(organizer.agent)).kid.photos.find((p) => p.employeeId === ali.id)!;
