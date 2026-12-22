@@ -17,7 +17,6 @@ import {
   weekdayOf,
   type DayQuestion,
 } from '../shared/dayQuestion';
-import { DAY_STEPS, dayStepOrder } from '../shared/dayStep';
 import { todayJalali } from '../shared/jalali';
 import { MOOD_MIN_ANSWERS, MOOD_REASONS, reasonsFor } from '../shared/mood';
 import { addJalaliDays } from '../shared/todos';
@@ -135,11 +134,6 @@ describe('«پرسش روز»: which question a day gets', () => {
     expect(questionProblem({ ...base, theme: 'occasion' })).toContain('روز آن را انتخاب کنید');
   });
 
-  it('cleans a saved order of the steps and completes it with the built-in one', () => {
-    expect(dayStepOrder()).toEqual([...DAY_STEPS]);
-    expect(dayStepOrder(['poll', 'nonsense', 'plan', 'poll'])).toEqual(['poll', 'plan', ...DAY_STEPS.filter((k) => k !== 'poll' && k !== 'plan')]);
-  });
-
   it('does not offer «یک خبر خوب» as a reason on a hard day', () => {
     expect(reasonsFor('عالی')).toHaveLength(MOOD_REASONS.length);
     expect(reasonsFor('معمولی').map((r) => r.id)).toContain('goodNews');
@@ -255,7 +249,6 @@ describe('«پرسش روز»: the day’s question, its answers and the bank', 
   it('keeps the bank for whoever looks after «شروع روز», also while it is hidden from them', async () => {
     await people[0].agent.get('/api/moods/questions').expect(403);
     await add({}, people[0].agent).expect(403);
-    await people[0].agent.put('/api/moods/programme').send({ stepOrder: [] }).expect(403);
     await admin.put('/api/settings/features/dayStart').send({ state: 'preview' }).expect(200);
     // In preview the card and its question are not for the owner, but the bank is.
     expect(await todayQuestion(owner)).toEqual({ date: '', question: null, mine: null, results: null });
@@ -320,16 +313,5 @@ describe('«پرسش روز»: the day’s question, its answers and the bank', 
     // The reasons are part of «شروع روز».
     await admin.put('/api/settings/features/dayStart').send({ state: 'preview' }).expect(200);
     await person.agent.put('/api/moods/reasons').send({ reasons: [] }).expect(404);
-  });
-
-  it('saves the order of the day’s steps for everyone; the built-in order is kept as none', async () => {
-    const settingsOf = async (agent: Agent) => (await agent.get('/api/settings').expect(200)).body.dayStepOrder;
-    expect(await settingsOf(people[0].agent)).toEqual([]);
-    const order = ['care', 'plan', 'poll', 'acks'];
-    expect((await owner.agent.put('/api/moods/programme').send({ stepOrder: order }).expect(200)).body.stepOrder).toEqual(dayStepOrder(order));
-    expect(await settingsOf(people[0].agent)).toEqual(dayStepOrder(order));
-    await owner.agent.put('/api/moods/programme').send({ stepOrder: ['nonsense'] }).expect(400);
-    expect((await owner.agent.put('/api/moods/programme').send({ stepOrder: [...DAY_STEPS] }).expect(200)).body.stepOrder).toEqual([]);
-    expect(await settingsOf(people[0].agent)).toEqual([]);
   });
 });

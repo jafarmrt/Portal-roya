@@ -41,19 +41,19 @@ const FEATURE_ROUTES: {
   { key: 'training', pattern: /^\/trainings(\/|$)/, emptyReads: { '/trainings': [] } },
   { key: 'guides', pattern: /^\/guides(\/|$)/, emptyReads: { '/guides': [] } },
   { key: 'departmentPages', pattern: /^\/department_pages(\/|$)/, emptyReads: { '/department_pages': [] } },
-  // «حال‌وهوای ما», the day's question and reasons, and the count of steps belong to «شروع روز»; the rest of the mood API to the daily mood card itself.
+  // «حال‌وهوای ما», the day's question and reasons, and the count of what was offered belong to «شروع روز»; the rest of the mood API to the daily mood card itself.
   {
     key: 'dayStart',
-    pattern: /^\/moods\/(team|steps|question|reasons|week|discover)$/,
+    pattern: /^\/moods\/(team|steps|question|reasons|week)$/,
     // A page of «شروع روز» left open after it was hidden simply finds no question.
-    emptyReads: { '/moods/question': { date: '', question: null, mine: null, results: null }, '/moods/week': { week: null }, '/moods/discover': { parts: [] } },
+    emptyReads: { '/moods/question': { date: '', question: null, mine: null, results: null }, '/moods/week': { week: null } },
   },
-  // The bank of questions and the order of the steps are their owner's even before «شروع روز» is shown to them.
+  // The bank of questions is their owner's even before «شروع روز» is shown to them.
   {
     key: 'mood',
     pattern: /^\/moods(\/|$)/,
     emptyReads: { '/moods/me': [] },
-    owner: { permission: 'mood.manage', pattern: /^\/moods\/(questions(\/[^/]+)?|programme)$/ },
+    owner: { permission: 'mood.manage', pattern: /^\/moods\/questions(\/[^/]+)?$/ },
   },
   { key: 'todos', pattern: /^\/todos(\/|$)/, emptyReads: { '/todos': [], '/todos/archive': [] } },
   { key: 'tasks', pattern: /^\/tasks(\/|$)/, emptyReads: { '/tasks': { mine: [], given: [], recipients: [] } } },

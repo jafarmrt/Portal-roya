@@ -5,6 +5,7 @@ import { usePortal } from '../../context/PortalContext';
 import { JALALI_MONTHS, JALALI_WEEKDAYS } from '../../data/holidays';
 import { daysUntilBirthday, toPersianDigits, todayJalali } from '../../lib/jalali';
 import { dayOccasions, formatHijri } from '../../lib/occasions';
+import { HeroMood } from '../daystart/HeroMood';
 import { greetingFor, todaySummary } from './todaySummary';
 
 const pillClass = 'px-3 py-2 sm:px-4 sm:py-2.5 bg-white/10 hover:bg-white/20 rounded-2xl border border-white/10 text-right transition-colors';
@@ -13,9 +14,9 @@ const pillClass = 'px-3 py-2 sm:px-4 sm:py-2.5 bg-white/10 hover:bg-white/20 rou
  * The red welcome at the top of the dashboard: a greeting for the time of day, today's date and
  * occasion, and one line about the person's day (circulars, work handed to them, today's events, notes due, polls,
  * colleagues' birthdays, unread news). Counts that are zero are not shown at all; on a quiet day the
- * card simply wishes a good day.
+ * card simply wishes a good day. With «شروع روز» on, the day's mood is asked here too.
  */
-export const WelcomeHero: React.FC<{ canArrange: boolean; onArrange: () => void }> = ({ canArrange, onArrange }) => {
+export const WelcomeHero: React.FC<{ canArrange: boolean; onArrange: () => void; mood: boolean }> = ({ canArrange, onArrange, mood }) => {
   const { currentUser, isGuest, news, polls, todos, tasks, calendarEvents, employees, customHolidays, featureOn, setActiveTab, isLoaded } = usePortal();
   // The greeting follows the clock if the page stays open.
   const [hour, setHour] = useState(() => new Date().getHours());
@@ -59,8 +60,11 @@ export const WelcomeHero: React.FC<{ canArrange: boolean; onArrange: () => void 
   const showNews = ready && (isGuest ? published.length > 0 : unreadNews > 0);
 
   return (
-    <div className="bg-gradient-to-r from-brand-deep via-brand-strong to-red-500 rounded-3xl p-4 sm:p-6 text-white shadow-card relative overflow-hidden">
-      <div className="absolute top-0 left-0 -ml-12 -mt-12 w-64 h-64 rounded-full bg-brand/20 blur-3xl pointer-events-none" />
+    <div className="bg-gradient-to-r from-brand-deep via-brand-strong to-red-500 rounded-3xl p-4 sm:p-6 text-white shadow-card relative z-20">
+      {/* The glow is cut at the edges here, not on the card: the mood's panel hangs below it */}
+      <div className="absolute inset-0 rounded-3xl overflow-hidden pointer-events-none">
+        <div className="absolute top-0 left-0 -ml-12 -mt-12 w-64 h-64 rounded-full bg-brand/20 blur-3xl" />
+      </div>
 
       <div className="relative z-10 flex flex-col md:flex-row items-start md:items-center justify-between gap-3 sm:gap-4">
         <div className="space-y-1.5 min-w-0">
@@ -79,8 +83,9 @@ export const WelcomeHero: React.FC<{ canArrange: boolean; onArrange: () => void 
           )}
         </div>
 
-        {(showPolls || showNews || canArrange) && (
-          <div className="flex flex-wrap items-center gap-2 sm:gap-3">
+        {(mood || showPolls || showNews || canArrange) && (
+          <div className="w-full md:w-auto flex flex-wrap items-center md:justify-end gap-2 sm:gap-3">
+            {mood && <HeroMood />}
             {showPolls && (
               <button onClick={() => setActiveTab('polls')} className={pillClass}>
                 <div className="text-xs text-on-brand-muted">نظرسنجی‌ها</div>
@@ -102,7 +107,6 @@ export const WelcomeHero: React.FC<{ canArrange: boolean; onArrange: () => void 
             {canArrange && (
               <button
                 onClick={onArrange}
-                data-discover="layout-button"
                 aria-label="چیدمان داشبورد"
                 title="چیدمان داشبورد"
                 className="self-stretch px-3 py-2 sm:py-2.5 bg-white/10 hover:bg-white/20 rounded-2xl border border-white/10 text-xs font-bold text-on-brand-muted flex items-center gap-1.5 transition-colors"
