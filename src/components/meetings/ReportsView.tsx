@@ -149,7 +149,7 @@ export const ReportsView: React.FC<{ onOpenMeeting: (id: string) => void }> = ({
         </a>
       </div>
 
-      {error && <p className="text-sm text-red-700">گزارش بار نشد.</p>}
+      {error && <p className="text-sm text-danger-700">گزارش بار نشد.</p>}
       {!data && !error && <SkeletonRows rows={5} tall />}
       {data && t && t.total === 0 && (
         <EmptyState

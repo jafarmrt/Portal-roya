@@ -325,7 +325,7 @@ const ManageModal: React.FC<{ row: ActionRow; onClose: () => void }> = ({ row, o
               role="radio"
               aria-checked={action === o.id}
               onClick={() => setAction(o.id)}
-              className={`px-3 py-2 rounded-xl border text-xs font-bold flex items-center gap-1.5 ${action === o.id ? 'border-brand-deep bg-brand-deep text-white' : 'border-line bg-white text-ink-soft'}`}
+              className={`px-3 py-2 rounded-xl border text-xs font-bold flex items-center gap-1.5 ${action === o.id ? 'border-action bg-action text-white' : 'border-line bg-white text-ink-soft'}`}
             >
               {o.icon} {o.label}
             </button>
@@ -392,7 +392,7 @@ export const MyActionsView: React.FC<{ summary: MeetingsSummary | null; focusAct
     if (missing) onNotMine();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [missing]);
-  if (error) return <p className="text-sm text-red-700">فهرست اقدام‌ها بار نشد.</p>;
+  if (error) return <p className="text-sm text-danger-700">فهرست اقدام‌ها بار نشد.</p>;
   if (!data) return <SkeletonRows rows={4} tall />;
   const open = data.filter((r) => r.status === 'open' || r.status === 'extension');
   const closed = data.filter((r) => !(r.status === 'open' || r.status === 'extension'));
@@ -545,7 +545,7 @@ export const FollowUpView: React.FC<{ summary: MeetingsSummary | null; focusActi
               type="button"
               onClick={() => setStatus(f.id)}
               aria-pressed={status === f.id}
-              className={`px-3 py-1.5 rounded-full border text-xs font-bold ${status === f.id ? 'bg-brand-deep text-white border-brand-deep' : 'bg-white text-ink-soft border-line'}`}
+              className={`px-3 py-1.5 rounded-full border text-xs font-bold ${status === f.id ? 'bg-action text-white border-action' : 'bg-white text-ink-soft border-line'}`}
             >
               {f.label}
               {f.id === 'extension' && summary?.extensionsToDecide ? ` (${toPersianDigits(summary.extensionsToDecide)})` : ''}
@@ -578,7 +578,7 @@ export const FollowUpView: React.FC<{ summary: MeetingsSummary | null; focusActi
         </div>
       )}
       {reassigning && <ReassignModal from={responders} fromId={reassigning} onClose={() => setReassigning(null)} />}
-      {error && <p className="text-sm text-red-700">فهرست بار نشد.</p>}
+      {error && <p className="text-sm text-danger-700">فهرست بار نشد.</p>}
       {!data && !error && <SkeletonRows rows={4} tall />}
       {data && data.length === 0 && <EmptyState icon={<ClipboardCheck />} title="اقدامی در این فهرست نیست" />}
       {data && data.length > 0 && (

@@ -102,7 +102,7 @@ const LoginForm: React.FC = () => {
       <button
         type="submit"
         disabled={isSubmitting}
-        className="w-full py-3 bg-brand-strong hover:bg-brand-deep text-white rounded-xl text-sm font-black shadow-md transition-all flex items-center justify-center gap-2 disabled:opacity-60"
+        className="w-full py-3 bg-action hover:bg-action-hover text-white rounded-xl text-sm font-black shadow-md transition-all flex items-center justify-center gap-2 disabled:opacity-60"
       >
         <LogIn className="w-4 h-4" />
         <span>{isSubmitting ? 'در حال بررسی...' : 'ورود'}</span>

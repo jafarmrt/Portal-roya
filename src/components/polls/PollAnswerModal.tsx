@@ -74,7 +74,7 @@ const QuestionField: React.FC<{
             return (
               <label
                 key={value}
-                className={`relative flex flex-col items-center gap-0.5 py-2 rounded-xl border text-center has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-red-400 ${checked ? 'border-red-600 bg-red-700 text-white' : 'border-line bg-white text-ink'} ${disabled ? '' : 'cursor-pointer hover:border-red-300'}`}
+                className={`relative flex flex-col items-center gap-0.5 py-2 rounded-xl border text-center has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-red-400 ${checked ? 'border-action bg-action text-white' : 'border-line bg-white text-ink'} ${disabled ? '' : 'cursor-pointer hover:border-red-300'}`}
               >
                 <input type="radio" name={name} checked={checked} disabled={disabled} onChange={() => onChange({ ...answer, rating: value })} className="sr-only" />
                 <span className="text-base font-black">{toPersianDigits(value)}</span>

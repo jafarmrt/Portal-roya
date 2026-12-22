@@ -88,7 +88,7 @@ export const PersonalTodosCard: React.FC = () => {
           onClick={() => setActiveTab('todos')}
           aria-label="صفحهٔ یادداشت‌های من"
           title="صفحهٔ یادداشت‌های من: همهٔ یادداشت‌ها، جستجو و سوابق"
-          className="ms-auto p-1.5 rounded-xl text-sky-800 hover:bg-sky-50"
+          className="ms-auto p-1.5 rounded-xl text-brand-strong hover:bg-brand-soft"
         >
           <Maximize2 className="w-4 h-4" />
         </button>
@@ -98,7 +98,7 @@ export const PersonalTodosCard: React.FC = () => {
           aria-label={formOpen ? 'بستن فرم یادداشت تازه' : 'یادداشت تازه'}
           title={formOpen ? 'بستن' : 'یادداشت تازه'}
           onClick={() => setFormOpen((o) => !o)}
-          className="p-1.5 rounded-xl bg-sky-700 hover:bg-sky-800 text-white"
+          className="p-1.5 rounded-xl bg-action hover:bg-action-hover text-white"
         >
           {formOpen ? <X className="w-4 h-4" /> : <Plus className="w-4 h-4" />}
         </button>
@@ -108,7 +108,7 @@ export const PersonalTodosCard: React.FC = () => {
       </p>
 
       {formOpen && (
-        <form onSubmit={add} className="p-3 bg-sky-50/60 border border-sky-100 rounded-2xl space-y-2">
+        <form onSubmit={add} className="p-3 bg-surface-soft border border-line rounded-2xl space-y-2">
           <input
             value={title}
             maxLength={TODO_TITLE_MAX}
@@ -120,14 +120,14 @@ export const PersonalTodosCard: React.FC = () => {
           />
           <DueDateField value={dueDate} onChange={setDueDate} />
           <div className="flex items-center justify-between gap-2">
-            <button type="button" onClick={() => setDetailed({ title, dueDate })} className="tap-area text-xs font-bold text-sky-800 hover:underline">
+            <button type="button" onClick={() => setDetailed({ title, dueDate })} className="tap-area text-xs font-bold text-brand-strong hover:underline">
               مهم، تکرار، گام‌ها…
             </button>
             <button
               type="submit"
               disabled={adding || !canAdd}
               title={!isValidJalaliDate(dueDate) ? 'تاریخ سررسید را انتخاب کنید' : undefined}
-              className="px-4 py-2 text-xs font-bold text-white bg-sky-700 hover:bg-sky-800 rounded-xl disabled:opacity-50 flex items-center gap-1.5"
+              className="px-4 py-2 text-xs font-bold text-white bg-action hover:bg-action-hover rounded-xl disabled:opacity-50 flex items-center gap-1.5"
             >
               <Plus className="w-4 h-4" /> افزودن
             </button>
@@ -176,7 +176,7 @@ export const PersonalTodosCard: React.FC = () => {
         </div>
       )}
       {open.length > SHOWN && (
-        <button type="button" onClick={() => setShowAll((s) => !s)} className="tap-area text-xs font-bold text-sky-800 hover:underline">
+        <button type="button" onClick={() => setShowAll((s) => !s)} className="tap-area text-xs font-bold text-brand-strong hover:underline">
           {showAll ? 'نمایش کمتر' : `نمایش همه (${toPersianDigits(open.length)})`}
         </button>
       )}
@@ -203,7 +203,7 @@ export const PersonalTodosCard: React.FC = () => {
               </ul>
               <p className="text-xs text-faint">
                 انجام‌شده‌های روزهای قبل در{' '}
-                <button type="button" onClick={() => setActiveTab('todos')} className="font-bold text-sky-800 hover:underline">
+                <button type="button" onClick={() => setActiveTab('todos')} className="font-bold text-brand-strong hover:underline">
                   صفحهٔ یادداشت‌ها
                 </button>{' '}
                 می‌مانند تا خودتان بایگانی‌شان کنید.
@@ -266,7 +266,7 @@ const TodoRow: React.FC<TodoRowProps> = ({ todo, today, group, onToggle, onEdit,
   const late = group === 'overdue';
   const canPostpone = onDate && (group === 'overdue' || group === 'today' || group === 'none');
   return (
-    <li className={`rounded-xl border ${late ? 'bg-red-50 border-red-200' : group === 'today' ? 'bg-amber-50 border-amber-200' : 'bg-surface-soft border-line'}`}>
+    <li className={`rounded-xl border ${late ? 'bg-danger-50 border-danger-200' : group === 'today' ? 'bg-amber-50 border-amber-200' : 'bg-surface-soft border-line'}`}>
       <div className="flex items-center gap-1 px-1.5 py-1">
         <button
           type="button"
@@ -297,7 +297,7 @@ const TodoRow: React.FC<TodoRowProps> = ({ todo, today, group, onToggle, onEdit,
             </span>
           )}
         </button>
-        <button type="button" onClick={onEdit} aria-label={`ویرایش ${todo.title}`} title="ویرایش" className={`${iconButton} hover:text-sky-800`}>
+        <button type="button" onClick={onEdit} aria-label={`ویرایش ${todo.title}`} title="ویرایش" className={`${iconButton} hover:text-brand-strong`}>
           <Pencil className="w-3.5 h-3.5" />
         </button>
         {onStar && (
@@ -313,7 +313,7 @@ const TodoRow: React.FC<TodoRowProps> = ({ todo, today, group, onToggle, onEdit,
           </button>
         )}
         {todo.dueDate && !isDone && (
-          <span className={`text-xs whitespace-nowrap ${late ? 'text-red-700 font-bold' : group === 'today' ? 'text-amber-800 font-bold' : 'text-muted'}`}>
+          <span className={`text-xs whitespace-nowrap ${late ? 'text-danger-700 font-bold' : group === 'today' ? 'text-amber-800 font-bold' : 'text-muted'}`}>
             {shortDue(todo.dueDate, today)}
           </span>
         )}
@@ -324,7 +324,7 @@ const TodoRow: React.FC<TodoRowProps> = ({ todo, today, group, onToggle, onEdit,
             aria-label={todo.dueDate ? `به تعویق انداختن ${todo.title}` : `تاریخ برای ${todo.title}`}
             title={todo.dueDate ? 'به تعویق انداختن' : 'تاریخ بگذارید'}
             onClick={() => setDating((d) => !d)}
-            className={`${iconButton} ${todo.dueDate ? '' : 'text-sky-800'}`}
+            className={`${iconButton} ${todo.dueDate ? '' : 'text-brand-strong'}`}
           >
             <CalendarClock className="w-4 h-4" />
           </button>
@@ -335,7 +335,7 @@ const TodoRow: React.FC<TodoRowProps> = ({ todo, today, group, onToggle, onEdit,
             onClick={() => onOpenSource(source.tab, todo.sourceId!)}
             title={`رفتن به ${source.label}`}
             aria-label={`رفتن به ${source.label}`}
-            className={`${iconButton} hover:text-sky-800`}
+            className={`${iconButton} hover:text-brand-strong`}
           >
             <ExternalLink className="w-3.5 h-3.5" />
           </button>

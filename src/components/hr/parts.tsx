@@ -81,7 +81,7 @@ export const AmountInput: React.FC<{
 const STATUS_STYLES: Record<HrStatus, string> = {
   pending: 'bg-amber-100 text-amber-900',
   returned: 'bg-orange-100 text-orange-900',
-  rejected: 'bg-red-100 text-red-900',
+  rejected: 'bg-danger-100 text-danger-900',
   cancelled: 'bg-surface-strong text-muted',
   approved: 'bg-sky-100 text-sky-900',
   done: 'bg-emerald-100 text-emerald-900',
@@ -214,7 +214,7 @@ export const ChainPreviewList: React.FC<{ preview: ChainPreview | null; hasMoney
           <span className="w-5 h-5 rounded-full bg-surface-strong text-ink font-bold flex items-center justify-center shrink-0">{toPersianDigits(i + 1)}</span>
           <span className="min-w-0">
             <span className="font-bold text-ink">{HR_STEP_LABELS[s.step]}</span>
-            <span className={`block ${s.approvers.length || s.passes ? 'text-muted' : 'text-red-800 font-bold'}`}>
+            <span className={`block ${s.approvers.length || s.passes ? 'text-muted' : 'text-danger-800 font-bold'}`}>
               {s.passes ? 'خودتان این مرحله را دارید؛ مستقیم به مرحلهٔ بعد می‌رود.' : s.approvers.length ? s.approvers.map((p) => p.name).join('، ') : 'کسی تعیین نشده است'}
             </span>
           </span>

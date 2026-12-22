@@ -31,7 +31,7 @@ const emptyDependent = (relation: InsuranceRelation): InsuranceDependent => ({ .
 /** A field's own warning, shown once it has been typed in full: a wrong check digit is caught before sending. */
 const Warn: React.FC<{ show: boolean; children: React.ReactNode }> = ({ show, children }) =>
   show ? (
-    <p role="alert" className="mt-1 text-xs font-bold text-red-800">
+    <p role="alert" className="mt-1 text-xs font-bold text-danger-800">
       {children}
     </p>
   ) : null;
@@ -291,7 +291,7 @@ export const InsuranceFormModal: React.FC<{
                     </div>
                   </div>
                   <PersonFields prefix={`${id}-d${i}`} value={d} plans={plans} onChange={(next) => setDependent(i, next)} />
-                  <button type="button" onClick={() => setDependents(dependents.filter((_, j) => j !== i))} className="flex items-center gap-1 text-xs font-bold text-red-800 hover:underline">
+                  <button type="button" onClick={() => setDependents(dependents.filter((_, j) => j !== i))} className="flex items-center gap-1 text-xs font-bold text-danger-800 hover:underline">
                     <Trash2 className="w-3.5 h-3.5" /> حذف {d.name.trim() || 'این فرد'}
                   </button>
                 </li>

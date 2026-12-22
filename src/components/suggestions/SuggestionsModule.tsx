@@ -46,7 +46,7 @@ type View = 'send' | 'mine' | 'track' | SuggestionBox;
 
 const cardClass = 'bg-white border border-line rounded-3xl p-4 sm:p-6';
 const inputClass = 'w-full px-3 py-2.5 rounded-xl border border-line bg-page text-sm focus:outline-none focus:border-brand';
-const primaryButton = 'inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-brand-strong hover:bg-brand-deep text-white text-xs font-bold disabled:opacity-50';
+const primaryButton = 'inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-action hover:bg-action-hover text-white text-xs font-bold disabled:opacity-50';
 
 /** A box's name and who it goes to, as the administrator named them. */
 const useBoxNames = () => {
@@ -175,7 +175,7 @@ const SendForm: React.FC<{ onSent: (trackingCode: string | null) => void }> = ({
             <label
               key={k.id}
               className={`px-4 py-2 rounded-xl border text-xs font-bold cursor-pointer ${
-                kind === k.id ? 'border-brand-strong bg-brand-strong text-white' : 'border-line text-ink-soft hover:border-brand-strong/50'
+                kind === k.id ? 'border-action bg-action text-white' : 'border-line text-ink-soft hover:border-brand-strong/50'
               }`}
             >
               <input type="radio" name="kind" value={k.id} checked={kind === k.id} onChange={() => setKind(k.id)} className="sr-only" />
@@ -196,7 +196,7 @@ const SendForm: React.FC<{ onSent: (trackingCode: string | null) => void }> = ({
 
       <div className={`rounded-2xl border p-3 sm:p-4 space-y-2 ${anonymous ? 'border-indigo-300 bg-indigo-50' : 'border-line bg-surface-soft'}`}>
         <label className="flex items-center gap-2 cursor-pointer">
-          <input type="checkbox" checked={anonymous} onChange={(e) => setAnonymous(e.target.checked)} className="w-4 h-4 accent-indigo-700" />
+          <input type="checkbox" checked={anonymous} onChange={(e) => setAnonymous(e.target.checked)} className="w-4 h-4 accent-red-700" />
           <VenetianMask className="w-4 h-4 text-indigo-700" />
           <span className="text-sm font-bold text-ink">ناشناس بفرست</span>
         </label>
@@ -543,7 +543,7 @@ export const SuggestionsModule: React.FC = () => {
             aria-selected={view === t.id}
             onClick={() => choose(t.id)}
             className={`flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold whitespace-nowrap ${
-              view === t.id ? 'bg-brand-strong text-white' : 'bg-white border border-line text-ink-soft hover:border-brand-strong/50'
+              view === t.id ? 'bg-action text-white' : 'bg-white border border-line text-ink-soft hover:border-brand-strong/50'
             }`}
           >
             {t.icon}

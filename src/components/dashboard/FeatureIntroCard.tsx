@@ -30,7 +30,7 @@ export const FeatureIntroCard: React.FC = () => {
                     markFeatureSeen(key);
                     setActiveTab(tab);
                   }}
-                  className="mt-1 px-4 py-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-bold"
+                  className="mt-1 px-4 py-2 rounded-xl bg-action hover:bg-action-hover text-white text-xs font-bold"
                 >
                   ببینم
                 </button>

@@ -196,7 +196,7 @@ export const EventPage: React.FC = () => {
               role="tab"
               aria-selected={current === s.id}
               onClick={() => setSection(s.id)}
-              className={`px-4 py-2 rounded-2xl text-xs font-bold whitespace-nowrap border ${current === s.id ? 'bg-red-700 border-red-700 text-white' : 'bg-white border-line text-ink hover:bg-surface'}`}
+              className={`px-4 py-2 rounded-2xl text-xs font-bold whitespace-nowrap border ${current === s.id ? 'bg-action border-action text-white' : 'bg-white border-line text-ink hover:bg-surface'}`}
             >
               {s.label}
               {s.id === 'console' && view.objections.some((o) => o.status === 'open') && <span className="ms-1.5 inline-block w-2 h-2 rounded-full bg-amber-400 align-middle" aria-label="اعتراض باز" />}

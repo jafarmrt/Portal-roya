@@ -66,3 +66,28 @@ test('a colleague picks their own portal colour, and it stays after a reload', a
   expect(await accent()).toBe(royaBar);
   await context.close();
 });
+
+// Main buttons and chosen chips all share one shade of the person's colour, also on pages that once had
+// a colour of their own (notes were blue, HR and recruitment chips black).
+test('main buttons and chosen chips are the same shade of the personal colour on every page', async ({ browser }) => {
+  const context = await browser.newContext({ storageState: 'e2e/.auth/admin.json' });
+  await context.addInitScript(() => localStorage.setItem('roya.accent', 'teal'));
+  const page = await context.newPage();
+  const background = (el: Element) => getComputedStyle(el).backgroundColor;
+  await page.goto('/#todos');
+  await expect(page.locator('html')).toHaveAttribute('data-accent', 'teal');
+  const shade = await page.evaluate(() => {
+    const probe = document.body.appendChild(document.createElement('i'));
+    probe.style.backgroundColor = 'var(--accent-700)';
+    const colour = getComputedStyle(probe).backgroundColor;
+    probe.remove();
+    return colour;
+  });
+  const chosen = page.getByRole('group', { name: 'نمایش' }).locator('[aria-pressed="true"]');
+  await expect.poll(() => chosen.evaluate(background)).toBe(shade);
+  await expect.poll(() => page.getByRole('button', { name: 'یادداشت تازه' }).first().evaluate(background)).toBe(shade);
+
+  await page.goto('/#reports');
+  await expect.poll(() => page.getByRole('button', { name: '۳۰ روز اخیر' }).evaluate(background)).toBe(shade);
+  await context.close();
+});

@@ -24,7 +24,7 @@ const weekOf = (day: moment.Moment) => day.clone().startOf('day').subtract((day.
 const initialView = (): View => (typeof window !== 'undefined' && window.matchMedia?.('(max-width: 639px)').matches ? 'week' : 'month');
 
 const toggleClass = (active: boolean) =>
-  `flex items-center gap-1.5 px-3 py-2 text-xs font-bold rounded-xl transition-colors ${active ? 'bg-brand-strong text-white' : 'text-muted hover:bg-surface'}`;
+  `flex items-center gap-1.5 px-3 py-2 text-xs font-bold rounded-xl transition-colors ${active ? 'bg-action text-white' : 'text-muted hover:bg-surface'}`;
 
 export const CalendarModule: React.FC = () => {
   const { calendarEvents, can, employees, customHolidays, setCustomHoliday, removeCustomHoliday, focusId, myDueTodos } = usePortal();
@@ -164,7 +164,7 @@ export const CalendarModule: React.FC = () => {
                 {isManager && (
                   <button
                     onClick={() => setForm({})}
-                    className="px-5 py-3 text-xs font-bold text-white bg-brand hover:bg-brand-hover rounded-2xl shadow-lg transition-all flex items-center gap-2 whitespace-nowrap"
+                    className="px-5 py-3 text-xs font-bold text-white bg-action hover:bg-action-hover rounded-2xl shadow-lg transition-all flex items-center gap-2 whitespace-nowrap"
                   >
                     <Plus className="w-4 h-4" />
                     <span>افزودن رویداد جدید</span>

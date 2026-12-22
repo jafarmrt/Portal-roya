@@ -73,7 +73,7 @@ export const DeputyEditor: React.FC<{
         </div>
       </fieldset>
       {!disabled && (
-        <button type="button" onClick={onRemove} className={`${secondaryButtonClass} text-red-800`}>
+        <button type="button" onClick={onRemove} className={`${secondaryButtonClass} text-danger-800`}>
           <Trash2 className="w-4 h-4" /> حذف این معاونت
         </button>
       )}
@@ -118,7 +118,7 @@ const TemplateEditor: React.FC<{ value: TemplateItem[]; disabled: boolean; onCha
               <input type="checkbox" checked={Boolean(t.gradeOneOnly)} onChange={(e) => set(i, { gradeOneOnly: e.target.checked })} disabled={disabled} /> فقط ردهٔ ۱
             </label>
             {!disabled && (
-              <button type="button" onClick={() => onChange(value.filter((_, j) => j !== i))} aria-label={`حذف ${t.title}`} className="sm:col-span-1 self-end pb-2 flex items-center gap-1 text-xs font-bold text-red-800 hover:underline">
+              <button type="button" onClick={() => onChange(value.filter((_, j) => j !== i))} aria-label={`حذف ${t.title}`} className="sm:col-span-1 self-end pb-2 flex items-center gap-1 text-xs font-bold text-danger-800 hover:underline">
                 <Trash2 className="w-3.5 h-3.5" /> حذف
               </button>
             )}

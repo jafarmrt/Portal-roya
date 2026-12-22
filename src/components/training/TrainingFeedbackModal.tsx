@@ -17,7 +17,7 @@ const Rating: React.FC<{ name: string; legend: string; value: number; onChange: 
         <label
           key={label}
           className={`relative flex flex-col items-center gap-1 py-2 rounded-xl border text-xs font-bold cursor-pointer transition-colors has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-red-400 ${
-            value === i + 1 ? 'bg-red-700 border-red-700 text-white' : 'bg-white border-line-strong text-ink-soft hover:border-red-300'
+            value === i + 1 ? 'bg-action border-action text-white' : 'bg-white border-line-strong text-ink-soft hover:border-red-300'
           }`}
         >
           <input type="radio" name={name} value={i + 1} checked={value === i + 1} onChange={() => onChange(i + 1)} className="sr-only" required />

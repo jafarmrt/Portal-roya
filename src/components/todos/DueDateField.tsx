@@ -15,7 +15,7 @@ export const QuickDueDates: React.FC<{ value: string; onPick: (date: string) => 
           aria-pressed={value === d.date}
           onClick={() => onPick(d.date)}
           className={`px-2.5 py-1 text-xs font-bold rounded-full border transition-colors ${
-            value === d.date ? 'bg-sky-700 border-sky-700 text-white' : 'bg-white border-line text-ink-soft hover:border-sky-600'
+            value === d.date ? 'bg-action border-action text-white' : 'bg-white border-line text-ink-soft hover:border-action'
           }`}
         >
           {d.label}

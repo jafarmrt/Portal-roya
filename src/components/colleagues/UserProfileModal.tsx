@@ -271,7 +271,7 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({ user, onClos
               <span className="text-muted">
                 {introduction ? 'این همکار در داشبورد به عنوان همکار جدید معرفی شده است.' : 'هنوز در داشبورد به عنوان همکار جدید معرفی نشده است.'}
               </span>
-              <button type="button" onClick={() => setIntroducing(true)} className="px-3 py-1.5 bg-brand-strong hover:bg-brand-deep text-white font-bold rounded-xl flex items-center gap-1.5">
+              <button type="button" onClick={() => setIntroducing(true)} className="px-3 py-1.5 bg-action hover:bg-action-hover text-white font-bold rounded-xl flex items-center gap-1.5">
                 <UserPlus className="w-3.5 h-3.5" />
                 {introduction ? 'ویرایش کارت معرفی' : 'معرفی به عنوان همکار جدید'}
               </button>
@@ -451,7 +451,7 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({ user, onClos
                   </button>
                   <button
                     type="submit"
-                    className="px-4 py-1 bg-red-600 text-white font-bold rounded-lg"
+                    className="px-4 py-1 bg-action text-white font-bold rounded-lg"
                   >
                     ذخیره
                   </button>
@@ -521,7 +521,7 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({ user, onClos
                   onChange={(e) => setSkillName(e.target.value)}
                   className="flex-1 p-1.5 border border-line-strong rounded-lg bg-white outline-hidden"
                 />
-                <button type="submit" className="px-3 py-1.5 bg-red-600 text-white font-bold rounded-lg">
+                <button type="submit" className="px-3 py-1.5 bg-action text-white font-bold rounded-lg">
                   ثبت
                 </button>
                 <button type="button" onClick={() => setIsAddingSkill(false)} className="px-2 py-1 text-muted">
@@ -547,7 +547,7 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({ user, onClos
                       <button
                         onClick={() => endorseSkill(user.id, skill.id)}
                         aria-pressed={skill.endorsedByMe}
-                        className={`flex items-center gap-1 px-1.5 py-0.5 rounded-lg text-xs font-bold border shadow-2xs ${skill.endorsedByMe ? 'bg-red-600 text-white border-red-600' : 'bg-white text-red-600 hover:bg-red-50 border-line'}`}
+                        className={`flex items-center gap-1 px-1.5 py-0.5 rounded-lg text-xs font-bold border shadow-2xs ${skill.endorsedByMe ? 'bg-action text-white border-action' : 'bg-white text-red-600 hover:bg-red-50 border-line'}`}
                         title={skill.endorsedByMe ? 'لغو تأیید' : 'تأیید این مهارت'}
                       >
                         <ThumbsUp className="w-3 h-3" />

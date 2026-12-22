@@ -144,7 +144,7 @@ export const ColleaguesDirectory: React.FC = () => {
               aria-pressed={selectedDept === dept.id}
               className={`px-3.5 py-1.5 text-xs font-semibold rounded-xl whitespace-nowrap transition-all ${
                 selectedDept === dept.id
-                  ? 'bg-brand text-white shadow-xs'
+                  ? 'bg-action text-white shadow-xs'
                   : 'bg-surface hover:bg-line text-ink'
               }`}
             >
@@ -164,7 +164,7 @@ export const ColleaguesDirectory: React.FC = () => {
                 onClick={() => setSelectedLocation(loc.id)}
                 aria-pressed={selectedLocation === loc.id}
                 className={`px-3 py-1 text-xs font-semibold rounded-xl whitespace-nowrap transition-all border ${
-                  selectedLocation === loc.id ? 'bg-brand-deep text-white border-brand-deep' : 'bg-white border-line hover:bg-surface text-ink'
+                  selectedLocation === loc.id ? 'bg-action text-white border-action' : 'bg-white border-line hover:bg-surface text-ink'
                 }`}
               >
                 {loc.label}

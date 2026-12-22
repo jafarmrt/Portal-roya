@@ -158,7 +158,7 @@ const SongsSection: React.FC<{ view: EventView }> = ({ view }) => {
                   onClick={() => void vote(s)}
                   aria-pressed={s.myVote}
                   aria-label={`من هم: ${s.title} (${toPersianDigits(s.votes)} نفر)`}
-                  className={`shrink-0 flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-[11px] font-bold border disabled:opacity-60 ${s.myVote ? 'bg-red-700 border-red-700 text-white' : 'bg-white border-line-strong text-ink hover:bg-surface'}`}
+                  className={`shrink-0 flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-[11px] font-bold border disabled:opacity-60 ${s.myVote ? 'bg-action border-action text-white' : 'bg-white border-line-strong text-ink hover:bg-surface'}`}
                 >
                   <Heart className={`w-3.5 h-3.5 ${s.myVote ? 'fill-current' : ''}`} aria-hidden /> من هم ({toPersianDigits(s.votes)})
                 </button>
@@ -211,7 +211,7 @@ const IdeaItem: React.FC<{ view: EventView; idea: EventIdea; open: boolean }> = 
             onClick={() => void run(() => api.put(`/api/event_ideas/${idea.id}/like`, { on: !idea.myLike }))}
             aria-pressed={idea.myLike}
             aria-label={`پسند ایده (${toPersianDigits(idea.likes)} نفر)`}
-            className={`shrink-0 flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-[11px] font-bold border disabled:opacity-60 ${idea.myLike ? 'bg-red-700 border-red-700 text-white' : 'bg-white border-line-strong text-ink hover:bg-surface'}`}
+            className={`shrink-0 flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-[11px] font-bold border disabled:opacity-60 ${idea.myLike ? 'bg-action border-action text-white' : 'bg-white border-line-strong text-ink hover:bg-surface'}`}
           >
             <Heart className={`w-3.5 h-3.5 ${idea.myLike ? 'fill-current' : ''}`} aria-hidden /> {toPersianDigits(idea.likes)}
           </button>
@@ -316,7 +316,7 @@ const IdeasSection: React.FC<{ view: EventView }> = ({ view }) => {
                   type="button"
                   onClick={() => setKind(k.id)}
                   aria-pressed={kind === k.id}
-                  className={`px-3 py-1.5 rounded-xl text-xs font-bold border ${kind === k.id ? 'bg-red-700 border-red-700 text-white' : 'bg-white border-line-strong text-ink'}`}
+                  className={`px-3 py-1.5 rounded-xl text-xs font-bold border ${kind === k.id ? 'bg-action border-action text-white' : 'bg-white border-line-strong text-ink'}`}
                 >
                   {k.icon} {k.label}
                 </button>

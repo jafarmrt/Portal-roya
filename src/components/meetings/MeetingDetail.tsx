@@ -583,7 +583,7 @@ const RevisionView: React.FC<{ m: Detail; index: number; onClose: () => void }> 
   const added = m.items.flatMap((i) => i.decisions).filter((d) => !then.has(d.text.trim()));
   return (
     <Modal title="نسخهٔ پیش از اصلاح" subtitle={data ? `${formatDateTime(data.at)} · ${data.by}: ${data.reason}` : undefined} onClose={onClose} size="lg">
-      {error && <p className="text-sm text-red-700">این نسخه بار نشد.</p>}
+      {error && <p className="text-sm text-danger-700">این نسخه بار نشد.</p>}
       {!data && !error && <SkeletonRows rows={4} tall />}
       {data && (
         <div className="space-y-4 text-sm">

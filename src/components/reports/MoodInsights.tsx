@@ -151,7 +151,7 @@ export const MoodInsights: React.FC = () => {
                   disabled={!shown || shown.totals.answers === 0 || drafting}
                   onClick={() => void heard()}
                   title="یک پیش‌نویس خبر از همین عددها ساخته می‌شود تا بنویسید چه کاری انجام شد."
-                  className="px-3 py-2 text-xs font-bold text-white bg-red-700 hover:bg-red-800 rounded-xl flex items-center gap-1.5 disabled:opacity-50"
+                  className="px-3 py-2 text-xs font-bold text-white bg-action hover:bg-action-hover rounded-xl flex items-center gap-1.5 disabled:opacity-50"
                 >
                   <Megaphone className="w-3.5 h-3.5" /> پیش‌نویس خبر «شنیدیم»
                 </button>

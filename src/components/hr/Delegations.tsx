@@ -134,7 +134,7 @@ export const DelegationBar: React.FC = () => {
             {d.active && <span className="mr-1.5 px-1.5 rounded-full bg-emerald-100 text-emerald-900 text-xs font-bold">امروز</span>}
           </span>
           {d.canCancel && (
-            <button type="button" onClick={() => void cancelDelegation(d)} className={`${secondaryButtonClass} text-red-800`}>
+            <button type="button" onClick={() => void cancelDelegation(d)} className={`${secondaryButtonClass} text-danger-800`}>
               <X className="w-4 h-4" /> لغو
             </button>
           )}
@@ -170,7 +170,7 @@ export const DelegationsAdmin: React.FC = () => {
                 {d.note && <span className="block text-xs text-muted">«{d.note}»</span>}
               </span>
               {d.canCancel && (
-                <button type="button" onClick={() => void cancelDelegation(d)} className={`${secondaryButtonClass} text-red-800`}>
+                <button type="button" onClick={() => void cancelDelegation(d)} className={`${secondaryButtonClass} text-danger-800`}>
                   <X className="w-4 h-4" /> لغو
                 </button>
               )}

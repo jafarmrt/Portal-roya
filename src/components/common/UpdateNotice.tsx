@@ -83,7 +83,7 @@ export const UpdateNotice: React.FC<{ page?: string }> = ({ page }) => {
         <div className="mt-3 flex flex-wrap items-center gap-2">
           {asking ? (
             <>
-              <button type="button" onClick={later} className="px-4 py-2 text-xs font-bold text-white bg-red-700 hover:bg-red-800 rounded-xl">
+              <button type="button" onClick={later} className="px-4 py-2 text-xs font-bold text-white bg-action hover:bg-action-hover rounded-xl">
                 بعداً، اول ذخیره می‌کنم
               </button>
               <button type="button" onClick={refresh} className="px-3 py-2 text-xs font-bold text-ink bg-white hover:bg-surface border border-line-strong rounded-xl">
@@ -92,7 +92,7 @@ export const UpdateNotice: React.FC<{ page?: string }> = ({ page }) => {
             </>
           ) : (
             <>
-              <button type="button" onClick={refresh} className="px-4 py-2 text-xs font-bold text-white bg-red-700 hover:bg-red-800 rounded-xl flex items-center gap-1.5">
+              <button type="button" onClick={refresh} className="px-4 py-2 text-xs font-bold text-white bg-action hover:bg-action-hover rounded-xl flex items-center gap-1.5">
                 <RefreshCw className="w-3.5 h-3.5" />
                 تازه‌سازی
               </button>

@@ -310,7 +310,7 @@ export const Navigation: React.FC<NavigationProps> = ({ isMobileNavOpen, onClose
         label: 'صورت‌جلسات',
         icon: <ScrollText className="w-4 h-4" />,
         badge: meetingsWaiting > 0 ? `${toPersianDigits(meetingsWaiting)} منتظر` : undefined,
-        badgeColor: meetingsSummary && meetingsSummary.late > 0 ? 'bg-red-400 text-red-950' : 'bg-amber-400 text-amber-950',
+        badgeColor: meetingsSummary && meetingsSummary.late > 0 ? 'bg-danger-400 text-danger-950' : 'bg-amber-400 text-amber-950',
         compact: true
       }];
   // «جذب و استخدام»: only for managers and the people of a request; what waits on them shows as a number.

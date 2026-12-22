@@ -188,7 +188,7 @@ export const OrgResumeSection: React.FC<{ detail: ApplicationDetail }> = ({ deta
                 {l.lastOpenedAt && l.status === 'active' && ` · آخرین باز شدن ${formatDateTime(l.lastOpenedAt)}`}
               </span>
               {l.status === 'active' && profile.can.link && (
-                <button type="button" onClick={() => revoke(l.id)} className="flex items-center gap-1 font-bold text-red-800 hover:underline">
+                <button type="button" onClick={() => revoke(l.id)} className="flex items-center gap-1 font-bold text-danger-800 hover:underline">
                   <XCircle className="w-3.5 h-3.5" /> باطل کردن
                 </button>
               )}

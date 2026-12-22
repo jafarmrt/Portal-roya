@@ -113,7 +113,7 @@ export const ThanksCard: React.FC = () => {
         type="button"
         onClick={() => openGive()}
         disabled={wallet.left <= 0}
-        className="w-full py-2.5 bg-brand hover:bg-brand-hover disabled:opacity-50 text-white text-xs font-bold rounded-xl shadow-md shadow-brand/20 transition-colors flex items-center justify-center gap-1.5"
+        className="w-full py-2.5 bg-action hover:bg-action-hover disabled:opacity-50 text-white text-xs font-bold rounded-xl shadow-md shadow-brand/20 transition-colors flex items-center justify-center gap-1.5"
       >
         <HandHeart className="w-4 h-4" />
         {wallet.left > 0 ? 'قدردانی کن' : 'سهمیهٔ این ماه تمام شد'}

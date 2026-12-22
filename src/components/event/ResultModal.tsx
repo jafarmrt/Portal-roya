@@ -145,7 +145,7 @@ export const ResultModal: React.FC<ResultModalProps> = ({ view, competition, mat
                     className={`${inputClass} text-center text-lg tabular-nums`}
                     dir="ltr"
                   />
-                  {timeText.trim() !== '' && parsedTime === null && <p className="text-[11px] text-red-700 mt-1">زمان را مثل ۱:۰۵٫۳ یا ۴۵٫۲ بنویسید.</p>}
+                  {timeText.trim() !== '' && parsedTime === null && <p className="text-[11px] text-danger-700 mt-1">زمان را مثل ۱:۰۵٫۳ یا ۴۵٫۲ بنویسید.</p>}
                 </div>
               ) : (
                 <div className="flex items-center gap-2">
@@ -219,7 +219,7 @@ export const ResultModal: React.FC<ResultModalProps> = ({ view, competition, mat
             </label>
             <input id={`${formId}-reason`} value={reason} maxLength={300} onChange={(e) => setReason(e.target.value)} className={inputClass} placeholder="مثلاً گل دوم اشتباه ثبت شده بود" />
             {laterPlayed && (
-              <p className="text-xs text-red-800 bg-red-50 border border-red-200 rounded-xl p-2.5 mt-2">
+              <p className="text-xs text-danger-800 bg-danger-50 border border-danger-200 rounded-xl p-2.5 mt-2">
                 اگر برنده عوض شود، نتیجهٔ بازی‌های بعدی این طرف پاک می‌شود و دوباره باید بازی شوند.
               </p>
             )}

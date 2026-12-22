@@ -71,7 +71,7 @@ const ErrorScreen: React.FC<{ message: string }> = ({ message }) => (
       </div>
       <h2 className="text-lg font-bold text-ink">خطا در بارگذاری پرتال</h2>
       <p className="text-sm text-muted">{message}</p>
-      <button onClick={() => window.location.reload()} className="w-full py-3 bg-brand text-white font-bold rounded-xl mt-4 hover:bg-brand-hover transition-colors">
+      <button onClick={() => window.location.reload()} className="w-full py-3 bg-action text-white font-bold rounded-xl mt-4 hover:bg-action-hover transition-colors">
         تلاش دوباره
       </button>
     </div>
@@ -87,7 +87,7 @@ const LoginRequired: React.FC<{ message: string }> = ({ message }) => {
         <LogIn className="w-6 h-6" />
       </div>
       <p className="text-sm text-ink-soft leading-relaxed">{message}</p>
-      <button onClick={() => requestLogin()} className="w-full py-3 bg-brand-strong hover:bg-brand-deep text-white font-bold rounded-xl transition-colors">
+      <button onClick={() => requestLogin()} className="w-full py-3 bg-action hover:bg-action-hover text-white font-bold rounded-xl transition-colors">
         ورود به پرتال
       </button>
     </div>
@@ -100,7 +100,7 @@ const NotAvailable: React.FC = () => {
   return (
     <div className="max-w-md mx-auto my-12 bg-white p-8 rounded-3xl border border-line text-center space-y-4">
       <p className="text-sm text-ink-soft leading-relaxed">این بخش فعلاً در پرتال در دسترس نیست.</p>
-      <button onClick={() => setActiveTab('dashboard')} className="w-full py-3 bg-brand-strong hover:bg-brand-deep text-white font-bold rounded-xl transition-colors">
+      <button onClick={() => setActiveTab('dashboard')} className="w-full py-3 bg-action hover:bg-action-hover text-white font-bold rounded-xl transition-colors">
         رفتن به داشبورد
       </button>
     </div>
@@ -114,7 +114,7 @@ const GuestBanner: React.FC = () => {
     <div className="bg-amber-50 border-b border-amber-200 text-amber-900" role="status">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-2 flex flex-wrap items-center justify-between gap-2 text-xs">
         <span>شما به صورت مهمان در حال مشاهدهٔ پرتال هستید. برای ثبت نظر، رأی، تبریک و دیدن اعلان‌های خود وارد شوید.</span>
-        <button onClick={() => requestLogin()} className="flex items-center gap-1.5 px-3 py-2 rounded-lg bg-amber-900 text-white font-bold hover:bg-amber-950">
+        <button onClick={() => requestLogin()} className="flex items-center gap-1.5 px-3 py-2 rounded-lg bg-action text-white font-bold hover:bg-action-hover">
           <LogIn className="w-3.5 h-3.5" /> ورود
         </button>
       </div>

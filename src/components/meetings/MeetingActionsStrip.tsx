@@ -41,7 +41,7 @@ export const MeetingActionsStrip: React.FC<{ wide?: boolean }> = ({ wide }) => {
               <button
                 type="button"
                 onClick={() => setActiveTab('meetings', `action:${a.id}`)}
-                className={`w-full text-right rounded-xl border px-2 py-1.5 hover:underline ${overdue ? 'bg-red-50 border-red-200' : 'bg-sky-50/60 border-sky-200'}`}
+                className={`w-full text-right rounded-xl border px-2 py-1.5 hover:underline ${overdue ? 'bg-danger-50 border-danger-200' : 'bg-sky-50/60 border-sky-200'}`}
                 title={a.decision}
               >
                 <span className="line-clamp-2 break-words text-xs font-bold text-ink">{a.decision}</span>
@@ -52,7 +52,7 @@ export const MeetingActionsStrip: React.FC<{ wide?: boolean }> = ({ wide }) => {
                     <span className="whitespace-nowrap shrink-0 text-amber-800 font-bold">منتظر تأیید تمدید</span>
                   ) : (
                     a.dueDate && (
-                      <span className={`whitespace-nowrap shrink-0 flex items-center gap-0.5 ${overdue ? 'text-red-700 font-bold' : a.dueDate === today ? 'text-amber-800 font-bold' : 'text-muted'}`}>
+                      <span className={`whitespace-nowrap shrink-0 flex items-center gap-0.5 ${overdue ? 'text-danger-700 font-bold' : a.dueDate === today ? 'text-amber-800 font-bold' : 'text-muted'}`}>
                         <CalendarClock className="w-3 h-3" aria-hidden="true" />
                         {shortDue(a.dueDate, today)}
                       </span>

@@ -43,11 +43,11 @@ const PreviewList: React.FC<{ preview: CasePreview | null }> = ({ preview }) => 
                     به هر ترتیب: {s.parts.map((p) => `${p.label}${p.approvers.length ? ` (${p.approvers.map((a) => a.name).join('، ')})` : ''}`).join('؛ ')}
                   </span>
                 ) : (
-                  <span className={`block ${s.approvers.length ? 'text-muted' : 'text-red-800 font-bold'}`}>
+                  <span className={`block ${s.approvers.length ? 'text-muted' : 'text-danger-800 font-bold'}`}>
                     {s.approvers.length ? s.approvers.map((p) => p.name).join('، ') : 'کسی تعیین نشده است'}
                   </span>
                 )}
-                {nobody.length > 0 && <span className="block text-red-800 font-bold">برای {nobody.map((p) => p.label).join('، ')} کسی تعیین نشده است</span>}
+                {nobody.length > 0 && <span className="block text-danger-800 font-bold">برای {nobody.map((p) => p.label).join('، ')} کسی تعیین نشده است</span>}
               </span>
             </li>
           );
@@ -166,7 +166,7 @@ export const CaseFormModal: React.FC<{
             ) : (
               <div>
                 <label htmlFor={`${id}-subject`} className={labelClass}>
-                  {def.subjectLabel ?? 'همکار'} <span className="text-red-700">*</span>
+                  {def.subjectLabel ?? 'همکار'} <span className="text-danger-700">*</span>
                 </label>
                 <SearchableSelect id={`${id}-subject`} value={subjectId} onChange={(e) => pickSubject(e.target.value)} className={inputClass}>
                   <option value="">انتخاب همکار…</option>

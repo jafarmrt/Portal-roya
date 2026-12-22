@@ -81,7 +81,7 @@ export const MyTeamPhoto: React.FC<{ view: EventView; competition: EventCompetit
           </button>
           <div className="flex flex-wrap items-center gap-2">
             <FileUpload accept={IMAGE_ACCEPT} label="عوض کردن عکس گروه" onUploaded={(f) => void put(entry, f.url)} />
-            <button type="button" onClick={() => remove(entry)} className="text-xs text-muted hover:text-red-700 underline">
+            <button type="button" onClick={() => remove(entry)} className="text-xs text-muted hover:text-danger-700 underline">
               برداشتن
             </button>
           </div>

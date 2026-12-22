@@ -5,7 +5,7 @@ import { DISCOVER_INFO, weekOf, type DiscoverMemory, type DiscoverPart } from '.
 import { saveDiscoverMemory, startDiscoverTour } from './discoverStore';
 import { countStep } from './stepStore';
 
-const primary = 'px-3 py-1.5 rounded-xl bg-brand hover:bg-brand-hover text-white text-xs font-bold transition-colors';
+const primary = 'px-3 py-1.5 rounded-xl bg-action hover:bg-action-hover text-white text-xs font-bold transition-colors';
 
 /**
  * «می‌دانستید؟»: once a week in the place of the day's step, a part of the portal the colleague has not
