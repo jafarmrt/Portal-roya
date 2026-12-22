@@ -9,10 +9,11 @@ test.use({ storageState: 'e2e/.auth/admin.json' });
 test('a mission is settled after the trip: the report, then finance', async ({ page }) => {
   const me = (await (await page.request.get('/api/auth/me')).json()) as { user: { id: string } };
   const id = me.user.id;
+  // All of the settings are saved at once: the plans stay, for hr-insurance.spec.ts may run at the same time.
   const saved = await page.request.put('/api/hr/settings', {
     data: {
       org: { deputies: [], hrManagerIds: [id], financeManagerIds: [id], paymentIds: [id], ceoIds: [id] },
-      hr: { attendanceUrl: '', listDays: [15, 25], maxPerMonth: 2, probationMonths: 0 },
+      hr: { attendanceUrl: '', listDays: [15, 25], maxPerMonth: 2, probationMonths: 0, insurancePlans: ['طرح ۱', 'طرح ۲'] },
     },
   });
   expect(saved.ok()).toBe(true);
