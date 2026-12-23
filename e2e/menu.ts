@@ -6,7 +6,7 @@ export async function openFromWork(page: Page, title: string) {
   await workRow(page, title).getByRole('button', { name: new RegExp(title) }).first().click();
 }
 
-export const workRow = (page: Page, title: string) => page.getByRole('main').getByRole('listitem').filter({ hasText: title });
+export const workRow = (page: Page, title: string) => page.getByRole('main').getByRole('listitem').filter({ has: page.getByRole('button', { name: title, exact: true }) });
 
 /** The portal as it is for someone «منوی تازه و «کار من»» is not on for yet, whatever the other tests do meanwhile. */
 export async function withOldMenu(page: Page) {
