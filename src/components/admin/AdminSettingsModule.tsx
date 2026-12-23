@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { SearchableSelect } from '../common/SearchableSelect';
+import { OffsiteBackup } from './OffsiteBackup';
 import {
   AlertTriangle,
   ArrowDown,
@@ -643,8 +644,9 @@ const ServerStatusCard: React.FC = () => {
               {describeBackup(status.backups.uploads, 'دو هفتهٔ آخر نگه داشته می‌شود', 'اولین پشتیبان شب جمعه گرفته می‌شود')}
             </StatusRow>
           </dl>
+          <OffsiteBackup status={status} onChange={setStatus} />
           <p className="text-xs text-muted leading-relaxed">
-            پشتیبان‌ها در پوشهٔ <code dir="ltr" className="px-1 bg-surface rounded">{status.backups.dir}</code> روی همین سرور ذخیره می‌شوند. اگر دیسک سرور خراب شود پشتیبان‌ها هم از دست می‌روند؛ هر چند وقت یک بار این پوشه را روی کامپیوتر یا دیسک دیگری کپی کنید.
+            پشتیبان‌های روی سرور در پوشهٔ <code dir="ltr" className="px-1 bg-surface rounded">{status.backups.dir}</code> هستند.
           </p>
         </>
       )}
@@ -683,7 +685,7 @@ const SEARCH_INDEX: { id: string; tab: SettingsTab; title: string; keywords: str
   { id: 'newsCategories', tab: 'lists', title: 'دسته‌های اخبار و اطلاعیه‌ها', keywords: 'دسته اخبار خبر اطلاعیه' },
   { id: 'documentCategories', tab: 'lists', title: 'دسته‌های اسناد و فرم‌ها', keywords: 'دسته سند اسناد فرم' },
   { id: 'trainingCategories', tab: 'lists', title: 'دسته‌های دوره‌های آموزشی', keywords: 'دسته دوره آموزش' },
-  { id: 'server', tab: 'server', title: 'وضعیت سرور و پشتیبان‌ها', keywords: 'سرور دیسک فضا پشتیبان بکاپ نسخه بیلد' },
+  { id: 'server', tab: 'server', title: 'وضعیت سرور و پشتیبان‌ها', keywords: 'سرور دیسک فضا پشتیبان بکاپ بیرونی رمز بازیابی نسخه بیلد' },
 ];
 
 // Arabic letters and the zero-width non-joiner typed differently should still match.

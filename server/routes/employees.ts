@@ -22,6 +22,9 @@ import { audienceIds, createNotifications } from '../notify.js';
 import { forgetPushDevices } from '../push.js';
 import { fullName, serializeEmployee, serializeForGuest } from '../serializers.js';
 import { guestSettings } from '../settings.js';
+import { handOver, loadSuccessor, openWorkOf, staysOn } from '../openWork.js';
+import type { UnitTx } from '../unitPlaces.js';
+import { type OpenWorkItem, openWorkText } from '../../shared/openWork.js';
 import { lockedFields, RAHKARAN_FIELD_LABELS } from '../rahkaran.js';
 import { readSpreadsheet, SpreadsheetError } from '../spreadsheet.js';
 import { accountRules, roleExists } from '../roles.js';
@@ -180,6 +183,28 @@ async function prepareAccount(
     temporaryPassword: temporary,
   };
 }
+
+/**
+ * Someone with roles or open work leaves only once a successor is named, or it is said outright (null) that
+ * nobody takes it over; otherwise the work would stop without anyone knowing. Returns the successor.
+ */
+async function successorFor(viewer: SessionUser, target: Employee, handoverTo: string | null | undefined, stays = false) {
+  if (handoverTo) return loadSuccessor(viewer, target, handoverTo);
+  if (handoverTo === null) return null;
+  const { items } = await openWorkOf(target, stays);
+  if (items.length > 0) {
+    throw new HttpError(409, `${fullName(target)} نقش یا کار باز دارد: ${openWorkText(items, toPersianDigits)}. جانشین تعیین کنید.`, 'OPEN_WORK');
+  }
+  return null;
+}
+
+/** Switches someone off by `leave`, with their roles and open work handed to the successor when there is one. */
+async function leaveWith<T>(viewer: SessionUser, target: Employee, successor: Employee | null, leave: (on: typeof db | UnitTx) => Promise<T>, stays = false): Promise<{ result: T; left: OpenWorkItem[] }> {
+  return successor ? handOver(viewer, target, successor, leave, stays) : { result: await leave(db), left: [] };
+}
+
+/** What the successor did not get, said to whoever switched the colleague off. */
+const handoverLeft = (left: OpenWorkItem[]) => (left.length > 0 ? { handoverLeft: openWorkText(left, toPersianDigits) } : {});
 
 async function activeAdminCount(excludeId: string) {
   const [row] = await db
@@ -345,18 +370,49 @@ employeesRouter.delete(
     if (target.role === ADMIN_ROLE_ID && (await activeAdminCount(target.id)) === 0) {
       throw new HttpError(400, 'پرتال باید حداقل یک ادمین فعال داشته باشد.');
     }
-    const [updated] = await db
-      .update(employees)
-      // The username stays so access can be given back later under the same name.
-      .set({ ...NO_ACCOUNT, username: target.username, failedLogins: 0, lockedUntil: null, sessionVersion: target.sessionVersion + 1 })
-      .where(eq(employees.id, target.id))
-      .returning();
-    await audit(viewer, { action: 'update', entity: 'employee', id: updated.id, title: fullName(updated), detail: 'حساب پرتال برداشته شد' });
+    const { handoverTo } = parse(z.object({ handoverTo: managerOnlyFields.handoverTo.optional() }), req.body ?? {});
+    const successor = await successorFor(viewer, target, handoverTo, true);
+    const { result: [updated], left } = await leaveWith(viewer, target, successor, (on) =>
+      on
+        .update(employees)
+        // The username stays so access can be given back later under the same name.
+        .set({ ...NO_ACCOUNT, username: target.username, failedLogins: 0, lockedUntil: null, sessionVersion: target.sessionVersion + 1 })
+        .where(eq(employees.id, target.id))
+        .returning(),
+      true,
+    );
+    await audit(viewer, { action: 'update', entity: 'employee', id: updated.id, title: fullName(updated), detail: `حساب پرتال برداشته شد${handoverTo === null ? '، بدون تعیین جانشین' : ''}` });
     await forgetPushDevices(target.id);
     // A unit head needs an account (to keep the unit's page current).
     await clearUnitHead(viewer, target.id);
     broadcastChange('employees');
-    res.json(serializeEmployee(updated, viewer));
+    res.json({ ...serializeEmployee(updated, viewer), ...handoverLeft(left) });
+  }),
+);
+
+/** What a colleague holds and has open, for naming a successor before they go (or after). */
+employeesRouter.get(
+  '/employees/:id/open-work',
+  requirePermission('users.manage'),
+  route(async (req, res) => {
+    const target = await loadEmployee(req.params.id);
+    // «for=account»: they only lose their account.
+    res.json(await openWorkOf(target, req.query.for === 'account' || staysOn(target)));
+  }),
+);
+
+/** Hands over what someone who is already gone left open, e.g. after Rahkaran's list switched them off. */
+employeesRouter.post(
+  '/employees/:id/handover',
+  requirePermission('users.manage'),
+  route(async (req, res) => {
+    const viewer = currentUser(req);
+    const target = await loadEmployee(req.params.id);
+    const { toId } = parse(z.object({ toId: z.string().min(1).max(100) }), req.body);
+    if (target.isActive && target.hasAccount) throw new HttpError(400, 'این همکار فعال است؛ کارهایش هنگام غیرفعال کردن یا برداشتن حساب سپرده می‌شود.');
+    await assertMayManageAccount(viewer, target, { access: true });
+    const { left } = await handOver(viewer, target, await loadSuccessor(viewer, target, toId), async () => null);
+    res.json({ left });
   }),
 );
 
@@ -386,6 +442,8 @@ const managerOnlyFields = {
   isActive: z.boolean(),
   // Whether they head their unit (its «مسئول واحد»); kept on the unit's page, not on the person.
   isUnitHead: z.boolean(),
+  // With isActive false: who takes over their roles and open work, or null to leave it as it is.
+  handoverTo: z.string().max(100).nullable(),
 };
 const updateSchema = z.object({ ...contactUpdateFields, ...managerOnlyFields }).partial();
 
@@ -432,7 +490,11 @@ employeesRouter.patch(
       throw new HttpError(400, `${fromRahkaran.map((f) => RAHKARAN_FIELD_LABELS[f]).join('، ')} این همکار از راهکاران می‌آید و در پرتال تغییر نمی‌کند؛ اگر درست نیست در راهکاران اصلاح شود.`);
     }
 
-    const { avatar, isUnitHead, ...rest } = body;
+    const leaves = target.isActive && body.isActive === false;
+    if (body.handoverTo && !leaves) throw new HttpError(400, 'جانشین هنگام غیرفعال کردن همکار تعیین می‌شود.');
+    const successor = leaves ? await successorFor(viewer, target, body.handoverTo) : null;
+
+    const { avatar, isUnitHead, handoverTo: _successor, ...rest } = body;
     const columns = {
       ...rest,
       ...(avatar !== undefined ? { avatarUrl: avatar } : {}),
@@ -440,13 +502,14 @@ employeesRouter.patch(
       ...(!target.isActive && body.isActive && target.rahkaranMissingSince ? { rahkaranKeepActive: true, rahkaranDeactivatedAt: null } : {}),
     };
     // Only the unit headship may be changing, which lives on the unit's page.
-    const [updated] = Object.keys(columns).length === 0
-      ? [target]
-      : await db.update(employees).set(columns).where(eq(employees.id, target.id)).returning();
+    const { result: [updated], left } = Object.keys(columns).length === 0
+      ? { result: [target], left: [] }
+      : await leaveWith(viewer, target, successor, (on) => on.update(employees).set(columns).where(eq(employees.id, target.id)).returning());
     // Colleagues keeping their own contact details current is not a management change; a new name is noted.
     const renamed = updated.firstName !== target.firstName || updated.lastName !== target.lastName;
     if (changesAccount || renamed || viewer.id !== target.id) {
-      const detail = await recordChanges(target, updated);
+      const changed = await recordChanges(target, updated);
+      const detail = changed && leaves && body.handoverTo === null ? `${changed}، بدون تعیین جانشین` : changed;
       if (detail) await audit(viewer, { action: 'update', entity: 'employee', id: updated.id, title: fullName(updated), detail });
     }
     // Switched off: their phones and computers stop getting the portal's notifications too.
@@ -460,7 +523,7 @@ employeesRouter.patch(
       if (!isUnitHead && heads) await setUnitHead(viewer, updated.department, null);
     }
     broadcastChange('employees');
-    res.json(serializeEmployee(updated, viewer));
+    res.json({ ...serializeEmployee(updated, viewer), ...handoverLeft(left) });
   }),
 );
 

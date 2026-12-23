@@ -39,7 +39,9 @@ import { broadcastChange, type ResourceName } from '../events.js';
 import { featureConfig } from '../features.js';
 import { lockOrg, syncUnits } from '../org.js';
 import { currentUser, HttpError, newId, parse, route, viewerOf } from '../http.js';
-import { serverStatus } from '../maintenance.js';
+import { offsiteNow, serverStatus } from '../maintenance.js';
+import { offsiteBusy, offsiteProblem } from '../offsite.js';
+import { config } from '../config.js';
 import { ensureSettings } from '../settings.js';
 import { unitPlaceCounts } from '../unitPlaces.js';
 import { jalaliDateValue, requiredText } from '../validation.js';
@@ -323,6 +325,23 @@ settingsRouter.get(
   requirePermission('settings.manage'),
   route(async (_req, res) => {
     res.json(await serverStatus());
+  }),
+);
+
+/** Copies the backups off the server, or tries restoring them, right away; the answer comes with the status. */
+settingsRouter.post(
+  '/settings/server-status/offsite',
+  requirePermission('settings.manage'),
+  route(async (req, res) => {
+    const { what } = parse(z.object({ what: z.enum(['copy', 'test']) }), req.body);
+    if (!config.offsite.to) throw new HttpError(400, 'جای پشتیبان بیرونی هنوز در فایل .env سرور تنظیم نشده است.');
+    const problem = offsiteProblem(config.offsite);
+    if (problem) throw new HttpError(400, problem);
+    if (offsiteBusy()) throw new HttpError(409, 'کپی یا آزمون پشتیبان همین حالا در جریان است؛ چند دقیقه بعد نتیجه را ببینید.');
+    // It may take minutes; a failure is kept in the status.
+    void offsiteNow(what).catch((err) => console.error('Off-site backup failed:', err));
+    await audit(currentUser(req), { action: 'update', entity: 'settings', title: 'پشتیبان بیرونی', detail: what === 'copy' ? 'کپی دستی' : 'آزمون بازیابی دستی' });
+    res.status(202).json(await serverStatus());
   }),
 );
 

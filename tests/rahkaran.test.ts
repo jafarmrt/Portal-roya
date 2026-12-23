@@ -338,6 +338,8 @@ describe('colleagues Rahkaran no longer lists', () => {
 
   it('deactivates them after the notice period, having told the managers first', async () => {
     const nasiri = await createEmployee(admin, { username: 'm.nasiri' });
+    const me = (await admin.get('/api/auth/me').expect(200)).body;
+    await admin.patch(`/api/employees/${(me.user ?? me).id}`).send({ directManagerId: nasiri.id }).expect(200);
     sqlServer.rows = [row({}), ...others];
     await sync();
     sqlServer.rows = others;
@@ -358,6 +360,8 @@ describe('colleagues Rahkaran no longer lists', () => {
     expect((await employee(admin, nasiri.id)).isActive).toBe(false);
     await nasiri.agent.patch(`/api/employees/${nasiri.id}`).send({ bio: 'x' }).expect(401);
     expect((await bell())[1]).toContain('غیرفعال شد: میثم نصیری');
+    // Nobody could be asked for a successor, so what was left open is said.
+    expect((await bell())[1]).toContain('جانشین می‌خواهد. میثم نصیری: مدیر مستقیم همکاران');
     expect(JSON.stringify((await admin.get('/api/audit-log').expect(200)).body)).toContain('۳ روز در فهرست راهکاران نبود');
 
     // Listed again: the managers are told, and decide.

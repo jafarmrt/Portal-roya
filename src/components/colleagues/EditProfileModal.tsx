@@ -12,6 +12,7 @@ import { inputClass, labelClass, Modal, primaryButtonClass, secondaryButtonClass
 import { AccountAccessModal, TemporaryPasswordNotice } from './AccountAccessModal';
 import { RoleHint, RoleSelect, useCoversRole } from './RoleSelect';
 import { LocationSelect } from './LocationSelect';
+import { LeftOpenWork, OpenWorkPanel, useOpenWork } from './OpenWorkPanel';
 import { OnlineChoices } from '../online/OnlineChoices';
 import { usePresence } from '../online/usePresence';
 
@@ -69,6 +70,9 @@ export const EditProfileModal: React.FC<EditProfileModalProps> = ({ user, onClos
     directManagerId: user.directManagerId,
     isActive: user.isActive,
   });
+  // Being switched off here: what they hold is shown, and a successor named, before it is saved.
+  const leaving = user.isActive && !form.isActive;
+  const openWork = useOpenWork(user.id, leaving);
   const [busy, setBusy] = useState(false);
   const [tempPassword, setTempPassword] = useState<string | null>(null);
   // Head of the unit chosen above (its page's «مسئول واحد»); a unit has one head.
@@ -93,7 +97,9 @@ export const EditProfileModal: React.FC<EditProfileModalProps> = ({ user, onClos
       ? {
           ...managed,
           ...(live.hasAccount && role !== user.role ? { role } : {}),
-          ...(unitHead !== headsChosenUnit ? { isUnitHead: unitHead } : {}),
+          // The headship goes to the successor with the rest.
+          ...(unitHead !== headsChosenUnit && !leaving ? { isUnitHead: unitHead } : {}),
+          ...(leaving ? { handoverTo: openWork.value } : {}),
           ...own,
         }
       : {
@@ -145,7 +151,7 @@ export const EditProfileModal: React.FC<EditProfileModalProps> = ({ user, onClos
       footer={
         <>
           <button type="button" onClick={onClose} className={secondaryButtonClass}>انصراف</button>
-          <button type="submit" form="edit-profile" disabled={busy} className={primaryButtonClass}>
+          <button type="submit" form="edit-profile" disabled={busy || (leaving && !openWork.work)} className={primaryButtonClass}>
             <CheckCircle2 className="w-4 h-4" /> {busy ? 'در حال ذخیره...' : 'ذخیرهٔ تغییرات'}
           </button>
         </>
@@ -347,6 +353,8 @@ export const EditProfileModal: React.FC<EditProfileModalProps> = ({ user, onClos
             غیرفعال کردن (برای کسی که از شرکت رفته است: نمی‌تواند وارد شود و از دفتر تلفن و همه‌جا پنهان می‌شود)
           </label>
         )}
+        {leaving && <OpenWorkPanel user={user} state={openWork} />}
+        {isAdmin && !isSelf && mayChangeAccount && (!live.isActive || !live.hasAccount) && <LeftOpenWork user={live} />}
       </form>
       {/* Outside the form, so its own form cannot submit this one (React events bubble through portals). */}
       {accessOpen && <AccountAccessModal user={live} onClose={() => setAccessOpen(false)} />}
