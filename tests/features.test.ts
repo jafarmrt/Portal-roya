@@ -45,7 +45,7 @@ describe('switching parts of the portal off until they are introduced', () => {
     // «اداری و منابع انسانی» starts in preview too, for HR to try with a few colleagues (tests/hr.test.ts).
     // «صورت‌جلسات» starts in preview, for the person in charge to bring in the old files first (tests/meetings.test.ts).
     // «تارگت فروش» stays off until Rahkaran's sales views are there (tests/sales.test.ts).
-    const notOn = ['dayStart', 'myWork', 'tasks', 'meetings', 'pushNotifications', 'recognition', 'recruitment', 'hrServices', 'salesTarget'];
+    const notOn = ['dayStart', 'myWork', 'tasks', 'meetings', 'pushNotifications', 'recognition', 'recruitment', 'hrServices', 'salesTarget', 'crmFollowUps'];
     expect(FEATURES.filter((f) => f.defaultState !== 'on').map((f) => f.key)).toEqual(notOn);
     expect(Object.keys(settings.features).sort()).toEqual(FEATURES.map((f) => f.key).filter((k) => !notOn.includes(k)).sort());
     expect(Object.values(settings.features).every((s) => s === 'on')).toBe(true);

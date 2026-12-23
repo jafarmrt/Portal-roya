@@ -17,6 +17,7 @@ import type { AboutMe } from '../../shared/aboutMe.js';
 import type { AuditAction, AuditEntity } from '../../shared/audit.js';
 import type { FeatureLaunch, FeatureState } from '../../shared/features.js';
 import type { RahkaranHold, RahkaranSettings } from '../../shared/rahkaran.js';
+import type { CrmModule, CrmSettings } from '../../shared/crm.js';
 import type { SalesSettings } from '../../shared/sales.js';
 import type { KudosEmoji } from '../../shared/kudos.js';
 import type { RecognitionPreference, RecognitionValue, StoredRecognitionRules } from '../../shared/recognition.js';
@@ -859,6 +860,8 @@ export const settings = pgTable('settings', {
   rahkaran: jsonb('rahkaran').$type<Partial<RahkaranSettings>>().notNull().default({}),
   /** «تارگت فروش»: who sees what, how often it is read, who runs each sales unit ({} = the defaults, see shared/sales.ts). */
   sales: jsonb('sales').$type<Partial<SalesSettings>>().notNull().default({}),
+  /** «پیگیری مشتریان»: which fields of the CRM are read, how often, and who is who there ({} = the defaults, see shared/crm.ts). */
+  crm: jsonb('crm').$type<Partial<CrmSettings>>().notNull().default({}),
   /** Who held the forms' roles before org_assignments; read once by `adoptOrg` (server/org.ts) and kept for its data. */
   orgStructure: jsonb('org_structure').$type<StoredOrgStructure>().notNull().default({}),
   /** «اداری و منابع انسانی»: the attendance link, the advance list's days and limits ({} = the defaults). */
@@ -1848,6 +1851,35 @@ export const salesMoments = pgTable(
   },
   (t) => [uniqueIndex('sales_moments_once').on(t.subject, t.year, t.month, t.step)],
 );
+
+// ——— «پیگیری مشتریان»: a copy of the CRM's open records around today (server/crm/), replaced by every reading. ———
+
+export const crmItems = pgTable(
+  'crm_items',
+  {
+    module: text('module').$type<CrmModule>().notNull(),
+    recordId: text('record_id').notNull(),
+    subject: text('subject').notNull(),
+    customer: text('customer').notNull().default(''),
+    /** The CRM's own user id; the settings say which colleague that is. */
+    ownerId: text('owner_id').notNull(),
+    ownerName: text('owner_name').notNull().default(''),
+    /** Jalali 'YYYY/MM/DD', and 'HH:MM' or ''. */
+    day: text('day').notNull(),
+    time: text('time').notNull().default(''),
+  },
+  (t) => [primaryKey({ columns: [t.module, t.recordId] }), index('crm_items_owner_idx').on(t.ownerId)],
+);
+
+export const crmSyncs = pgTable('crm_syncs', {
+  id: serial('id').primaryKey(),
+  startedAt: timestamp('started_at', { withTimezone: true }).notNull().defaultNow(),
+  /** Who pressed «خواندن دوباره»; null for the scheduled ones. */
+  actorId: text('actor_id').references(() => employees.id, { onDelete: 'set null' }),
+  ok: boolean('ok').notNull(),
+  error: text('error').notNull().default(''),
+  counts: jsonb('counts').$type<Partial<Record<CrmModule, number>>>().notNull().default({}),
+});
 
 /**
  * «درخواست نیرو» (F-HR-010): a unit asks for staff, and the request goes through its approval chain

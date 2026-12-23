@@ -251,7 +251,7 @@ describe('connections, jobs and errors', () => {
   it('shows the state of each connection without anything secret', async () => {
     await hr.get('/api/settings/connections').expect(403);
     const list = (await admin.get('/api/settings/connections').expect(200)).body as { id: string; state: string }[];
-    expect(list.map((c) => c.id)).toEqual(['rahkaran', 'sales', 'directory', 'mail', 'push', 'ocr']);
+    expect(list.map((c) => c.id)).toEqual(['rahkaran', 'sales', 'crm', 'directory', 'mail', 'push', 'ocr']);
     expect(list.find((c) => c.id === 'rahkaran')?.state).toBe('off');
     expect(JSON.stringify(list)).not.toContain(config.sessionSecret);
     await admin.post('/api/settings/connections/nothing/test').expect(404);

@@ -159,7 +159,7 @@ const UnitPage: React.FC<{ code: string; sales: SalesSummary; back: () => void }
 /** «تارگت فروش»: the year's way, one's own target, the units and, for those who run them, their people. */
 export const SalesPage: React.FC = () => {
   const { focusId, setActiveTab, can, appSettings } = usePortal();
-  const { sales, loaded, stale } = useSales();
+  const { data: sales, loaded, stale } = useSales();
   const { data } = useAnswer<SalesPageData>(sales ? '/api/sales/page' : null, sales ? `${sales.updatedAt}|${sales.units.length}` : null);
   const settings = can('settings.manage');
   return (

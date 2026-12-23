@@ -8,6 +8,7 @@ import { reconcileDepartments, reconcileLocations } from './departments.js';
 import { keepServerErrors } from './errorLog.js';
 import { describeDirectoryUser } from './ldap.js';
 import { describeRahkaran } from './rahkaran.js';
+import { describeCrm } from './crm/describe.js';
 import { describeSales } from './sales/describe.js';
 import { isMailEnabled } from './mailer.js';
 import { ensureSampleQuestions } from './dayQuestions.js';
@@ -131,6 +132,18 @@ if (process.argv[2] === 'rahkaran-test') {
     },
     (err) => {
       console.error('Sales views test failed:', err instanceof Error ? err.message : err);
+      process.exit(1);
+    },
+  );
+} else if (process.argv[2] === 'crm-test') {
+  // `node server-dist/index.cjs crm-test` signs in to the CRM and prints the fields it lists, without any record.
+  describeCrm().then(
+    (found) => {
+      console.log(JSON.stringify(found, null, 2));
+      process.exit(0);
+    },
+    (err) => {
+      console.error('CRM test failed:', err instanceof Error ? err.message : err);
       process.exit(1);
     },
   );

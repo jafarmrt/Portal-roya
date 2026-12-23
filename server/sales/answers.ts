@@ -9,7 +9,7 @@ import { withoutSecrets } from '../errorLog.js';
 import { featureConfig } from '../features.js';
 import { HttpError } from '../http.js';
 import { fullName } from '../serializers.js';
-import { type Figures, lastMonth, loadFigures } from './figures.js';
+import { colleaguesOf, type Figures, lastMonth, loadFigures } from './figures.js';
 import { recentMoments } from './moments.js';
 import { SAMPLE_PARTY, SAMPLE_UNIT, sampleFigures } from './sample.js';
 import { isSalesSetUp, isStale, lastGood, loadSalesSettings } from './store.js';
@@ -156,6 +156,16 @@ export async function salesUnit(viewer: SessionUser, code: string, now = new Dat
     months,
     people: personLines(v, v.figures.peopleOf(code), code),
   };
+}
+
+/** The colleagues in the sales units this person runs, for other parts that show a manager their people. */
+export async function managedInSales(viewer: SessionUser, now = new Date()): Promise<string[]> {
+  const { managers } = await loadSalesSettings();
+  const codes = Object.keys(managers).filter((code) => managers[code].includes(viewer.id));
+  const good = codes.length ? await lastGood() : undefined;
+  if (!good) return [];
+  const figures = await loadFigures(good.id, now);
+  return colleaguesOf([...new Set(codes.flatMap((code) => figures.members(code)))]);
 }
 
 /** For the settings: the views, the last readings, and whom the views name that the portal does not know. */

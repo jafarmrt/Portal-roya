@@ -12,6 +12,7 @@ import { calendarRouter } from './routes/calendar.js';
 import { documentsRouter } from './routes/documents.js';
 import { employeesRouter } from './routes/employees.js';
 import { rahkaranRouter } from './routes/rahkaran.js';
+import { crmRouter } from './routes/crm.js';
 import { salesRouter } from './routes/sales.js';
 import { moodsRouter } from './routes/moods.js';
 import { newsRouter } from './routes/news.js';
@@ -116,6 +117,7 @@ export function createApp() {
   api.use(employeesRouter);
   api.use(rahkaranRouter);
   api.use(salesRouter);
+  api.use(crmRouter);
   api.use(newsRouter);
   api.use(pollsRouter);
   api.use(trainingsRouter);

@@ -18,7 +18,7 @@ let entries: LoggedError[] = [];
 
 /** Takes the passwords of .env out of a text, wherever a library put them in its message. */
 export function withoutSecrets(text: string) {
-  const secrets = [config.sessionSecret, config.ldap?.bindPassword, config.rahkaran?.password, config.smtp?.pass];
+  const secrets = [config.sessionSecret, config.ldap?.bindPassword, config.rahkaran?.password, config.smtp?.pass, config.crm?.password];
   try {
     secrets.push(decodeURIComponent(new URL(config.databaseUrl).password), new URL(config.databaseUrl).password);
   } catch {
