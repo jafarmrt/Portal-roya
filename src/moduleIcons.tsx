@@ -31,6 +31,7 @@ import {
   UserCog,
   Users,
   Vote,
+  PhoneCall,
 } from 'lucide-react';
 import type { ModuleId } from '../shared/modules';
 
@@ -45,6 +46,7 @@ export const MODULE_ICONS: Record<ModuleId, LucideIcon> = {
   desk: Store,
   recruitment: Briefcase,
   sales: Target,
+  followups: PhoneCall,
   hr: FileSignature,
   news: Newspaper,
   colleagues: Users,

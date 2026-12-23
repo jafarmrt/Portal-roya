@@ -540,6 +540,7 @@ const FEATURE_RESOURCES: Record<FeatureKey, ResourceName[]> = {
   myWork: ['notifications'],
   roleHome: [],
   salesTarget: ['notifications'],
+  crmFollowUps: [],
   tasks: ['tasks', 'notifications'],
   specialEvents: ['special_event', 'notifications'],
   occasionThemes: [],

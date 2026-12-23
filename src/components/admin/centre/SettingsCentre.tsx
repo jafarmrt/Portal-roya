@@ -9,6 +9,7 @@ import { SkeletonRows } from '../../common/Placeholder';
 import { useNameOf } from '../../recruitment/parts';
 import { AccessTable } from './AccessTable';
 import { ConnectionsPage, RahkaranPage, SystemsPage } from './ConnectionPages';
+import { CrmSettingsPage } from './CrmPages';
 import { BoxesPage, CategoriesPage, EmojisPage, OccasionsPage, ThanksSettingsPage } from './CulturePages';
 import { HistoryPage } from './HistoryPage';
 import { DashboardPage, FeaturesPage, LookPage, PilotPage, WorkLinksPage } from './MenuPages';
@@ -106,6 +107,8 @@ function pageBody(id: SettingsPageId, target: Target | null, onChecked: () => vo
       return <RahkaranPage />;
     case 'sales':
       return <SalesSettingsPage />;
+    case 'crm':
+      return <CrmSettingsPage />;
     case 'systems':
       return <SystemsPage />;
     case 'server':

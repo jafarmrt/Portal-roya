@@ -1,5 +1,5 @@
 import type React from 'react';
-import { Briefcase, Cake, CalendarDays, FileSignature, Footprints, GraduationCap, HandHeart, IdCard, LayoutGrid, ListChecks, type LucideIcon, Newspaper, NotebookPen, Smile, Store, UserPlus, UserRoundCheck, Users, UsersRound } from 'lucide-react';
+import { Briefcase, Cake, CalendarDays, ChartNoAxesColumn, FileSignature, Flag, Footprints, GraduationCap, HandHeart, IdCard, LayoutGrid, ListChecks, type LucideIcon, Newspaper, NotebookPen, PhoneCall, Smile, Store, Target, UserPlus, UserRoundCheck, Users, UsersRound } from 'lucide-react';
 import type { HomeCardId } from '../shared/homeCards';
 import { UPCOMING_ANNIVERSARY_DAYS, UPCOMING_BIRTHDAY_DAYS } from '../shared/celebrations';
 import { BirthdayCard } from './components/dashboard/BirthdayCard';
@@ -15,6 +15,7 @@ import { useWaitingStatus, WaitingCard } from './components/dashboard/home/Waiti
 import { MoodTrackerWidget } from './components/dashboard/MoodTrackerWidget';
 import { PersonalTodosCard } from './components/dashboard/PersonalTodosCard';
 import { ProfileNudge, useProfileNudge } from './components/dashboard/ProfileNudge';
+import { FollowUpsCard, useFollowUpsStatus } from './components/crm/FollowUpsCard';
 import { useRecentColleagues, WelcomeNewColleagueCard } from './components/dashboard/WelcomeNewColleagueCard';
 import { HrDashboardCard } from './components/hr/HrDashboardCard';
 import { useHrSummary } from './components/hr/hrStore';
@@ -22,6 +23,7 @@ import { OnlineColleaguesCard } from './components/online/OnlineColleaguesCard';
 import { MyOnboardingCard } from './components/recruitment/MyOnboardingCard';
 import { MyPostsCard, useMyPosts } from './components/recruitment/MyPostsCard';
 import { useMyOnboarding } from './components/recruitment/onboardingStore';
+import { MyTargetCard, UnitTargetCard, useMyTargetStatus, useUnitTargetStatus, useYearPathStatus, YearPathCard } from './components/sales/cards';
 import { ThanksCard } from './components/thanks/ThanksCard';
 import { useThanks } from './components/thanks/thanksStore';
 import { type LoadedResource, usePortal } from './context/PortalContext';
@@ -86,6 +88,10 @@ export const HOME_CARD_VIEWS: Record<HomeCardId, HomeCardView> = {
   firstWeek: { icon: Footprints, Card: FirstWeekCard, useStatus: () => shownIf(useFirstWeek()), needs: ['new_colleagues'] },
   onboarding: { icon: UserRoundCheck, Card: MyOnboardingCard, useStatus: useOnboardingStatus },
   tools: { icon: Store, Card: ToolsCard, useStatus: useToolsStatus, needs: ['documents'] },
+  salesTarget: { icon: Target, Card: MyTargetCard, useStatus: useMyTargetStatus },
+  followUps: { icon: PhoneCall, Card: FollowUpsCard, useStatus: useFollowUpsStatus },
+  yearPath: { icon: Flag, Card: YearPathCard, useStatus: useYearPathStatus },
+  unitTarget: { icon: ChartNoAxesColumn, Card: UnitTargetCard, useStatus: useUnitTargetStatus },
   unit: { icon: UsersRound, Card: UnitCard, useStatus: useUnitStatus },
   posts: { icon: Briefcase, Card: MyPostsCard, useStatus: usePostsStatus },
   hr: { icon: FileSignature, Card: HrDashboardCard, useStatus: useHrStatus },

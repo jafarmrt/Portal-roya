@@ -79,6 +79,14 @@ if (rahkaran && (!Number.isInteger(rahkaran.syncHour) || rahkaran.syncHour < 0 |
   throw new Error('RAHKARAN_SYNC_HOUR باید عددی بین ۰ تا ۲۳ باشد.');
 }
 
+// The CRM's web service («سرو»), read only; see deploy/CRM.md. Off while SARV_API_URL is empty.
+const crm = process.env.SARV_API_URL
+  ? { url: process.env.SARV_API_URL.trim(), utype: process.env.SARV_UTYPE || '', user: required('SARV_USER', ''), password: process.env.SARV_PASSWORD || '' }
+  : null;
+if (crm && !(URL.canParse(crm.url) && /^https?:$/.test(new URL(crm.url).protocol))) {
+  throw new Error('SARV_API_URL باید آدرس کامل وب‌سرویس باشد، مثلاً https://app.sarvcrm.com/API.php');
+}
+
 export const config = {
   isProduction,
   isTest,
@@ -113,6 +121,7 @@ export const config = {
   appUrl: process.env.APP_URL || `http://localhost:${process.env.PORT || 3000}`,
   ldap,
   rahkaran,
+  crm,
   smtp: process.env.SMTP_HOST
     ? {
         host: process.env.SMTP_HOST,

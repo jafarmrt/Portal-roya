@@ -13,6 +13,7 @@ import { toPersianDigits } from '../shared/jalali.js';
 export const CONNECTIONS = [
   { id: 'rahkaran', label: 'راهکاران', use: 'نام، تاریخ استخدام و کد پرسنلی همکاران از راهکاران خوانده می‌شود (فقط خواندن).', setup: 'RAHKARAN_SQL_SERVER' },
   { id: 'sales', label: 'تارگت و فروش راهکاران', use: 'تارگت ماهانه، فروش روزانه و اعضای واحدهای فروش از ویوهای راهکاران خوانده می‌شود (فقط خواندن).', setup: 'RAHKARAN_SALES_VIEWS' },
+  { id: 'crm', label: 'CRM (سرو)', use: 'پیگیری‌های باز فروشنده‌ها از وب‌سرویس CRM خوانده می‌شود (فقط خواندن).', setup: 'SARV_API_URL' },
   { id: 'directory', label: 'حساب شبکه (اکتیو دایرکتوری)', use: 'همکاران با نام کاربری و رمز ویندوز وارد پرتال می‌شوند.', setup: 'LDAP_URL' },
   { id: 'mail', label: 'ایمیل', use: 'اعلان‌هایی که ایمیل هم می‌شوند با سرور ایمیل شرکت فرستاده می‌شوند.', setup: 'SMTP_HOST' },
   { id: 'push', label: 'اعلان روی گوشی و رایانه', use: 'اعلان‌ها با سرویس مرورگر به گوشی همکاران می‌رسند؛ سرور باید به اینترنت راه داشته باشد.', setup: '' },
@@ -79,6 +80,8 @@ function targetOf(id: ConnectionId): string | null {
       return config.rahkaran && `${config.rahkaran.server}${config.rahkaran.instance ? `\\${config.rahkaran.instance}` : ''} · ${config.rahkaran.view}`;
     case 'sales':
       return config.rahkaran && config.rahkaran.salesViews.length > 0 ? `${config.rahkaran.server} · ${config.rahkaran.salesViews.join('، ')}` : null;
+    case 'crm':
+      return config.crm && new URL(config.crm.url).host;
     case 'directory':
       return config.ldap && config.ldap.url;
     case 'mail':
@@ -139,6 +142,12 @@ async function tryConnection(id: ConnectionId): Promise<string> {
       if (targets.length + daily.length === 0) throw new Error('The views have no rows');
       const bad = skipped ? ` ${toPersianDigits(skipped)} ردیف ناقص بود و کنار گذاشته شد.` : '';
       return `${toPersianDigits(targets.length)} تارگت، ${toPersianDigits(daily.length)} روزفروش و ${toPersianDigits(members.length)} عضویت خوانده شد.${bad}`;
+    }
+    case 'crm': {
+      const [{ crmFields }, { CRM_MODULE_LABELS, CRM_MODULES }] = await Promise.all([import('./crm/sarv.js'), import('../shared/crm.js')]);
+      const found: string[] = [];
+      for (const m of CRM_MODULES) found.push(`${CRM_MODULE_LABELS[m].many} ${toPersianDigits((await crmFields(m)).length)}`);
+      return `ورود انجام شد. تعداد فیلدها: ${found.join('، ')}.`;
     }
     case 'directory': {
       const { pingDirectory } = await import('./ldap.js');

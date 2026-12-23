@@ -30,6 +30,10 @@ export const HOME_CARDS = [
   { id: 'firstWeek', label: 'هفتهٔ اول من', hint: 'کارهای روزهای اول؛ فقط برای همکار تازه.', band: 'work', size: 1, feature: 'firstWeek' },
   { id: 'onboarding', label: 'جامعه‌پذیری', hint: 'برنامهٔ جامعه‌پذیری همکار تازه و کارهای دیگران در آن؛ فقط وقتی چیزی هست.', band: 'work', size: 1, feature: 'recruitment' },
   { id: 'tools', label: 'ابزار میز', hint: 'صفحه‌ها، فرم‌ها و سامانه‌های میز هر نقش، با یک لمس.', band: 'work', size: 1 },
+  { id: 'salesTarget', label: 'تارگت من', hint: 'تارگت این ماه خود فروشنده، آنچه مانده و روزی چقدر؛ فقط خود فرد آن را می‌بیند.', band: 'work', size: 1, feature: 'salesTarget' },
+  { id: 'followUps', label: 'پیگیری مشتریان', hint: 'پیگیری‌های عقب‌افتاده و امروز از CRM، و تعدادشان برای مدیر.', band: 'work', size: 1, feature: 'crmFollowUps', empty: 'پیگیری بازی برای امروز ندارید' },
+  { id: 'yearPath', label: 'مسیر سال', hint: 'شرکت کجای تارگت امسال است و هر ماه چقدر فروخته است.', band: 'work', size: 1, feature: 'salesTarget' },
+  { id: 'unitTarget', label: 'تارگت واحد', hint: 'تارگت این ماه واحد فروش؛ برای اعضا و مدیر آن.', band: 'work', size: 1, feature: 'salesTarget' },
   { id: 'unit', label: 'واحد من', hint: 'وضعیت کارهای واحد؛ فقط برای مدیر همان واحد.', band: 'work', size: 1, feature: 'myWork' },
   { id: 'posts', label: 'درخواست‌های نیروی من', hint: 'درخواست‌های باز نیرو و جای هرکدام؛ فقط برای کسی که درخواست باز دارد.', band: 'work', size: 1, feature: 'recruitment' },
   { id: 'hr', label: 'درخواست‌های اداری من', hint: 'درخواست‌های در جریان و دو فرم مساعده و مأموریت.', band: 'work', size: 1, feature: 'hrServices' },
@@ -76,9 +80,9 @@ const desk = (...own: HomeCardId[]): HomeCardId[] =>
 
 /** What each desk starts with, until it is arranged in «مرکز تنظیمات». */
 export const DEFAULT_LAYOUTS: Record<string, HomeCardId[]> = {
-  management: desk('unit', 'posts', 'tools'),
-  sales: desk('tools'),
-  branch: desk('tools', 'unit'),
+  management: desk('unit', 'unitTarget', 'yearPath', 'posts', 'tools'),
+  sales: desk('tools', 'salesTarget', 'followUps', 'yearPath'),
+  branch: desk('tools', 'unit', 'unitTarget', 'followUps'),
   hr: desk('tools', 'unit'),
   finance: desk('tools'),
   warehouse: desk('tools'),

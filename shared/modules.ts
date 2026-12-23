@@ -124,6 +124,16 @@ export const MODULES = [
     guestNote: 'برای دیدن تارگت فروش وارد حساب کاربری شوید.',
     words: 'تارگت هدف فروش محقق مانده واحد فروش راهکاران Power BI',
   },
+  {
+    id: 'followups',
+    label: 'پیگیری مشتریان',
+    hint: 'کارها، تماس‌ها و سرنخ‌های امروز از CRM',
+    group: 'desk',
+    access: 'signedIn',
+    feature: 'crmFollowUps',
+    guestNote: 'برای دیدن پیگیری‌ها وارد حساب کاربری شوید.',
+    words: 'پیگیری مشتری CRM سرو سرنخ تماس لید',
+  },
 
   // درخواست‌ها و فرم‌ها
   {

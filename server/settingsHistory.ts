@@ -1,6 +1,7 @@
 import { AsyncLocalStorage } from 'async_hooks';
 import { inArray } from 'drizzle-orm';
 import type { AuditEntity } from '../shared/audit.js';
+import { CRM_MODULE_LABELS, CRM_MODULES, type CrmSettings } from '../shared/crm.js';
 import { toPersianDigits } from '../shared/jalali.js';
 import { sameSetting, settingField, type SettingsScopeId, settingText } from '../shared/settingsCentre.js';
 import { fromTo } from './audit.js';
@@ -29,6 +30,7 @@ const isNames = (value: unknown): value is string[] => Array.isArray(value) && v
 function idsIn(key: string, value: unknown): string[] {
   const field = settingField(key);
   if (field?.kind === 'people') return value as string[];
+  if (key === 'crm.links') return Object.values(value as Record<string, string>);
   if (key === 'sales.managers') return Object.values(value as Record<string, string[]>).flat();
   return [];
 }
@@ -42,6 +44,11 @@ function wording(key: string, was: unknown, now: unknown, nameOf: (id: string) =
       .filter((unit) => !sameSetting(lists[0][unit] ?? [], lists[1][unit] ?? []))
       .map((unit) => `واحد ${unit}: ${listChange((lists[0][unit] ?? []).map(nameOf), (lists[1][unit] ?? []).map(nameOf))}`)
       .join('؛ ');
+  }
+  if (key === 'crm.links') return listChange(Object.values(was as Record<string, string>).map(nameOf), Object.values(now as Record<string, string>).map(nameOf)).replace(/^ترتیب$/, 'جابه‌جایی کاربرهای CRM');
+  if (key === 'crm.sources') {
+    const names = CRM_MODULES.filter((m) => !sameSetting((was as CrmSettings['sources'])[m], (now as CrmSettings['sources'])[m])).map((m) => CRM_MODULE_LABELS[m].many);
+    return `فیلدهای ${names.join('، ')}`;
   }
   const field = settingField(key);
   if (!field) return '';

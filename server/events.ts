@@ -30,7 +30,8 @@ export type ResourceName =
   | 'recruitment'
   | 'hr'
   | 'meetings'
-  | 'sales';
+  | 'sales'
+  | 'crm';
 
 interface Client {
   userId: string;

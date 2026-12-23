@@ -680,6 +680,13 @@
       "when": 1798036026068,
       "tag": "0096_desk_extras",
       "breakpoints": true
+    },
+    {
+      "idx": 97,
+      "version": "7",
+      "when": 1798037829317,
+      "tag": "0097_crm_follow_ups",
+      "breakpoints": true
     }
   ]
 }

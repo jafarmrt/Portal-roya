@@ -6,6 +6,7 @@ import { SOURCE_MAX, SOURCES_MAX } from './candidates.js';
 import { RETENTION_YEARS_MAX, RETENTION_YEARS_MIN } from './hiring.js';
 import { LINK_DAYS_MAX } from './orgResume.js';
 import { DEFAULT_RAHKARAN_SETTINGS, RAHKARAN_LIMITS } from './rahkaran.js';
+import { CRM_LIMITS, DEFAULT_CRM_SETTINGS } from './crm.js';
 import { DEFAULT_SALES_SETTINGS, SALES_LIMITS } from './sales.js';
 import { FEATURE_STATES, FEATURES } from './features.js';
 import { DEFAULT_KUDOS_EMOJIS } from './kudos.js';
@@ -168,6 +169,16 @@ export const SETTING_FIELDS: readonly SettingField[] = [
   { key: 'sales.fromHour', page: 'sales', section: 'خواندن از راهکاران', label: 'از ساعت', keywords: 'همگام‌سازی زمان‌بندی', kind: 'select', options: hours },
   { key: 'sales.toHour', page: 'sales', section: 'خواندن از راهکاران', label: 'تا ساعت', keywords: 'همگام‌سازی زمان‌بندی', kind: 'select', options: hours },
   { key: 'sales.staleHours', page: 'sales', section: 'خواندن از راهکاران', label: 'عدد کهنه پس از چند ساعت پنهان شود', hint: 'اگر راهکاران در دسترس نباشد، آخرین عدد با ساعتش می‌ماند؛ پس از این مدت کارت‌ها پنهان می‌شوند و به ادمین خبر داده می‌شود.', keywords: 'قطع کهنه قدیمی', kind: 'number', ...SALES_LIMITS.staleHours, unit: 'ساعت' },
+  { key: 'crm.sources', page: 'crm', label: 'چه چیزی از CRM خوانده شود', keywords: 'فیلد کار تماس جلسه سرنخ موضوع تاریخ مسئول وضعیت', kind: 'custom' },
+  { key: 'crm.links', page: 'crm', label: 'هر کاربر CRM کدام همکار است', keywords: 'کاربر فروشنده وصل', kind: 'custom' },
+  { key: 'crm.pastDays', page: 'crm', section: 'نمایش', label: 'عقب‌افتاده‌ها و سرنخ‌ها تا چند روز قبل', hint: 'قدیمی‌تر از این در پرتال نمی‌آید و فقط در CRM می‌ماند.', keywords: 'عقب‌افتاده قدیمی', kind: 'number', ...CRM_LIMITS.pastDays, unit: 'روز' },
+  { key: 'crm.aheadDays', page: 'crm', section: 'نمایش', label: 'پیگیری‌های چند روز آینده', keywords: 'روزهای بعد آینده', kind: 'number', ...CRM_LIMITS.aheadDays, unit: 'روز' },
+  { key: 'crm.recordUrl', page: 'crm', section: 'نمایش', label: 'آدرس باز کردن هر مورد در CRM', hint: 'آدرس یک رکورد را از مرورگر بردارید و به جای شناسه‌اش {id} و به جای نام بخش {module} بگذارید. خالی یعنی بدون لینک.', keywords: 'لینک رکورد', kind: 'text', max: 500, ltr: true, placeholder: 'https://' },
+  { key: 'crm.sample', page: 'crm', section: 'نمایش', label: 'ردیف‌های نمونه تا وصل شدن CRM', hint: 'فقط ادمین، فقط وقتی «پیگیری مشتریان» در پیش‌نمایش است و CRM هنوز تنظیم نشده است.', keywords: 'آزمایشی نمونه ساختگی', kind: 'toggle' },
+  { key: 'crm.everyMinutes', page: 'crm', section: 'زمان خواندن', label: 'هر چند دقیقه', keywords: 'همگام‌سازی زمان‌بندی', kind: 'number', ...CRM_LIMITS.everyMinutes, unit: 'دقیقه' },
+  { key: 'crm.fromHour', page: 'crm', section: 'زمان خواندن', label: 'از ساعت', keywords: 'همگام‌سازی زمان‌بندی', kind: 'select', options: hours },
+  { key: 'crm.toHour', page: 'crm', section: 'زمان خواندن', label: 'تا ساعت', keywords: 'همگام‌سازی زمان‌بندی', kind: 'select', options: hours },
+  { key: 'crm.staleHours', page: 'crm', section: 'زمان خواندن', label: 'فهرست کهنه پس از چند ساعت پنهان شود', hint: 'اگر CRM جواب ندهد، آخرین فهرست با ساعتش می‌ماند تا این مدت بگذرد.', keywords: 'قطع کهنه قدیمی', kind: 'number', ...CRM_LIMITS.staleHours, unit: 'ساعت' },
   { key: 'systems.systems', page: 'systems', label: 'لینک سامانه‌ها', keywords: 'CRM اتوماسیون سامانه لینک میان‌بر', kind: 'custom' },
 ];
 
@@ -184,6 +195,7 @@ const DEFAULTS: Partial<Record<SettingsScopeId, object>> = {
   meetings: DEFAULT_MEETING_SETTINGS,
   rahkaran: DEFAULT_RAHKARAN_SETTINGS,
   sales: DEFAULT_SALES_SETTINGS,
+  crm: DEFAULT_CRM_SETTINGS,
 };
 /** People have no default, and neither have the organisation's own lists. */
 const WITHOUT_DEFAULT = new Set(['recruitment.publicUrl', 'hr.attendanceUrl', 'hr.insurancePlans']);
