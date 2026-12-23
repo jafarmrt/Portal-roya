@@ -75,6 +75,7 @@ const PORTAL_KEYS = [
   'firstWeekSteps',
   'sessionDays',
   'desks',
+  'deskExtras',
   'homeLayouts',
   'homeFixed',
   'homeRows',

@@ -386,9 +386,12 @@ export const WorkLinksPage: React.FC = () => {
           <PageLinks
             pages={[
               { title: 'تنظیم «کار من»', hint: 'خلاصهٔ صبح و ساعت آن، و اینکه مدیر هر واحد چه می‌بیند', open: () => setActiveTab('work', 'settings') },
-              { title: 'میزهای نقش در منو', hint: 'صفحه‌ها و سامانه‌های میز فروش، مالی، انبار و بقیه', open: () => setActiveTab('work', 'desks') },
+              { title: 'میزهای نقش در منو', hint: 'قفسه‌های لیست قیمت و کاتالوگ، فرم‌ها، صفحه‌ها و سامانه‌های هر میز، و آنچه فقط یک نقش دارد', open: () => setActiveTab('work', 'desks') },
             ]}
           />
+          <div id="settings-portal.deskExtras" className="mt-3 scroll-mt-28">
+            <SettingNote settingKey="portal.deskExtras" />
+          </div>
         </SettingFrame>
       ) : (
         <div id="settings-portal.desks" className="flex flex-wrap items-center gap-3 text-sm text-muted">

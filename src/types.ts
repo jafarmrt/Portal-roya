@@ -1,4 +1,4 @@
-import type { DeskSettings } from '../shared/desks';
+import type { DeskExtras, DeskSettings } from '../shared/desks';
 import type { HomeLayouts, MyHome } from '../shared/homeCards';
 import type { OffsiteStatus } from '../shared/offsite';
 import type { AboutMe } from '../shared/aboutMe';
@@ -846,6 +846,8 @@ export interface AppSettings {
   pinnedPages: string[];
   /** The links of each role's desk in the menu; empty for visitors and without the new menu. */
   desks: DeskSettings;
+  /** What single roles have besides their desk, by role id. */
+  deskExtras: DeskExtras;
   /** The home page of the roles and this person's changes to it (shared/homeCards.ts); null without «داشبورد نقش‌ها». */
   home: { layouts: HomeLayouts; fixed: string[]; rows: number; mine: MyHome } | null;
   /** The names the administrator gave the suggestion boxes (see boxNames in shared/suggestions.ts). */

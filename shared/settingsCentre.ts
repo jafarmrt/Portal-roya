@@ -80,7 +80,8 @@ export const SETTING_FIELDS: readonly SettingField[] = [
   { key: 'portal.homeRows', page: 'dashboard', label: 'چند ردیف کارت پیش از «کارت‌های بیشتر»', hint: 'روی رایانه؛ کمتر یعنی خانهٔ کوتاه‌تر.', keywords: 'داشبورد خانه ردیف کوتاه بلند', kind: 'number', min: HOME_ROWS.min, max: HOME_ROWS.max, unit: 'ردیف' },
   { key: 'portal.dashboardCards', page: 'dashboard', label: 'کارت‌های داشبورد', keywords: 'داشبورد خانه کارت تولد تقویم سامانه‌ها خوش‌آمد', kind: 'custom' },
   { key: 'portal.dashboardDefaultOrder', page: 'dashboard', label: 'ترتیب پیش‌فرض کارت‌های داشبورد', keywords: 'چیدمان داشبورد خانه جابه‌جایی', kind: 'custom' },
-  { key: 'portal.desks', page: 'work', label: 'میزهای نقش در منو', keywords: 'میز فروش مالی انبار مدیریت پیوند سامانه', kind: 'custom' },
+  { key: 'portal.desks', page: 'work', label: 'میزهای نقش در منو', keywords: 'میز فروش مالی انبار مدیریت پیوند سامانه لیست قیمت کاتالوگ', kind: 'custom' },
+  { key: 'portal.deskExtras', page: 'work', label: 'پیوندهای جدای هر نقش در میز', keywords: 'میز فروش پروژه نمایندگی اوت‌لت نمونه پروژه نقش', kind: 'custom' },
   { key: 'portal.logoUrl', page: 'look', label: 'لوگوی شرکت', keywords: 'لوگو آرم هدر سربرگ تصویر ظاهر', kind: 'custom' },
 
   // فرم‌ها و گردش کار

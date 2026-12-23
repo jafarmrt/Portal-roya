@@ -40,7 +40,7 @@ import type {
 } from '../../shared/candidates.js';
 import type { RecognitionTutorial } from '../../shared/recognitionTutorial.js';
 import type { BatchStatus, Delegation, HrAction, HrFormId, HrSettings, HrStatus, StoredOrgStructure } from '../../shared/hrServices.js';
-import type { DeskSettings } from '../../shared/desks.js';
+import type { DeskExtras, DeskSettings } from '../../shared/desks.js';
 import type { HomeLayouts, MyHome } from '../../shared/homeCards.js';
 import type { WorkSettings } from '../../shared/inbox.js';
 import type { CaseFormDef, CaseRoles, CaseSignature, CaseStatus, CaseValues } from '../../shared/hrCases.js';
@@ -836,6 +836,8 @@ export const settings = pgTable('settings', {
   myWork: jsonb('my_work').$type<Partial<WorkSettings>>(),
   // «میز نقش»: the links of each desk the administrator arranged (see shared/desks.ts); null = the defaults.
   desks: jsonb('desks').$type<DeskSettings>(),
+  // What single roles have besides their desk, where it differs from the start; null = the defaults.
+  deskExtras: jsonb('desk_extras').$type<DeskExtras>(),
   // «داشبورد نقش‌ها» (see shared/homeCards.ts): the arrangements that differ from the start, the cards nobody
   // can take away and the rows shown before «کارت‌های بیشتر»; null = the defaults.
   homeLayouts: jsonb('home_layouts').$type<HomeLayouts>(),

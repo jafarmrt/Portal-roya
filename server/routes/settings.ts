@@ -16,8 +16,8 @@ import {
 } from '../../shared/features.js';
 import { allBoxNames, boxNames, SUGGESTION_BOXES } from '../../shared/suggestions.js';
 import { unitSeesTasks, workSettings } from '../../shared/inbox.js';
-import { allDesks, DESK_LINKS_MAX, deskLabel, parseDeskLink, type DeskId } from '../../shared/desks.js';
-import { DESKS } from '../../shared/org.js';
+import { allDesks, allExtras, changedExtras, DESK_EXTRAS_MAX, DESK_LINKS_MAX, deskLabel, parseDeskLink, type DeskId } from '../../shared/desks.js';
+import { BUILT_IN_ORG_ROLES, DESKS } from '../../shared/org.js';
 import { mayPin, PINNED_MAX } from '../../shared/modules.js';
 import { dashboardOrder } from '../../shared/dashboard.js';
 import { allLayouts, changedLayouts, cleanCards, DEFAULT_FIXED, EMPTY_HOME, HOME_ROWS, isEmptyHome, isLayoutKey, LAYOUT_OWNERS } from '../../shared/homeCards.js';
@@ -110,6 +110,7 @@ export function publicSettings(row: typeof settings.$inferSelect, viewer: Sessio
     pinnedPages: viewer && features.myWork ? viewer.pinnedPages.filter(mayPin) : [],
     // The links of every desk; which desks are this person's comes with their roles.
     desks: viewer && (features.myWork || features.roleHome) ? allDesks(row.desks) : {},
+    deskExtras: viewer && (features.myWork || features.roleHome) ? allExtras(row.deskExtras) : {},
     // The home page of the person's roles, and their own changes to it.
     home: viewer && features.roleHome ? { layouts: row.homeLayouts ?? {}, fixed: row.homeFixed ?? DEFAULT_FIXED, rows: row.homeRows ?? HOME_ROWS.default, mine: viewer.home ?? EMPTY_HOME } : null,
     // Whether a unit's head sees the tasks handed to their colleagues («واحد من»): written where tasks are handed out.
@@ -160,6 +161,12 @@ const systemSchema = z.object({
   department: z.string().trim().max(100).optional().default(''),
 });
 
+const deskLinkList = (max: number, full: string) =>
+  z
+    .array(z.string().max(120).refine((link) => parseDeskLink(link) !== null, 'این صفحه در پرتال نیست.'))
+    .max(max, full)
+    .transform((links) => [...new Set(links)]);
+
 const updateSchema = z
   .object({
     departments: list,
@@ -194,11 +201,13 @@ const updateSchema = z
     // The links of each role's desk in the menu; a desk left out keeps its own.
     desks: z.partialRecord(
       z.enum(DESKS.map((d) => d.id) as [DeskId, ...DeskId[]]),
-      z
-        .array(z.string().max(120).refine((link) => parseDeskLink(link) !== null, 'این صفحه در پرتال نیست.'))
-        .max(DESK_LINKS_MAX, `هر میز حداکثر ${toPersianDigits(DESK_LINKS_MAX)} پیوند دارد.`)
-        .transform((links) => [...new Set(links)]),
+      deskLinkList(DESK_LINKS_MAX, `هر میز حداکثر ${toPersianDigits(DESK_LINKS_MAX)} پیوند دارد.`),
     ),
+    // What single roles have besides their desk, by role id; the whole list of roles at once.
+    deskExtras: z
+      .record(z.string().min(1).max(60), deskLinkList(DESK_EXTRAS_MAX, `هر نقش حداکثر ${toPersianDigits(DESK_EXTRAS_MAX)} پیوند جدا دارد.`))
+      .refine((extras) => Object.keys(extras).length <= 200, 'تعداد نقش‌ها زیاد است.')
+      .transform(changedExtras),
     // The home page of each desk, of everyone else and of single roles; what is left out goes back to its start.
     homeLayouts: z
       .record(z.string().refine(isLayoutKey, 'این چیدمان برای میز یا نقشی نیست.'), z.array(z.string().max(50)).max(100).transform(cleanCards))
@@ -232,6 +241,7 @@ const SETTING_LABELS: Record<keyof z.infer<typeof updateSchema>, string> = {
   dashboardDefaultOrder: 'ترتیب پیش‌فرض کارت‌های داشبورد',
   kudosEmojis: 'ایموجی‌های همکاران آنلاین',
   desks: 'میزهای نقش',
+  deskExtras: 'پیوندهای جدای هر نقش',
   homeLayouts: 'خانهٔ هر نقش',
   homeFixed: 'کارت‌های ثابت خانه',
   homeRows: 'ردیف‌های خانه',
@@ -250,6 +260,8 @@ export function portalValue(row: SettingsRow, key: keyof typeof SETTING_LABELS):
       return kudosEmojis(row.kudosEmojis);
     case 'desks':
       return allDesks(row.desks);
+    case 'deskExtras':
+      return allExtras(row.deskExtras);
     case 'homeLayouts':
       return allLayouts(row.homeLayouts);
     case 'homeFixed':
@@ -285,6 +297,11 @@ function settingChanges(before: SettingsRow, after: SettingsRow, keys: (keyof ty
       const [old, fresh] = [allDesks(before.desks), allDesks(after.desks)];
       detail = DESKS.filter((d) => JSON.stringify(old[d.id]) !== JSON.stringify(fresh[d.id])).map((d) => deskLabel(d.id)).join('، ');
       if (!detail) continue;
+    } else if (key === 'deskExtras') {
+      const [old, fresh] = [allExtras(before.deskExtras), allExtras(after.deskExtras)];
+      const changed = [...new Set([...Object.keys(old), ...Object.keys(fresh)])].filter((id) => JSON.stringify(old[id]) !== JSON.stringify(fresh[id]));
+      if (changed.length === 0) continue;
+      detail = changed.map((id) => BUILT_IN_ORG_ROLES.find((r) => r.id === id)?.name ?? 'یک نقش').join('، ');
     } else if (key === 'homeLayouts') {
       const [old, fresh] = [allLayouts(before.homeLayouts), allLayouts(after.homeLayouts)];
       detail = [...new Set([...Object.keys(old), ...Object.keys(fresh)])]

@@ -13,6 +13,7 @@ import { todayJalali } from './jalali';
 import { unreadTotal, useSuggestionSummary } from './suggestionSummary';
 import { useDeskLinks } from './useDeskLinks';
 import { useModules } from './useModules';
+import { useShelves } from './useShelves';
 
 // The menu with fixed groups («منوی تازه»): the bar on a computer, the bottom bar and the «منو» page on a
 // phone are all made from this one list, itself made from shared/modules.ts. Two rules keep it calm: only
@@ -79,6 +80,7 @@ export function useMenu(): { groups: MenuGroup[]; count: number; open: (item: Me
   const inbox = useInbox();
   const count = inbox?.count ?? 0;
   const links = useDeskLinks();
+  const shelves = useShelves();
   const roles = currentUser?.orgRoles;
   const { wallet } = useThanks();
   const suggestions = unreadTotal(useSuggestionSummary());
@@ -104,11 +106,13 @@ export function useMenu(): { groups: MenuGroup[]; count: number; open: (item: Me
     const itemOf = (id: ModuleId): MenuItem => {
       const info = moduleInfo(id);
       const feature = tabLabelBadge(appSettings, id);
+      // The page of the desks is named after what is on it: «لیست قیمت و کاتالوگ».
+      const onDesk = id === 'desk' ? shelves.slice(0, 2).map((s) => s.category).join(' و ') : '';
       const live = id === 'event' && event?.phase === 'live';
       return {
         key: id,
         id,
-        label: id === 'event' && event ? event.title : (info.menuLabel ?? info.label),
+        label: id === 'event' && event ? event.title : onDesk || (info.menuLabel ?? info.label),
         hint: info.hint,
         icon: createElement(ModuleIcon, { id }),
         ...(id === 'work' && count > 0 ? { count } : {}),
@@ -128,7 +132,7 @@ export function useMenu(): { groups: MenuGroup[]; count: number; open: (item: Me
     /** What this person's desks hold and they may open, each link once. */
     const desks = desksOf(roles ?? []);
     const deskItems = () =>
-      links.map(({ link, desk, ...item }): MenuItem => ({
+      links.filter((l) => l.id !== 'desk').map(({ link, desk, empty: _empty, ...item }): MenuItem => ({
         ...(item.focus || item.href ? { key: link, ...item } : { ...itemOf(item.id), label: item.label, count: undefined }),
         ...(desks.length > 1 ? { desk: `میز ${deskLabel(desk)}` } : {}),
       }));
@@ -148,7 +152,7 @@ export function useMenu(): { groups: MenuGroup[]; count: number; open: (item: Me
       const only = g.id === 'desk' && items.length === 1 ? items[0] : null;
       return { id: g.id, label: only?.label ?? label, icon: only?.icon ?? createElement(GROUP_ICONS[g.id], { className: 'w-4 h-4' }), items };
     }).filter((g) => g.items.length > 0);
-  }, [appSettings, offered, isGuest, count, event, unreadNews, dueNotes, lateMeetings, sealed, suggestions, reports, roles, links]);
+  }, [appSettings, offered, isGuest, count, event, unreadNews, dueNotes, lateMeetings, sealed, suggestions, reports, roles, links, shelves]);
   const open = (item: MenuItem) => {
     if (item.href) window.open(item.href, '_blank', 'noopener,noreferrer');
     else setActiveTab(item.id, item.focus);

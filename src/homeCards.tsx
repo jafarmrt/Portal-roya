@@ -85,7 +85,7 @@ export const HOME_CARD_VIEWS: Record<HomeCardId, HomeCardView> = {
   today: { icon: CalendarDays, Card: TodayCard, useStatus: useTodayStatus, needs: ['calendar', 'todos', 'trainings', 'notices'] },
   firstWeek: { icon: Footprints, Card: FirstWeekCard, useStatus: () => shownIf(useFirstWeek()), needs: ['new_colleagues'] },
   onboarding: { icon: UserRoundCheck, Card: MyOnboardingCard, useStatus: useOnboardingStatus },
-  tools: { icon: Store, Card: ToolsCard, useStatus: useToolsStatus },
+  tools: { icon: Store, Card: ToolsCard, useStatus: useToolsStatus, needs: ['documents'] },
   unit: { icon: UsersRound, Card: UnitCard, useStatus: useUnitStatus },
   posts: { icon: Briefcase, Card: MyPostsCard, useStatus: usePostsStatus },
   hr: { icon: FileSignature, Card: HrDashboardCard, useStatus: useHrStatus },
