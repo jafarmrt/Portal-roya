@@ -86,6 +86,7 @@ describe('the encrypted copy outside the server', () => {
     const { rows: before } = await pool.query('select count(*)::int as n from employees');
     const result = await testRestore(at, options, from.backupDir);
     expect(result).toMatchObject({ ok: true });
+    expect(result.message).toContain('نسخهٔ ۱۴۰۵/۰۸/۰۵: ');
     expect(result.message).toContain('۲ همکار و ۴ فایل و پوشه');
     expect((await pool.query('select 1 from pg_database where datname = $1', [scratch])).rowCount).toBe(0);
     expect((await pool.query('select count(*)::int as n from employees')).rows).toEqual(before);

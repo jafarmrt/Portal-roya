@@ -7,7 +7,7 @@ import { PassThrough, type Readable, Transform, type Writable } from 'stream';
 import { pipeline } from 'stream/promises';
 import { createGunzip } from 'zlib';
 import pg from 'pg';
-import { toPersianDigits } from '../shared/jalali.js';
+import { toJalali, toPersianDigits } from '../shared/jalali.js';
 import type { OffsiteStatus } from '../shared/offsite.js';
 import { config } from './config.js';
 import { pool } from './db/index.js';
@@ -365,7 +365,7 @@ export function testRestore(now = new Date(), o: OffsiteOptions = config.offsite
         await take(store, o.key, files, [tar.stdin], [tar.done, pipeline(tar.stdout, count)]);
       }
       const fa = toPersianDigits;
-      const lastTest = { at: now.toISOString(), ok: true, message: `نسخهٔ ${fa(dump.slice(10, 20))}: ${fa(tables)} جدول، ${fa(people)} همکار و ${fa(fileCount)} فایل و پوشه درست برگشت.` };
+      const lastTest = { at: now.toISOString(), ok: true, message: `نسخهٔ ${fa(toJalali(new Date(`${dump.slice(10, 20)}T12:00:00`)))}: ${fa(tables)} جدول، ${fa(people)} همکار و ${fa(fileCount)} فایل و پوشه درست برگشت.` };
       await saveState(backupDir, { lastTest });
       return lastTest;
     } catch (err) {
