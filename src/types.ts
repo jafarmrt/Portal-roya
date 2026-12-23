@@ -4,6 +4,7 @@ import type { ReactionCount } from '../shared/reactions';
 import type { WishDesign, WishOccasion } from '../shared/celebrations';
 import type { FeatureKey } from '../shared/features';
 import type { SuggestionBoxNames } from '../shared/suggestions';
+import type { HeldRole } from '../shared/org';
 import type { Permission } from '../shared/permissions';
 import type { TaskStatus } from '../shared/tasks';
 import type { TodoRemind, TodoRepeat, TodoSourceType, TodoStep } from '../shared/todos';
@@ -91,7 +92,10 @@ export interface CurrentUser extends UserProfile {
   mustChangePassword: boolean;
   /** An AD account that still has to give its name in Persian and its birthday (first sign-in). */
   needsProfile: boolean;
+  /** What their access level and their roles in the organisation allow together. */
   permissions: Permission[];
+  /** Their roles today, the main one first (shared/org.ts). */
+  orgRoles: HeldRole[];
 }
 
 export type PollQuestionType = 'single' | 'multiple' | 'rating' | 'text';

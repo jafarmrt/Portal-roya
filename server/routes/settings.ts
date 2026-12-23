@@ -37,6 +37,7 @@ import {
 } from '../departments.js';
 import { broadcastChange, type ResourceName } from '../events.js';
 import { featureConfig } from '../features.js';
+import { lockOrg, syncUnits } from '../org.js';
 import { currentUser, HttpError, newId, parse, route, viewerOf } from '../http.js';
 import { offsiteNow, serverStatus } from '../maintenance.js';
 import { offsiteBusy, offsiteProblem } from '../offsite.js';
@@ -262,11 +263,17 @@ settingsRouter.put(
     for (const system of systems ?? []) if (system.department) system.department = await requireDepartment(system.department);
     // A box left out keeps its names.
     if (body.suggestionBoxNames) body.suggestionBoxNames = { ...before.suggestionBoxNames, ...body.suggestionBoxNames };
-    const [updated] = await db.update(settings).set(body).where(eq(settings.id, 'global')).returning();
+    const updated = await db.transaction(async (tx) => {
+      await lockOrg(tx);
+      const [row] = await tx.update(settings).set(body).where(eq(settings.id, 'global')).returning();
+      if (body.departments) await syncUnits(tx, body.departments);
+      return row;
+    });
     for (const change of settingChanges(before, updated, Object.keys(body) as (keyof typeof SETTING_LABELS)[])) {
       await audit(viewer, { action: 'update', entity: 'settings', title: change.label, detail: change.detail });
     }
     broadcastChange('settings');
+    if (body.departments) broadcastChange('org');
     res.json(publicSettings(updated, viewerOf(req)));
   }),
 );

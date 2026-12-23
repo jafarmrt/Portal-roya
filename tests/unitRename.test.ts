@@ -1,8 +1,9 @@
 import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { db, pool } from '../server/db/index';
-import { hrCases, hrRequests, meetingActionOwners, meetingDecisions, meetings, meetingSeries, notices, processForms, processFormVersions, settings, staffingRequests } from '../server/db/schema';
-import { renameInAnswers, renameInDeputies } from '../server/unitPlaces';
+import { hrCases, hrRequests, meetingActionOwners, meetingDecisions, meetings, meetingSeries, notices, processForms, processFormVersions, staffingRequests } from '../server/db/schema';
+import { loadOrg } from '../server/org';
+import { renameInAnswers } from '../server/unitPlaces';
 import { CASE_FORMS, formFields } from '../shared/hrCases';
 import { createEmployee, resetDatabase, setupAdmin } from './helpers';
 
@@ -15,15 +16,6 @@ const DESIGN = 'طراحی';
 const IT = 'فناوری اطلاعات';
 
 describe('a unit under a new name: the rules', () => {
-  const deputies = [
-    { id: 'a', title: 'معاونت فروش', personId: 'p', departments: [SALES, DESIGN] },
-    { id: 'b', title: 'معاونت فنی', personId: 'q', departments: [IT] },
-  ];
-  it('keeps the unit under its deputyship, and a merged one under that of the unit that stays', () => {
-    expect(renameInDeputies(deputies, SALES, TEHRAN).map((d) => d.departments)).toEqual([[TEHRAN, DESIGN], [IT]]);
-    expect(renameInDeputies(deputies, SALES, IT).map((d) => d.departments)).toEqual([[DESIGN], [IT]]);
-    expect(renameInDeputies(deputies, SALES, DESIGN).map((d) => d.departments)).toEqual([[DESIGN], [IT]]);
-  });
   it('changes unit fields only: words someone wrote stay as they are', () => {
     const transfer = { toDepartment: SALES, newTitle: SALES, reason: 'x' };
     expect(renameInAnswers(transfer, formFields(CASE_FORMS.transfer), SALES, TEHRAN)).toEqual({ toDepartment: TEHRAN, newTitle: SALES, reason: 'x' });
@@ -131,8 +123,7 @@ describe('renaming and merging a unit with work on its way', () => {
   it('a unit merged into one without a head brings its head, so its requests still reach someone', async () => {
     await rename(TEHRAN, DESIGN);
     expect(await waitingOf(head)).toContain(missionId);
-    const [row] = await db.select({ org: settings.orgStructure }).from(settings);
-    expect(row.org.deputies?.[0].departments).toEqual([DESIGN]);
+    expect((await loadOrg()).deputyships()[0].departments).toEqual([DESIGN]);
     const [form] = await db.select().from(processFormVersions).where(eq(processFormVersions.formId, 'visit'));
     expect(form.definition.starters).toEqual({ who: 'units', units: [DESIGN] });
     expect((await db.select().from(notices))[0].targetDepartments).toEqual([DESIGN]);

@@ -2,13 +2,13 @@ import { and, eq, like } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { db, pool } from '../server/db/index';
 import {
-  applications, assignedTasks, candidates, departmentPages, documents, employees, guides, hrRequests, interviews, meetingActionEvents, meetingActionOwners, meetingDecisions, meetings, meetingSeries,
-  notifications, onboardingItems, onboardingPlans, processRoles, settings, staffingRequests,
+  applications, assignedTasks, candidates, documents, employees, guides, hrRequests, interviews, meetingActionEvents, meetingActionOwners, meetingDecisions, meetings, meetingSeries,
+  notifications, onboardingItems, onboardingPlans, orgRoles, staffingRequests,
 } from '../server/db/schema';
+import { loadOrg, saveHolders } from '../server/org';
 import { loadOrgStructure } from '../server/orgStructure';
 import { loadCaseRoles } from '../server/processEngine';
 import { loadRecruitmentSettings } from '../server/routes/recruitment';
-import { emptyCommittee } from '../shared/hiring';
 import { type OpenWork, openWorkText } from '../shared/openWork';
 import { createEmployee, resetDatabase, setupAdmin } from './helpers';
 
@@ -57,9 +57,12 @@ describe('someone with roles and open work leaves', () => {
     await admin.patch(`/api/employees/${seller.id}`).send({ directManagerId: boss.id }).expect(200);
     missionId = (await seller.agent.post('/api/hr/requests').send(mission).expect(201)).body.id;
 
-    const [{ recruitment }] = await db.select({ recruitment: settings.recruitment }).from(settings);
-    await db.update(settings).set({ recruitment: { ...recruitment, itPersonId: boss.id, committees: { technical: { chairId: boss.id, secretaryId: hr.id, memberIds: [boss.id, next.id] }, high: emptyCommittee() } } });
-    await db.insert(processRoles).values({ id: 'r1', label: 'ناظر', personIds: [boss.id] });
+    await db.insert(orgRoles).values({ id: 'r1', name: 'ناظر', kind: 'duty' });
+    await saveHolders(null, {
+      r1: [boss.id], 'onboarding-it': [boss.id], 'technical-chair': [boss.id], 'technical-secretary': [hr.id], 'technical-member': [boss.id, next.id],
+      // What they are, not what they sign: stays theirs.
+      'sales-project': [boss.id],
+    });
     await db.insert(assignedTasks).values([
       task('t1', seller.id, boss.id),
       task('t2', next.id, boss.id), // the successor gave it: goes back to them
@@ -108,15 +111,15 @@ describe('someone with roles and open work leaves', () => {
     expect(work.suggestedId).toBe(next.id);
     const counts = Object.fromEntries(work.items.map((i) => [i.key, i.count]));
     expect(counts).toEqual({
-      unitHead: 1, financeManagerIds: 1, paymentIds: 1, committeeIds: 1, treasuryIds: 1, formRoles: 1, technicalChair: 1, itPerson: 1, reports: 2,
+      'unit-head': 1, 'finance-manager': 1, payment: 1, 'hr-committee': 1, treasury: 1, r1: 1, 'technical-chair': 1, 'technical-member': 1, 'onboarding-it': 1, reports: 2,
       requests: 1, tasks: 3, tasksGiven: 1, meetingActions: 1, meetings: 1, series: 1, confidential: 1, interviews: 1, onboarding: 1, onboardingItems: 1, documents: 1, guides: 1,
     });
     const stalls = work.items.filter((i) => i.stalls).map((i) => i.key).sort();
     // Payment has a second person, and so has the HR committee.
-    expect(stalls).toEqual(['financeManagerIds', 'formRoles', 'requests', 'technicalChair', 'treasuryIds', 'unitHead']);
+    expect(stalls).toEqual(['finance-manager', 'r1', 'requests', 'technical-chair', 'treasury', 'unit-head']);
     // Private work is counted, never named.
     expect(JSON.stringify(work)).not.toContain('کار محرمانه');
-    expect(openWorkText(work.items.slice(0, 1), String)).toBe(`مسئول واحد (${SALES})`);
+    expect(openWorkText(work.items.filter((i) => i.key === 'unit-head'), String)).toBe(`مدیر واحد (${SALES})`);
     expect((await workOf(seller.id)).items.map((i) => i.key)).toEqual(['tasks', 'tasksGiven']);
     await seller.agent.get(`/api/employees/${boss.id}/open-work`).expect(403);
   });
@@ -139,14 +142,15 @@ describe('someone with roles and open work leaves', () => {
     expect(gone.handoverLeft).toBe('کار باز در جلسه‌های محرمانه');
 
     expect(await waitingOf(next)).toContain(missionId);
-    expect((await db.select().from(departmentPages).where(eq(departmentPages.department, SALES)))[0].headId).toBe(next.id);
+    expect((await loadOrg()).headOf(SALES)).toBe(next.id);
     const org = await loadOrgStructure();
-    expect(org).toMatchObject({ financeManagerIds: [next.id], paymentIds: [next.id, hr.id], hrManagerIds: [hr.id] });
+    expect(org).toMatchObject({ financeManagerIds: [next.id], paymentIds: [hr.id, next.id], hrManagerIds: [hr.id] });
     expect(await loadCaseRoles()).toMatchObject({ treasuryIds: [next.id], committeeIds: [hr.id, next.id] });
     const recruitment = await loadRecruitmentSettings();
     expect(recruitment.itPersonId).toBe(next.id);
     expect(recruitment.committees.technical).toEqual({ chairId: next.id, secretaryId: hr.id, memberIds: [next.id] });
-    expect((await db.select().from(processRoles))[0].personIds).toEqual([next.id]);
+    expect((await loadOrg()).holders('r1')).toEqual([next.id]);
+    expect((await loadOrg()).holders('sales-project')).toEqual([boss.id]);
 
     const people = new Map((await db.select().from(employees)).map((e) => [e.id, e.directManagerId]));
     expect(people.get(seller.id)).toBe(next.id);
@@ -192,9 +196,9 @@ describe('someone with roles and open work leaves', () => {
     // Left without a successor on purpose; it can still be handed over afterwards.
     expect((await admin.delete(`/api/employees/${next.id}/account`).send({ handoverTo: null }).expect(200)).body.hasAccount).toBe(false);
     const work = await workOf(next.id);
-    expect(work.items.find((i) => i.key === 'financeManagerIds')?.stalls).toBe(true);
+    expect(work.items.find((i) => i.key === 'finance-manager')?.stalls).toBe(true);
     // The unit lost its head with the account, so the request waits on nobody.
-    expect(keys(work)).not.toContain('unitHead');
+    expect(keys(work)).not.toContain('unit-head');
     const { left } = (await admin.post(`/api/employees/${next.id}/handover`).send({ toId: hr.id }).expect(200)).body as { left: OpenWork['items'] };
     expect(left).toEqual([]);
     expect((await loadOrgStructure()).financeManagerIds).toEqual([hr.id]);

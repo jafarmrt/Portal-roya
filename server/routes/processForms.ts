@@ -21,10 +21,11 @@ import {
 import { audit } from '../audit.js';
 import { can, type SessionUser } from '../auth.js';
 import { db } from '../db/index.js';
-import { employees, hrCases, hrRequests, processForms, processFormVersions, processRoles, staffingRequests } from '../db/schema.js';
+import { employees, hrCases, hrRequests, processForms, orgRoles, processFormVersions, staffingRequests } from '../db/schema.js';
 import { broadcastChange } from '../events.js';
 import { currentUser, HttpError, newId, parse, route } from '../http.js';
 import { type FormBook, loadForms, type VersionRow } from '../processForms.js';
+import { loadOrg, lockOrg, setHolders } from '../org.js';
 import { loadOrgStructure } from '../orgStructure.js';
 import { fullName } from '../serializers.js';
 import { ensureSettings } from '../settings.js';
@@ -225,16 +226,22 @@ processFormsRouter.put(
       }
     }
     await db.transaction(async (tx) => {
-      if (removed.length) await tx.delete(processRoles).where(inArray(processRoles.id, removed.map((r) => r.id)));
-      for (const r of roles) {
-        const personIds = [...new Set(r.personIds)];
-        if (r.id) await tx.update(processRoles).set({ label: r.label, personIds }).where(eq(processRoles.id, r.id));
-        else await tx.insert(processRoles).values({ id: newId('role'), label: r.label, personIds });
+      await lockOrg(tx);
+      let org = await loadOrg(new Date(), tx);
+      for (const r of removed) await setHolders(tx, viewer, org, r.id, []);
+      if (removed.length) await tx.update(orgRoles).set({ archivedAt: new Date() }).where(inArray(orgRoles.id, removed.map((r) => r.id)));
+      const saved = roles.map((r) => ({ ...r, id: r.id ?? newId('role') }));
+      for (const r of saved) {
+        if (book.roles.has(r.id)) await tx.update(orgRoles).set({ name: r.label }).where(eq(orgRoles.id, r.id));
+        else await tx.insert(orgRoles).values({ id: r.id, name: r.label, kind: 'duty' });
       }
+      org = await loadOrg(new Date(), tx);
+      for (const r of saved) await setHolders(tx, viewer, org, r.id, r.personIds);
     });
     const names = (ids: string[]) => ids.map((id) => (people.has(id) ? fullName(people.get(id)!) : '؟')).join('، ') || 'هیچ‌کس';
     await audit(viewer, { action: 'update', entity: 'settings', title: 'نقش‌های فرم‌ساز', detail: roles.map((r) => `${r.label}: ${names(r.personIds)}`).join(' | ') });
     broadcastChange('hr');
+    broadcastChange('org');
     res.json({ roles: roleList(await loadForms()) });
   }),
 );

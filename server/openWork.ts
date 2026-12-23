@@ -1,9 +1,7 @@
 import { and, arrayContains, eq, gte, inArray, isNull, ne, or } from 'drizzle-orm';
-import { CASE_ROLES } from '../shared/hrCases.js';
-import { ORG_ROLES } from '../shared/hrServices.js';
-import { COMMITTEES } from '../shared/hiring.js';
 import { toPersianDigits, todayJalali } from '../shared/jalali.js';
 import { type OpenWork, type OpenWorkItem, openWorkText } from '../shared/openWork.js';
+import { HEAD_ROLES, type OrgAssignment } from '../shared/org.js';
 import type { PlanStatus } from '../shared/onboarding.js';
 import type { RecruitmentSettings } from '../shared/recruitment.js';
 import type { TaskStatus } from '../shared/tasks.js';
@@ -12,24 +10,23 @@ import { isAdmin, type SessionUser } from './auth.js';
 import { db } from './db/index.js';
 import {
   documents, employees, guides, hrBatches, hrCases, hrRequests, interviewResults, interviews, assignedTasks, meetingActionEvents, meetingActionOwners,
-  meetings, meetingSeries, onboardingItems, onboardingPlans, processRoles, settings, staffingRequests, trainings,
+  meetings, meetingSeries, onboardingItems, onboardingPlans, orgAssignments, processFormVersions, staffingRequests, trainings,
 } from './db/schema.js';
 import { broadcastChange, signalUser } from './events.js';
 import { HttpError, newId } from './http.js';
 import { meetingPeopleIds } from './meetings.js';
 import { createNotifications } from './notify.js';
-import { loadOrgStructure, saveOrgStructure } from './orgStructure.js';
-import { loadCaseRoles, loadEngine, saveCaseRoles, waitingOn, withSubstitutes } from './processEngine.js';
+import { assertMayGive, endAssignments, loadOrg, lockOrg, type Org, STRUCTURE_ROLES } from './org.js';
+import { loadEngine, waitingOn, withSubstitutes } from './processEngine.js';
 import { unitHeads, waitingItems, type WaitingKind, waitsOn } from './recruitmentWaiting.js';
 import { shapeOf as hrShape } from './routes/hr.js';
 import { loadRecruitmentSettings, shapeOf as staffingShape, staffingEngine } from './routes/recruitment.js';
 import { fullName } from './serializers.js';
-import { setUnitHead } from './unitHeads.js';
 import type { UnitTx } from './unitPlaces.js';
 
 // What someone still holds when they are about to leave (deactivated, or without an account), and handing it
-// to a successor. The roles and the unit's headship go first: a waiting request reads them live, so it follows
-// by itself. Then the open work kept in their own name.
+// to a successor. The roles (server/org.ts) go first: a waiting request reads them live, so it follows by itself.
+// Then the open work kept in their own name.
 
 type Employee = typeof employees.$inferSelect;
 
@@ -126,6 +123,19 @@ const openItems = async (id: string) =>
       .where(and(eq(onboardingItems.assigneeId, id), isNull(onboardingItems.doneAt), inArray(onboardingPlans.status, OPEN_PLANS)))
   ).map((r) => r.id);
 
+/** Jobs an approval goes through; the others («فروشندهٔ شعبه») say what someone is, and do not pass to a successor. */
+const SIGNING_JOBS: string[] = [...HEAD_ROLES, 'deputy', ...Object.values(STRUCTURE_ROLES)];
+/** A step of these is skipped or done by someone else when nobody holds them. */
+const GOES_ON_WITHOUT = ['psychologist', 'onboarding-it', 'meeting-secretary', 'technical-secretary', 'technical-member', 'high-secretary', 'high-member'];
+
+/** The roles that pass to a successor, those starting later too: duties, the jobs that sign, and any a form names. */
+async function carriedBy(personId: string, org: Org, reader: Pick<UnitTx, 'select'> = db) {
+  const mine = org.assignments.filter((a) => a.personId === personId && org.roles.has(a.roleId) && (!a.unitId || org.units.has(a.unitId)));
+  const doubtful = mine.filter((a) => org.roles.get(a.roleId)!.kind === 'job' && !SIGNING_JOBS.includes(a.roleId));
+  const forms = doubtful.length > 0 ? (await reader.select({ definition: processFormVersions.definition }).from(processFormVersions)).map((f) => JSON.stringify(f.definition)) : [];
+  return mine.filter((a) => !doubtful.includes(a) || forms.some((f) => f.includes(`"role:${a.roleId}"`)));
+}
+
 /** Still with the company, only without an account: they stay the manager of their people. */
 export const staysOn = (person: Pick<Employee, 'isActive' | 'hasAccount'>) => person.isActive && !person.hasAccount;
 
@@ -133,31 +143,25 @@ export const staysOn = (person: Pick<Employee, 'isActive' | 'hasAccount'>) => pe
 export async function openWorkOf(person: Employee, stays = staysOn(person)): Promise<OpenWork> {
   const id = person.id;
   const recruitment = await loadRecruitmentSettings();
-  const [here, gone] = await Promise.all([engines(person, recruitment, true), engines(person, recruitment, false)]);
-  const { org, roles, heads } = here.engine;
+  const [here, gone, organisation] = await Promise.all([engines(person, recruitment, true), engines(person, recruitment, false), loadOrg()]);
+  const { org } = here.engine;
   const items: OpenWorkItem[] = [];
   const add = (key: string, label: string, kind: OpenWorkItem['kind'], found: number | string[], { stalls = false, moves = true } = {}) => {
     const count = typeof found === 'number' ? found : found.length;
     if (count > 0) items.push({ key, label, kind, count, examples: typeof found === 'number' ? [] : [...new Set(found)].slice(0, EXAMPLES), stalls, moves });
   };
-  const nobodyElse = (ids: string[]) => !ids.some((x) => gone.engine.people.has(x));
-  const deputyOf = (department: string) => org.deputies.find((d) => d.departments.includes(department) && d.personId && gone.engine.people.has(d.personId));
-
-  const headed = [...heads].filter(([, head]) => head === id).map(([department]) => department);
-  add('unitHead', 'مسئول واحد', 'role', headed, { stalls: headed.some((d) => !deputyOf(d)) });
-  const deputies = org.deputies.filter((d) => d.personId === id);
-  add('deputy', 'معاون', 'role', deputies.map((d) => d.title), { stalls: deputies.some((d) => d.departments.some((u) => !gone.engine.heads.has(u))) });
-  for (const r of ORG_ROLES) if (org[r.key].includes(id)) add(r.key, r.label, 'role', 1, { stalls: nobodyElse(org[r.key]) });
-  // The advisor's step is skipped when nobody holds the role.
-  for (const r of CASE_ROLES) if (roles[r.key].includes(id)) add(r.key, r.label, 'role', 1, { stalls: r.key !== 'psychologistIds' && nobodyElse(roles[r.key]) });
-  const formRoles = [...here.engine.forms.roles.values()].filter((r) => r.personIds.includes(id));
-  add('formRoles', 'نقش در فرم‌ساز', 'role', formRoles.map((r) => r.label), { stalls: formRoles.some((r) => nobodyElse(r.personIds)) });
-  for (const c of COMMITTEES) {
-    const k = recruitment.committees[c.id];
-    if (k.chairId === id) add(`${c.id}Chair`, `رئیس ${c.label}`, 'role', 1, { stalls: true });
-    else if (k.secretaryId === id || k.memberIds.includes(id)) add(`${c.id}Member`, `${k.secretaryId === id ? 'دبیر' : 'عضو'} ${c.label}`, 'role', 1);
+  const active = (ids: string[]) => ids.some((x) => gone.engine.people.has(x));
+  const held = new Map<string, OrgAssignment[]>();
+  for (const a of await carriedBy(id, organisation)) if (a.current) held.set(a.roleId, [...(held.get(a.roleId) ?? []), a]);
+  for (const [roleId, assignments] of held) {
+    const units = assignments.flatMap((a) => (a.unitId ? [organisation.units.get(a.unitId)!] : []));
+    let stalls: boolean;
+    // A unit's head and its deputy sign for each other's step, so one of them is enough.
+    if (HEAD_ROLES.includes(roleId)) stalls = units.some((u) => !active(organisation.holdersFor('deputy', u.name)));
+    else if (roleId === 'deputy') stalls = org.deputies.some((d) => units.some((u) => u.id === d.id) && d.departments.some((name) => !gone.engine.heads.has(name)));
+    else stalls = !GOES_ON_WITHOUT.includes(roleId) && !active(organisation.holders(roleId));
+    add(roleId, organisation.roles.get(roleId)!.name, 'role', units.length > 0 ? units.map((u) => u.name) : 1, { stalls });
   }
-  if (recruitment.itPersonId === id) add('itPerson', 'انفورماتیک در جامعه‌پذیری', 'role', 1);
 
   const [records, reports, received, given, actions, draftMeetings, series, owned, written, courses, plans, planItems, interviewIds, manager] = await Promise.all([
     waitingRecords(recruitment, here),
@@ -213,34 +217,20 @@ export async function loadSuccessor(viewer: SessionUser, person: Employee, succe
 const swap = (ids: string[], from: string, to: string) => [...new Set(ids.map((x) => (x === from ? to : x)))];
 const swapOne = <T extends string | null>(id: T, from: string, to: string) => (id === from ? to : id);
 
-async function moveRoles(tx: UnitTx, from: string, to: string) {
-  // One change of the roles at a time: they are lists read, changed and written back.
-  const [row] = await tx.select({ recruitment: settings.recruitment }).from(settings).where(eq(settings.id, 'global')).for('update');
-  const org = await loadOrgStructure(tx);
-  await saveOrgStructure(
-    {
-      ...Object.fromEntries(ORG_ROLES.map((r) => [r.key, swap(org[r.key], from, to)])),
-      deputies: org.deputies.map((d) => ({ ...d, personId: swapOne(d.personId, from, to) })),
-    },
-    tx,
-  );
-  const roles = await loadCaseRoles(tx);
-  for (const r of CASE_ROLES) roles[r.key] = swap(roles[r.key], from, to);
-  await saveCaseRoles(roles, tx);
-  for (const r of await tx.select().from(processRoles).for('update')) {
-    if (r.personIds.includes(from)) await tx.update(processRoles).set({ personIds: swap(r.personIds, from, to) }).where(eq(processRoles.id, r.id));
-  }
-  const stored = row?.recruitment;
-  if (stored) {
-    const committees = stored.committees && { ...stored.committees };
-    for (const { id } of COMMITTEES) {
-      const k = committees?.[id];
-      if (k) committees[id] = { chairId: swapOne(k.chairId, from, to), secretaryId: swapOne(k.secretaryId, from, to), memberIds: swap(k.memberIds ?? [], from, to) };
-    }
-    await tx
-      .update(settings)
-      .set({ recruitment: { ...stored, ...(committees ? { committees } : {}), ...(stored.itPersonId === from ? { itPersonId: to } : {}) } })
-      .where(eq(settings.id, 'global'));
+async function moveRoles(tx: UnitTx, viewer: SessionUser, from: string, to: string) {
+  await lockOrg(tx);
+  const org = await loadOrg(new Date(), tx);
+  const carried = await carriedBy(from, org, tx);
+  // Whoever may not give a role by itself does not give it this way either.
+  for (const a of carried) assertMayGive(viewer, org.roles.get(a.roleId)!, to);
+  await endAssignments(tx, carried.map((a) => a.id));
+  const has = (a: OrgAssignment) => org.assignments.some((x) => x.personId === to && x.roleId === a.roleId && x.unitId === a.unitId);
+  const passed = carried.filter((a) => !has(a));
+  const today = todayJalali();
+  if (passed.length > 0) {
+    await tx.insert(orgAssignments).values(
+      passed.map((a) => ({ personId: to, roleId: a.roleId, unitId: a.unitId, fromDate: a.fromDate > today ? a.fromDate : today, toDate: a.toDate, createdById: viewer.id })),
+    );
   }
 }
 
@@ -318,10 +308,8 @@ export async function handOver<T>(viewer: SessionUser, person: Employee, to: Emp
   const wereWaiting = new Set((await waitingRecords(recruitment, here)).filter((r) => !r.own && r.holders(here).includes(person.id)).map((r) => r.key));
   const [seesMeetings, interviewIds, itemIds] = await Promise.all([meetingPeopleIds([to.id]), openInterviews(person.id), openItems(person.id)]);
 
-  // The unit's page has its own history and checks; naming the same head again changes nothing, so a failure below can be tried again.
-  for (const [department, head] of await unitHeads()) if (head === person.id) await setUnitHead(viewer, department, to.id);
   const { result, touched } = await db.transaction(async (tx) => {
-    await moveRoles(tx, person.id, to.id);
+    await moveRoles(tx, viewer, person.id, to.id);
     // The successor's own manager becomes their predecessor's.
     if (!stays && to.directManagerId === person.id) await tx.update(employees).set({ directManagerId: person.directManagerId === to.id ? null : person.directManagerId }).where(eq(employees.id, to.id));
     if (!stays) await tx.update(employees).set({ directManagerId: to.id }).where(and(eq(employees.directManagerId, person.id), ne(employees.id, to.id), eq(employees.isActive, true)));
@@ -348,7 +336,7 @@ export async function handOver<T>(viewer: SessionUser, person: Employee, to: Emp
     await audit(viewer, { action: 'update', entity: 'employee', id: person.id, title: fullName(person), detail: `نقش‌ها و کارهای باز به ${fullName(to)} سپرده شد: ${text}` });
     await createNotifications([to.id], { title: `کارهای ${fullName(person)} به شما سپرده شد`, message: text, type: 'system', linkTab: 'dashboard' });
   }
-  for (const resource of ['hr', 'employees', 'department_pages'] as const) broadcastChange(resource);
+  for (const resource of ['hr', 'org', 'employees', 'department_pages'] as const) broadcastChange(resource);
   for (const id of new Set([to.id, ...touched])) signalUser(id, 'tasks');
   signalUser(to.id, 'meetings');
   return { result, left };

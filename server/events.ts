@@ -18,6 +18,7 @@ export type ResourceName =
   | 'department_pages'
   | 'settings'
   | 'roles'
+  | 'org'
   | 'notifications'
   | 'moods'
   | 'todos'

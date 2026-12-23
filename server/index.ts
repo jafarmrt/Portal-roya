@@ -8,6 +8,7 @@ import { describeDirectoryUser } from './ldap.js';
 import { describeRahkaran } from './rahkaran.js';
 import { isMailEnabled } from './mailer.js';
 import { ensureSampleQuestions } from './dayQuestions.js';
+import { adoptOrg } from './org.js';
 import { ensureRoles } from './roles.js';
 import { moveLegacyMeetingFiles } from './meetingFiles.js';
 import { startScheduler } from './scheduler.js';
@@ -37,6 +38,10 @@ async function main() {
   } catch (err) {
     console.error('Could not reconcile departments:', err);
   }
+  // Once: the approvers and unit heads named in the older settings become holders of roles. Without it nobody
+  // would hold one, so a failure stops the start-up (and update.sh goes back to the version before).
+  const adopted = await adoptOrg();
+  if (adopted) console.log(`Organisational roles taken over from the settings; people not found: ${adopted.missing.length}`);
   // The same for the locations colleagues typed in their profiles before the list existed.
   try {
     const locations = await reconcileLocations();
