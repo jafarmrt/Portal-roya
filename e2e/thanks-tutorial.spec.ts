@@ -286,7 +286,8 @@ test.describe('«سپاس»: the tutorials', () => {
     await page.keyboard.press('Escape');
     await expect(missions).toContainText('۳ از ۵');
     await expect(missions.getByRole('button', { name: 'یک قدردانی دریافتی را باز کنید (انجام شد)' })).toBeVisible();
-    expect((await (await page.request.get('/api/recognitions/tutorial')).json()).progress.received).toBe('done');
+    // The page shows it at once and sends it behind.
+    await expect.poll(async () => (await (await page.request.get('/api/recognitions/tutorial')).json()).progress.received).toBe('done');
 
     // The list can be hidden, and comes back from «؟».
     await missions.getByRole('button', { name: 'پنهان کردن فهرست' }).click();

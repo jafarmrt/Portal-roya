@@ -1,0 +1,1 @@
+ALTER TABLE "settings" ADD COLUMN "org_vacant_told" jsonb DEFAULT '[]'::jsonb NOT NULL;

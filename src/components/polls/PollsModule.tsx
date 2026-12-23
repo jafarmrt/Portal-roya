@@ -20,7 +20,7 @@ const FILTERS: { value: Filter; label: string }[] = [
 ];
 
 const PollCard: React.FC<{ poll: Poll; focused: boolean; open: (kind: 'answer' | 'results' | 'edit') => void }> = ({ poll, focused, open }) => {
-  const { can, isGuest, requestLogin, togglePollActiveStatus, deletePoll } = usePortal();
+  const { can, roleName, isGuest, requestLogin, togglePollActiveStatus, deletePoll } = usePortal();
   const waiting = poll.isActive && poll.forMe && !poll.hasVoted;
 
   return (
@@ -34,7 +34,7 @@ const PollCard: React.FC<{ poll: Poll; focused: boolean; open: (kind: 'answer' |
           {poll.isActive ? 'باز' : 'بسته‌شده'}
         </span>
         <span className="flex items-center gap-1 text-xs text-muted">
-          <Users className="w-3.5 h-3.5" /> {audienceLabel(poll)}
+          <Users className="w-3.5 h-3.5" /> {audienceLabel(poll, roleName)}
         </span>
       </div>
 

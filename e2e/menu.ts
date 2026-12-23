@@ -18,3 +18,6 @@ export async function withOldMenu(page: Page) {
     await route.fulfill({ response, json: body });
   });
 }
+
+/** Ends `withOldMenu`: the page may still be reading the settings when the test is over, and its answer is then gone. */
+export const endOldMenu = (page: Page) => page.unrouteAll({ behavior: 'ignoreErrors' });

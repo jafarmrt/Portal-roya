@@ -6,7 +6,7 @@ import { featureVisible } from '../../shared/features.js';
 import { inAudience } from '../../shared/audience.js';
 import { isValidJalaliDate, toJalali, toPersianDigits } from '../../shared/jalali.js';
 import { audit } from '../audit.js';
-import { audienceIncludes, audienceOfRow, checkAudience } from '../audience.js';
+import { audienceIncludes, audienceOfRow, checkAudience, withOrgRoles } from '../audience.js';
 import { requirePermission, type SessionUser } from '../auth.js';
 import { db } from '../db/index.js';
 import { employees, noticeDismissals, notices } from '../db/schema.js';
@@ -96,7 +96,7 @@ noticesRouter.get(
     const names = new Map(authors.map((a) => [a.id, fullName(a)]));
     // Counted the way the board shows them: active colleagues with an account, in the audience, who see the board.
     const config = await featureConfig();
-    const people = await db.select().from(employees).where(and(eq(employees.isActive, true), eq(employees.hasAccount, true)));
+    const people = await withOrgRoles(await db.select().from(employees).where(and(eq(employees.isActive, true), eq(employees.hasAccount, true))));
     const boardPeople = people.filter((p) => featureVisible(config, 'noticeBoard', p));
     const out = [];
     for (const r of rows) {

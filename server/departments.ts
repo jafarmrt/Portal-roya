@@ -4,7 +4,7 @@ import { db } from './db/index.js';
 import { settings } from './db/schema.js';
 import { broadcastChange } from './events.js';
 import { HttpError } from './http.js';
-import { loadOrg, renameUnit, syncUnits } from './org.js';
+import { addUnitAlias, loadOrg, renameUnit, syncUnits } from './org.js';
 import { ensureSettings } from './settings.js';
 import { moveUnitPlaces, type UnitImpact, unitPlaceCounts } from './unitPlaces.js';
 
@@ -43,6 +43,8 @@ interface ListKind {
   /** What else knows the list: told of the new list, and of a rename or merge before it, in the same transaction. */
   onList?: (tx: Tx, list: string[]) => Promise<void>;
   onRename?: (tx: Tx, from: string, to: string) => Promise<void>;
+  /** A name outside the list turned out to mean an entry of it. */
+  onLink?: (tx: Tx, name: string, entry: string) => Promise<void>;
   /** The present name of an entry by a name it had before. */
   formerName?: (value: string, tx?: Tx) => Promise<string | undefined>;
   /** Names still written in records `usage` does not count; an entry of these cannot be dropped either. */
@@ -199,6 +201,19 @@ function managedList(kind: ListKind) {
     return report;
   }
 
+  /** Moves the records that say a name which is not in the list to the entry it means. */
+  async function link(value: string, toValue: string) {
+    await changeList(async (current, tx) => {
+      const to = findDepartment(current, toValue);
+      if (!to) throw new HttpError(400, `${kind.noun} «${cleanDepartmentName(toValue)}» در فهرست نیست.`);
+      if (current.includes(value)) throw new HttpError(409, `«${value}» خودش در ${kind.listName} هست.`);
+      await kind.moveRecords(tx, value, to);
+      await kind.onLink?.(tx, value, to);
+      return { list: current, result: undefined };
+    });
+    for (const resource of kind.renames) broadcastChange(resource);
+  }
+
   /** require for a list, e.g. a news audience; repeated names are kept once. */
   async function requireMany(values: string[]): Promise<string[]> {
     const out: string[] = [];
@@ -209,7 +224,7 @@ function managedList(kind: ListKind) {
     return out;
   }
 
-  return { list, require, ensure, add, rename, checkList, reconcile, requireMany, usage: kind.usage };
+  return { list, require, ensure, add, rename, checkList, reconcile, requireMany, link, usage: kind.usage };
 }
 
 /** Replaces `from` by `to` in an audience column of news, documents, polls, events and notices, keeping each name once. */
@@ -292,6 +307,7 @@ const departments = managedList({
   },
   onList: syncUnits,
   onRename: renameUnit,
+  onLink: (tx, name, entry) => addUnitAlias(tx, entry, name),
   formerName: async (value, tx) => {
     const unit = (await loadOrg(new Date(), tx)).unitNamed(value);
     return unit?.listed ? unit.name : undefined;
@@ -352,6 +368,15 @@ export const addDepartments = departments.add;
 /** How many colleagues, news items and polls use each department name (including names not in the list). */
 export const departmentUsage = departments.usage;
 export const renameDepartment = departments.rename;
+/** Says which department a name outside the list means. */
+export const linkDepartmentName = departments.link;
+/** Every department name written somewhere, with how many times. */
+export async function departmentNamesUsed(): Promise<Map<string, number>> {
+  const [usage, places] = await Promise.all([departmentUsage(), unitPlaceCounts()]);
+  const out = new Map([...usage].map(([name, u]) => [name, u.employees + u.news + u.documents + u.polls + u.events + u.guides]));
+  for (const [name, items] of places) out.set(name, items.reduce((sum, i) => sum + i.count, out.get(name) ?? 0));
+  return out;
+}
 /** What renaming a department (or merging it into another) would touch, by kind, the ones on their way counted apart. */
 export async function departmentImpact(name: string): Promise<{ name: string; items: UnitImpact[] }> {
   const found = findDepartment(await departmentList(), name);

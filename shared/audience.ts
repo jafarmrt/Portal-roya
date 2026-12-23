@@ -4,7 +4,7 @@
 export interface Audience {
   departments: string[];
   locations: string[];
-  /** Role ids. */
+  /** Ids of access levels and of roles in the organisation (shared/org.ts); the two never share one. */
   roles: string[];
   /** People added by name, whatever their department, location or role. */
   userIds: string[];
@@ -14,7 +14,10 @@ export interface AudienceMember {
   id: string;
   department: string;
   location: string;
+  /** Their access level. */
   role: string;
+  /** What they are in the organisation today. */
+  orgRoles: readonly { roleId: string }[];
 }
 
 export const EVERYONE: Audience = { departments: [], locations: [], roles: [], userIds: [] };
@@ -34,6 +37,6 @@ export function inAudience(person: AudienceMember, a: Audience): boolean {
     hasGroups &&
     (a.departments.length === 0 || a.departments.includes(person.department)) &&
     (a.locations.length === 0 || a.locations.includes(person.location)) &&
-    (a.roles.length === 0 || a.roles.includes(person.role))
+    (a.roles.length === 0 || a.roles.includes(person.role) || person.orgRoles.some((r) => a.roles.includes(r.roleId)))
   );
 }

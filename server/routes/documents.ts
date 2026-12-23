@@ -3,9 +3,9 @@ import path from 'path';
 import { and, desc, eq, inArray, isNotNull, isNull, lte, or, type SQL } from 'drizzle-orm';
 import { Router } from 'express';
 import { z } from 'zod';
-import { inAudience } from '../../shared/audience.js';
+import { type AudienceMember, inAudience } from '../../shared/audience.js';
 import { jalaliToDate, toPersianDigits } from '../../shared/jalali.js';
-import { audienceIncludes, audienceOfRow, checkAudience } from '../audience.js';
+import { audienceIncludes, audienceOfRow, checkAudience, withOrgRoles } from '../audience.js';
 import { audit } from '../audit.js';
 import { can, requirePermission, type SessionUser } from '../auth.js';
 import { config } from '../config.js';
@@ -41,7 +41,7 @@ export function visibleTo(viewer: SessionUser | null): SQL | undefined {
 const looksAfter = (viewer: SessionUser | null, doc: DocumentRow) => Boolean(viewer && (can(viewer, 'documents.manage') || doc.ownerId === viewer.id));
 
 /** Who must read and confirm a document: active colleagues with an account in its audience, except its owner. */
-const audienceOf = (doc: DocumentRow, people: Employee[]) =>
+const audienceOf = (doc: DocumentRow, people: (Employee & AudienceMember)[]) =>
   people.filter((p) => p.isActive && p.hasAccount && p.id !== doc.ownerId && inAudience(p, audienceOfRow(doc)));
 
 const isConfirmed = (doc: DocumentRow, ack: { version: number } | undefined) => Boolean(ack && ack.version >= doc.ackVersion);
@@ -49,7 +49,7 @@ const isConfirmed = (doc: DocumentRow, ack: { version: number } | undefined) => 
 async function serializeMany(rows: DocumentRow[], viewer: SessionUser | null) {
   if (rows.length === 0) return [];
   const ids = rows.map((d) => d.id);
-  const people = await db.select().from(employees);
+  const people = await withOrgRoles(await db.select().from(employees));
   const byId = new Map(people.map((p) => [p.id, p]));
   const isManager = can(viewer, 'documents.manage');
   const tracked = rows.filter((d) => d.requiresAck && looksAfter(viewer, d)).map((d) => d.id);
@@ -420,7 +420,7 @@ documentsRouter.post(
 
 /** Who still has to confirm the current version, for its owner and document managers. */
 async function pendingPeople(doc: DocumentRow) {
-  const audience = audienceOf(doc, await db.select().from(employees));
+  const audience = audienceOf(doc, await withOrgRoles(await db.select().from(employees)));
   const acks = await db.select().from(documentAcks).where(eq(documentAcks.documentId, doc.id));
   const done = new Set(acks.filter((a) => isConfirmed(doc, a)).map((a) => a.userId));
   return audience.filter((p) => !done.has(p.id));
@@ -430,7 +430,7 @@ documentsRouter.get(
   '/documents/:id/receipts',
   route(async (req, res) => {
     const doc = await loadLookedAfter(req.params.id, currentUser(req));
-    const people = await db.select().from(employees).orderBy(employees.department, employees.lastName);
+    const people = await withOrgRoles(await db.select().from(employees).orderBy(employees.department, employees.lastName));
     const acks = new Map((await db.select().from(documentAcks).where(eq(documentAcks.documentId, doc.id))).map((a) => [a.userId, a]));
     res.json(
       audienceOf(doc, people).map((e) => {

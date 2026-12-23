@@ -645,6 +645,13 @@
       "when": 1798012960021,
       "tag": "0091_desks",
       "breakpoints": true
+    },
+    {
+      "idx": 92,
+      "version": "7",
+      "when": 1798014068036,
+      "tag": "0092_org_vacant_told",
+      "breakpoints": true
     }
   ]
 }

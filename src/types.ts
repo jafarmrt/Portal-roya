@@ -6,7 +6,7 @@ import type { WishDesign, WishOccasion } from '../shared/celebrations';
 import type { FeatureKey } from '../shared/features';
 import type { ModuleId } from '../shared/modules';
 import type { SuggestionBoxNames } from '../shared/suggestions';
-import type { HeldRole } from '../shared/org';
+import type { HeldRole, OrgAssignment, OrgRole, OrgUnit } from '../shared/org';
 import type { Permission } from '../shared/permissions';
 import type { TaskStatus } from '../shared/tasks';
 import type { TodoRemind, TodoRepeat, TodoSourceType, TodoStep } from '../shared/todos';
@@ -43,6 +43,14 @@ export interface Skill {
   category: string;
   endorsements: number;
   endorsedByMe: boolean;
+}
+
+/** What GET /api/org says: the units, the roles and who holds them (server/routes/org.ts). */
+export interface OrgData {
+  units: OrgUnit[];
+  roles: OrgRole[];
+  assignments: OrgAssignment[];
+  canManage: { units: boolean; roles: boolean; assign: boolean };
 }
 
 export interface UserProfile {
