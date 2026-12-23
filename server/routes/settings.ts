@@ -522,6 +522,7 @@ const FEATURE_RESOURCES: Record<FeatureKey, ResourceName[]> = {
   todos: ['todos', 'notifications'],
   myWork: ['notifications'],
   roleHome: [],
+  salesTarget: ['notifications'],
   tasks: ['tasks', 'notifications'],
   specialEvents: ['special_event', 'notifications'],
   occasionThemes: [],

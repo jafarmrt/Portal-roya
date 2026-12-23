@@ -63,11 +63,17 @@ const rahkaran = process.env.RAHKARAN_SQL_SERVER
       trustServerCertificate: process.env.RAHKARAN_SQL_TRUST_CERT !== 'false',
       // The daily sync starts at this hour (server local time).
       syncHour: Number(process.env.RAHKARAN_SYNC_HOUR || 4),
+      // The sales views: three names (targets, daily sales, unit members) or the one view that holds all
+      // three kinds of row. Empty = «تارگت فروش» has nothing to read.
+      salesViews: (process.env.RAHKARAN_SALES_VIEWS || '').split(',').map((v) => v.trim()).filter(Boolean),
       timeoutMs: Number(process.env.RAHKARAN_TIMEOUT_MS || 15000),
     }
   : null;
 if (rahkaran && !RAHKARAN_VIEW_RE.test(rahkaran.view)) {
   throw new Error('RAHKARAN_SQL_VIEW باید به شکل schema.ViewName باشد، مثلاً dbo.ZVwEmployeeInfoForPortal');
+}
+if (rahkaran && (![0, 1, 3].includes(rahkaran.salesViews.length) || !rahkaran.salesViews.every((v) => RAHKARAN_VIEW_RE.test(v)))) {
+  throw new Error('RAHKARAN_SALES_VIEWS باید سه ویو (تارگت، فروش روزانه، اعضای واحد) یا یک ویو باشد، مثلاً portal.SalesTarget,portal.SalesDaily,portal.SalesUnitMember');
 }
 if (rahkaran && (!Number.isInteger(rahkaran.syncHour) || rahkaran.syncHour < 0 || rahkaran.syncHour > 23)) {
   throw new Error('RAHKARAN_SYNC_HOUR باید عددی بین ۰ تا ۲۳ باشد.');

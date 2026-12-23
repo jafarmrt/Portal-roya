@@ -29,7 +29,8 @@ export type ResourceName =
   | 'presence'
   | 'recruitment'
   | 'hr'
-  | 'meetings';
+  | 'meetings'
+  | 'sales';
 
 interface Client {
   userId: string;

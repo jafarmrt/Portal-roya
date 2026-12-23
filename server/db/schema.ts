@@ -17,6 +17,7 @@ import type { AboutMe } from '../../shared/aboutMe.js';
 import type { AuditAction, AuditEntity } from '../../shared/audit.js';
 import type { FeatureLaunch, FeatureState } from '../../shared/features.js';
 import type { RahkaranHold, RahkaranSettings } from '../../shared/rahkaran.js';
+import type { SalesSettings } from '../../shared/sales.js';
 import type { KudosEmoji } from '../../shared/kudos.js';
 import type { RecognitionPreference, RecognitionValue, StoredRecognitionRules } from '../../shared/recognition.js';
 import type { EventAction, Grade, RecruitmentSettings, RequestOrigin, RequestStatus } from '../../shared/recruitment.js';
@@ -864,6 +865,8 @@ export const settings = pgTable('settings', {
   recruitment: jsonb('recruitment').$type<Partial<RecruitmentSettings>>().notNull().default({}),
   /** What happens to colleagues Rahkaran no longer lists ({} = the defaults, see shared/rahkaran.ts). */
   rahkaran: jsonb('rahkaran').$type<Partial<RahkaranSettings>>().notNull().default({}),
+  /** «تارگت فروش»: who sees what, how often it is read, who runs each sales unit ({} = the defaults, see shared/sales.ts). */
+  sales: jsonb('sales').$type<Partial<SalesSettings>>().notNull().default({}),
   /** Who held the forms' roles before org_assignments; read once by `adoptOrg` (server/org.ts) and kept for its data. */
   orgStructure: jsonb('org_structure').$type<StoredOrgStructure>().notNull().default({}),
   /** «اداری و منابع انسانی»: the attendance link, the advance list's days and limits ({} = the defaults). */
@@ -1777,6 +1780,82 @@ export const rahkaranSyncs = pgTable('rahkaran_syncs', {
   /** Set when the list looked incomplete, so nobody was deactivated: 'shorter' or 'many'. */
   hold: text('hold').$type<RahkaranHold>(),
 });
+
+// ——— «تارگت فروش»: a copy of Rahkaran's sales views (server/sales/), replaced by every sync. Amounts are rials;
+// days are Jalali 'YYYY/MM/DD'. People are PartyIDs, also of someone the portal does not know. ———
+
+/** The sales units the views name, with their latest name. */
+export const salesUnits = pgTable('sales_units', {
+  code: text('code').primaryKey(),
+  name: text('name').notNull(),
+});
+
+/** One month's target: of a person, of a whole unit (no person) or of the whole company (neither). */
+export const salesTargets = pgTable(
+  'sales_targets',
+  {
+    id: serial('id').primaryKey(),
+    year: integer('year').notNull(),
+    month: integer('month').notNull(),
+    unitCode: text('unit_code'),
+    partyId: integer('party_id'),
+    amount: bigint('amount', { mode: 'number' }).notNull(),
+  },
+  (t) => [index('sales_targets_year_idx').on(t.year)],
+);
+
+/** What a person sold on a day in a unit; returns make it negative. */
+export const salesDaily = pgTable(
+  'sales_daily',
+  {
+    id: serial('id').primaryKey(),
+    day: text('day').notNull(),
+    unitCode: text('unit_code'),
+    partyId: integer('party_id'),
+    amount: bigint('amount', { mode: 'number' }).notNull(),
+  },
+  (t) => [index('sales_daily_day_idx').on(t.day)],
+);
+
+export const salesUnitMembers = pgTable('sales_unit_members', {
+  id: serial('id').primaryKey(),
+  unitCode: text('unit_code').notNull(),
+  partyId: integer('party_id').notNull(),
+  fromDay: text('from_day').notNull().default(''),
+  /** Null while they are still in the unit. */
+  toDay: text('to_day'),
+});
+
+/** One reading of the sales views, for the status in the settings and to know when the next one is due. */
+export const salesSyncs = pgTable('sales_syncs', {
+  id: serial('id').primaryKey(),
+  startedAt: timestamp('started_at', { withTimezone: true }).notNull().defaultNow(),
+  /** Who pressed «خواندن دوباره»; null for the scheduled ones. */
+  actorId: text('actor_id').references(() => employees.id, { onDelete: 'set null' }),
+  /** All days were read, not only the last two months. */
+  full: boolean('full').notNull(),
+  ok: boolean('ok').notNull(),
+  error: text('error').notNull().default(''),
+  counts: jsonb('counts').$type<Record<string, number>>().notNull().default({}),
+});
+
+/**
+ * What was celebrated already, so nothing is announced twice: `subject` is 'company', 'unit:<code>' or
+ * 'person:<party>', `step` the share of the month's target. A row with step 0 marks a warning that was sent.
+ */
+export const salesMoments = pgTable(
+  'sales_moments',
+  {
+    id: serial('id').primaryKey(),
+    subject: text('subject').notNull(),
+    year: integer('year').notNull(),
+    month: integer('month').notNull(),
+    step: integer('step').notNull(),
+    /** The day it was reached (Jalali); '' when it was already so at the first reading, which is not news. */
+    day: text('day').notNull().default(''),
+  },
+  (t) => [uniqueIndex('sales_moments_once').on(t.subject, t.year, t.month, t.step)],
+);
 
 /**
  * «درخواست نیرو» (F-HR-010): a unit asks for staff, and the request goes through its approval chain

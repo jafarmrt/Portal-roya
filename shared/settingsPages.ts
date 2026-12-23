@@ -15,6 +15,7 @@ export const SETTINGS_SCOPES = {
   recruitment: ['recruitment.manage'],
   meetings: ['meetings.manage'],
   rahkaran: ['users.manage'],
+  sales: ['settings.manage'],
   /** Access levels; only the administrator changes who may do what. */
   role: [],
   /** The organisation's roles: what one is called and lets its holders do. */
@@ -100,6 +101,7 @@ export const SETTINGS_PAGES = [
 
   { id: 'connections', group: 'connections', label: 'وضعیت اتصال‌ها', hint: 'راهکاران، حساب شبکه، ایمیل، اعلان گوشی و خواندن اسکن', keywords: 'SQL Server LDAP اکتیو دایرکتوری ایمیل SMTP اعلان گوشی OCR آزمایش وصل قطع', needs: ['settings.manage', 'users.manage'] },
   { id: 'rahkaran', group: 'connections', label: 'راهکاران', hint: 'غیرفعال کردن همکارانی که در راهکاران نیستند', needs: ['users.manage'] },
+  { id: 'sales', group: 'connections', label: 'تارگت فروش', hint: 'خواندن تارگت و فروش از راهکاران و اینکه هر کس چه می‌بیند', keywords: 'تارگت هدف فروش راهکاران Power BI واحد فروش مدیر فروش جشن نمونه', needs: ['settings.manage'] },
   { id: 'systems', group: 'connections', label: 'سامانه‌ها', hint: 'لینک سامانه‌های سازمانی', needs: ['systems.manage'] },
 
   { id: 'server', group: 'server', label: 'وضعیت سرور', hint: 'نسخه، دیسک و پشتیبان‌ها', keywords: 'پشتیبان بکاپ بیرونی رمز بازیابی دیسک فضا نسخه بیلد', needs: ['settings.manage'] },

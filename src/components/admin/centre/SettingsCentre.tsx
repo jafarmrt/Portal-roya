@@ -14,6 +14,7 @@ import { HistoryPage } from './HistoryPage';
 import { DashboardPage, FeaturesPage, LookPage, PilotPage, WorkLinksPage } from './MenuPages';
 import { ManagedListPage, RolesPage, SubstitutesPage, UnitsPage } from './OrgPages';
 import { FieldCards } from './parts';
+import { SalesSettingsPage } from './SalesPages';
 import { SaveBar } from './SaveBar';
 import { searchSettings, settingsIndex } from './search';
 import { ErrorsPage, JobsPage, ServerStatusCard } from './ServerPage';
@@ -103,6 +104,8 @@ function pageBody(id: SettingsPageId, target: Target | null, onChecked: () => vo
       return <ConnectionsPage onChecked={onChecked} />;
     case 'rahkaran':
       return <RahkaranPage />;
+    case 'sales':
+      return <SalesSettingsPage />;
     case 'systems':
       return <SystemsPage />;
     case 'server':
