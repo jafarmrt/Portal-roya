@@ -2,7 +2,7 @@ import React from 'react';
 import { Building, CirclePlus, House, ListChecks, LogIn, Menu } from 'lucide-react';
 import type { ModuleId } from '../../../shared/modules';
 import { usePortal } from '../../context/PortalContext';
-import { groupOfPage, useMenu } from '../../lib/useMenu';
+import { placeOf, useMenu } from '../../lib/useMenu';
 import { CountPill } from './parts';
 
 interface Place {
@@ -21,7 +21,7 @@ export const PhoneBar: React.FC = () => {
   const has = (id: ModuleId) => groups.some((g) => g.items.some((i) => i.id === id));
   const org = groups.find((g) => g.id === 'org');
 
-  const group = groupOfPage(groups, activeTab)?.id;
+  const group = placeOf(groups, activeTab)?.group.id;
   const here = activeTab === 'menu' ? (focusId === 'org' ? 'org' : 'menu') : group === 'home' || group === 'work' || group === 'requests' || group === 'org' ? group : 'menu';
 
   const places: Place[] = [

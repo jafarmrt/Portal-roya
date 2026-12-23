@@ -39,6 +39,7 @@ import type {
 } from '../../shared/candidates.js';
 import type { RecognitionTutorial } from '../../shared/recognitionTutorial.js';
 import type { BatchStatus, Delegation, HrAction, HrFormId, HrSettings, HrStatus, StoredOrgStructure } from '../../shared/hrServices.js';
+import type { DeskSettings } from '../../shared/desks.js';
 import type { WorkSettings } from '../../shared/inbox.js';
 import type { CaseFormDef, CaseRoles, CaseSignature, CaseStatus, CaseValues } from '../../shared/hrCases.js';
 import type { ActionStatus, Approval, Attendance, FileTextSource, FileTextStatus, MeetingKind, MeetingRole, MeetingScreenState, MeetingSettings, MeetingStatus, OwnerKind, Rsvp, SeriesRecurrence } from '../../shared/meetings.js';
@@ -829,6 +830,8 @@ export const settings = pgTable('settings', {
   pilotUserIds: text('pilot_user_ids').array().notNull().default([]),
   // «کار من»: the morning summary (see shared/inbox.ts); null = the defaults.
   myWork: jsonb('my_work').$type<Partial<WorkSettings>>(),
+  // «میز نقش»: the links of each desk the administrator arranged (see shared/desks.ts); null = the defaults.
+  desks: jsonb('desks').$type<DeskSettings>(),
   // The names an administrator gave the suggestion boxes, e.g. { management: { label: 'صندوق مدیرعامل', to: 'مدیرعامل' } }.
   suggestionBoxNames: jsonb('suggestion_box_names').$type<SuggestionBoxNames>().notNull().default({}),
   // The order of the dashboard cards for everyone who has not arranged their own ([] = the built-in order).

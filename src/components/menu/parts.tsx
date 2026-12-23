@@ -1,4 +1,5 @@
 import React from 'react';
+import { ExternalLink } from 'lucide-react';
 import type { MenuItem } from '../../lib/useMenu';
 import { toPersianDigits } from '../../lib/jalali';
 
@@ -15,6 +16,7 @@ export const CountPill: React.FC<{ count: number; className?: string }> = ({ cou
 /** What stands after a page's name on a white list: its number, what it is, or a dot for something new. */
 export const ItemEnd: React.FC<{ item: MenuItem }> = ({ item }) => (
   <>
+    {item.href && <ExternalLink className="w-3.5 h-3.5 shrink-0 text-faint" aria-label="در پنجرهٔ تازه باز می‌شود" />}
     {item.mark && <span className={`shrink-0 px-2 py-0.5 rounded-full text-xs font-bold ${MARKS[item.mark.tone]}`}>{item.mark.text}</span>}
     <CountPill count={item.count ?? 0} className="shrink-0" />
     {item.news && (

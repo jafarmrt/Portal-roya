@@ -1,3 +1,4 @@
+import type { DeskSettings } from '../shared/desks';
 import type { AboutMe } from '../shared/aboutMe';
 import type { ReactionCount } from '../shared/reactions';
 import type { WishDesign, WishOccasion } from '../shared/celebrations';
@@ -833,6 +834,8 @@ export interface AppSettings {
   dashboardOrder: string[];
   /** Up to five pages the person keeps at the top of the dashboard. */
   pinnedPages: string[];
+  /** The links of each role's desk in the menu; empty for visitors and without the new menu. */
+  desks: DeskSettings;
   /** The names the administrator gave the suggestion boxes (see boxNames in shared/suggestions.ts). */
   suggestionBoxNames: SuggestionBoxNames;
   /** The administrator's order of the cards for everyone who has not arranged their own ([] = the built-in order). */
