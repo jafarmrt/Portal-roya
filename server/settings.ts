@@ -1,6 +1,7 @@
 import { eq } from 'drizzle-orm';
 import { db } from './db/index.js';
 import { settings } from './db/schema.js';
+import { syncUnits } from './org.js';
 
 export const DEFAULT_LOCATIONS = ['شعبه شیراز', 'شعبه مشهد', 'شعبه قم', 'انبار', 'دفتر تهران طبقه اول', 'دفتر تهران طبقه دوم'];
 
@@ -19,8 +20,15 @@ export const DEFAULT_SETTINGS = {
 };
 
 export async function ensureSettings() {
-  await db.insert(settings).values(DEFAULT_SETTINGS).onConflictDoNothing();
-  const [row] = await db.select().from(settings).where(eq(settings.id, 'global'));
+  const read = () => db.select().from(settings).where(eq(settings.id, 'global'));
+  const [there] = await read();
+  if (there) return there;
+  // A new portal has no older lists of approvers to take over (server/org.ts `adoptOrg`).
+  await db.transaction(async (tx) => {
+    const made = await tx.insert(settings).values({ ...DEFAULT_SETTINGS, orgAdoption: { at: new Date().toISOString(), missing: [] } }).onConflictDoNothing().returning({ id: settings.id });
+    if (made.length > 0) await syncUnits(tx, DEFAULT_SETTINGS.departments);
+  });
+  const [row] = await read();
   return row;
 }
 

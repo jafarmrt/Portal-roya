@@ -4,6 +4,7 @@ import { db } from './db/index.js';
 import { settings } from './db/schema.js';
 import { broadcastChange } from './events.js';
 import { HttpError } from './http.js';
+import { loadOrg, renameUnit, syncUnits } from './org.js';
 import { ensureSettings } from './settings.js';
 
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
@@ -38,6 +39,11 @@ interface ListKind {
   /** Moves every record from name `from` to `to` (exact names). */
   moveRecords: (tx: Tx, from: string, to: string) => Promise<void>;
   usage: () => Promise<Map<string, ListUsage>>;
+  /** What else knows the list: told of the new list, and of a rename or merge before it, in the same transaction. */
+  onList?: (tx: Tx, list: string[]) => Promise<void>;
+  onRename?: (tx: Tx, from: string, to: string) => Promise<void>;
+  /** The present name of an entry by a name it had before. */
+  formerName?: (value: string, tx?: Tx) => Promise<string | undefined>;
   /** Resources whose data changes when a name is renamed. */
   renames: Parameters<typeof broadcastChange>[0][];
 }
@@ -59,15 +65,17 @@ function managedList(kind: ListKind) {
       const { list, result } = await fn([...row.names], tx);
       const changed = JSON.stringify(list) !== JSON.stringify(row.names);
       if (changed) await tx.update(settings).set({ [kind.column]: list }).where(eq(settings.id, 'global'));
+      await kind.onList?.(tx, list);
       return { changed, result };
     });
     if (changed) broadcastChange('settings');
+    if (changed && kind.onList) broadcastChange('org');
     return result;
   }
 
   /** The list's spelling of `value`, or a 400 naming the unknown entry. */
   async function require(value: string): Promise<string> {
-    const found = findDepartment(await list(), value);
+    const found = findDepartment(await list(), value) ?? (await kind.formerName?.(value));
     if (!found) throw new HttpError(400, `${kind.noun} «${cleanDepartmentName(value)}» در ${kind.listName} نیست؛ ابتدا آن را در تنظیمات اضافه کنید.`);
     return found;
   }
@@ -75,7 +83,7 @@ function managedList(kind: ListKind) {
   /** Like require, but adds the name to the list when it is new (for Active Directory and setup). */
   async function ensure(value: string): Promise<string> {
     const name = cleanDepartmentName(value);
-    const existing = findDepartment(await list(), name);
+    const existing = findDepartment(await list(), name) ?? (await kind.formerName?.(name));
     if (existing) return existing;
     return changeList(async (current) => {
       const found = findDepartment(current, name);
@@ -114,6 +122,7 @@ function managedList(kind: ListKind) {
       const other = current.find((d) => d !== from && departmentKey(d) === departmentKey(to));
       const target = other ?? to;
       await kind.moveRecords(tx, from, target);
+      await kind.onRename?.(tx, from, target);
       const next = other ? current.filter((d) => d !== from) : current.map((d) => (d === from ? to : d));
       return { list: next, result: { from, to: target, merged: Boolean(other) } };
     });
@@ -167,7 +176,7 @@ function managedList(kind: ListKind) {
 
       // Sorted so that the spelling kept for a new name does not depend on row order.
       for (const value of [...(await kind.usedNames(tx))].sort((a, b) => a.localeCompare(b, 'fa'))) {
-        let found = findDepartment(next, value);
+        let found = findDepartment(next, value) ?? findDepartment(next, (await kind.formerName?.(value, tx)) ?? '');
         if (!found) {
           found = cleanDepartmentName(value) || 'نامشخص';
           if (!findDepartment(next, found)) {
@@ -276,7 +285,13 @@ const departments = managedList({
     for (const r of guides.rows) entry(r.name).guides = r.count;
     return usage;
   },
-  renames: ['employees', 'news', 'documents', 'polls', 'calendar', 'guides', 'department_pages', 'settings'],
+  onList: syncUnits,
+  onRename: renameUnit,
+  formerName: async (value, tx) => {
+    const unit = (await loadOrg(new Date(), tx)).unitNamed(value);
+    return unit?.listed ? unit.name : undefined;
+  },
+  renames: ['employees', 'news', 'documents', 'polls', 'calendar', 'guides', 'department_pages', 'settings', 'org'],
 });
 
 const locations = managedList({

@@ -8,6 +8,7 @@ import { departmentPages, employees } from '../db/schema.js';
 import { departmentList, requireDepartment } from '../departments.js';
 import { broadcastChange } from '../events.js';
 import { currentUser, HttpError, parse, route } from '../http.js';
+import { loadOrg, setHead } from '../org.js';
 import { sanitizeRichText } from '../richText.js';
 import { fullName } from '../serializers.js';
 
@@ -17,19 +18,22 @@ export const departmentPagesRouter = Router();
 departmentPagesRouter.get(
   '/department_pages',
   route(async (_req, res) => {
-    const [rows, list, people] = await Promise.all([db.select().from(departmentPages), departmentList(), db.select().from(employees)]);
+    const [rows, list, people, org] = await Promise.all([db.select().from(departmentPages), departmentList(), db.select().from(employees), loadOrg()]);
+    // A unit can have a head before anyone wrote its page.
+    const heads = org.heads();
+    const blank = [...heads.keys()].filter((d) => !rows.some((r) => r.department === d)).map((department) => ({ department, about: '', updatedById: null, updatedAt: null }));
     const byId = new Map(people.map((p) => [p.id, p]));
     res.json(
-      rows
+      [...rows, ...blank]
         .filter((r) => list.includes(r.department))
         .map((r) => {
           const editor = r.updatedById ? byId.get(r.updatedById) : undefined;
           return {
             department: r.department,
-            headId: r.headId,
+            headId: heads.get(r.department) ?? null,
             about: r.about,
             updatedBy: editor ? fullName(editor) : '',
-            updatedAt: r.updatedAt.toISOString(),
+            updatedAt: r.updatedAt?.toISOString() ?? '',
           };
         }),
     );
@@ -51,11 +55,11 @@ departmentPagesRouter.put(
     const viewer = currentUser(req);
     const department = await requireDepartment(req.params.department);
     const body = parse(pageSchema, req.body);
-    const [existing] = await db.select().from(departmentPages).where(eq(departmentPages.department, department));
+    const headBefore = (await loadOrg()).headOf(department);
     const isAdmin = can(viewer, 'settings.manage');
-    if (!isAdmin && existing?.headId !== viewer.id) throw new HttpError(403, 'فقط مسئول واحد یا ادمین پرتال می‌تواند صفحهٔ واحد را ویرایش کند.');
+    if (!isAdmin && headBefore !== viewer.id) throw new HttpError(403, 'فقط مسئول واحد یا ادمین پرتال می‌تواند صفحهٔ واحد را ویرایش کند.');
 
-    let headId = existing?.headId ?? null;
+    let headId = headBefore;
     if (isAdmin && body.headId !== undefined) {
       headId = body.headId;
       if (headId) {
@@ -63,12 +67,13 @@ departmentPagesRouter.put(
         if (!head?.isActive || !head.hasAccount) throw new HttpError(400, 'مسئول واحد باید همکار فعال با حساب پرتال باشد.');
       }
     }
-    const values = { headId, about: sanitizeRichText(body.about), updatedById: viewer.id, updatedAt: new Date() };
+    const values = { about: sanitizeRichText(body.about), updatedById: viewer.id, updatedAt: new Date() };
     await db
       .insert(departmentPages)
       .values({ department, ...values })
       .onConflictDoUpdate({ target: departmentPages.department, set: values });
-    const headChanged = headId !== (existing?.headId ?? null);
+    const headChanged = headId !== headBefore;
+    if (headChanged) await db.transaction((tx) => setHead(tx, viewer, department, headId));
     const [head] = headChanged && headId ? await db.select().from(employees).where(eq(employees.id, headId)) : [];
     await audit(viewer, {
       action: 'update',
@@ -78,6 +83,7 @@ departmentPagesRouter.put(
       detail: headChanged ? `مسئول واحد: ${head ? fullName(head) : 'بدون مسئول'}` : 'معرفی واحد',
     });
     broadcastChange('department_pages');
-    res.json({ department, ...values, updatedAt: values.updatedAt.toISOString(), updatedBy: fullName(viewer) });
+    if (headChanged) broadcastChange('org');
+    res.json({ department, headId, ...values, updatedAt: values.updatedAt.toISOString(), updatedBy: fullName(viewer) });
   }),
 );

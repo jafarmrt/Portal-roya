@@ -717,7 +717,7 @@ export const PortalProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     source.addEventListener('changed', (e) => {
       try {
         const { resource } = JSON.parse((e as MessageEvent).data) as { resource: string };
-        if (resource === 'roles' || resource === 'employees') refreshSoon('me');
+        if (resource === 'roles' || resource === 'employees' || resource === 'org') refreshSoon('me');
         if (resource === 'presence') window.dispatchEvent(new Event(PRESENCE_EVENT));
         // «سپاس» keeps its own wallet and lists.
         if (resource === 'recognition') window.dispatchEvent(new Event(THANKS_EVENT));

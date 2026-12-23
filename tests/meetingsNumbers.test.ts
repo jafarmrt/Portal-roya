@@ -1,10 +1,12 @@
 import { and, eq, like } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { db, pool } from '../server/db/index';
-import { departmentPages, eventScreens, meetingActionEvents, meetingActionOwners, meetings, notifications } from '../server/db/schema';
+import { eventScreens, meetingActionEvents, meetingActionOwners, meetings, notifications } from '../server/db/schema';
 import { processMeetingReminders } from '../server/meetings';
 import { isValidJalaliDate, toJalali } from '../shared/jalali';
 import { parseCellDate } from '../shared/meetings';
+import { ensureDepartment } from '../server/departments';
+import { setUnitHead } from '../server/unitHeads';
 import { createEmployee, resetDatabase, setupAdmin, remindOnHolidays } from './helpers';
 import { buildWorkbook } from './xlsxFile';
 
@@ -139,7 +141,8 @@ describe('«صورت‌جلسات»: numbers, cancelling, unit heads and the Exc
   });
 
   it('hands a unit’s action to the unit’s new head, unless someone was named for it', async () => {
-    await db.insert(departmentPages).values({ department: 'مالی', headId: ali.id });
+    await ensureDepartment('مالی');
+    await setUnitHead('آزمون', 'مالی', ali.id);
     const d = await create({
       items: [
         {
@@ -157,7 +160,7 @@ describe('«صورت‌جلسات»: numbers, cancelling, unit heads and the Exc
     expect(followed.responderId).toBe(ali.id);
     expect(owners.filter((o) => o.responderAuto)).toHaveLength(1);
 
-    await db.update(departmentPages).set({ headId: sara.id }).where(eq(departmentPages.department, 'مالی'));
+    await setUnitHead('آزمون', 'مالی', sara.id);
     await processMeetingReminders(atHour(23));
     owners = await db.select().from(meetingActionOwners).where(eq(meetingActionOwners.meetingId, d.id));
     expect(owners.find((o) => o.id === followed.id)?.responderId).toBe(sara.id);
