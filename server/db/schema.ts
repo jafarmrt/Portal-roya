@@ -3,6 +3,7 @@ import {
   type AnyPgColumn,
   bigint,
   boolean,
+  doublePrecision,
   index,
   integer,
   jsonb,
@@ -1795,7 +1796,7 @@ export const salesUnits = pgTable('sales_units', {
   name: text('name').notNull(),
 });
 
-/** One month's target: of a person, of a whole unit (no person) or of the whole company (neither). */
+/** One month's target, by money and by number (null: none by that): of a person, of a whole unit (no person) or of the whole company (neither). */
 export const salesTargets = pgTable(
   'sales_targets',
   {
@@ -1804,7 +1805,8 @@ export const salesTargets = pgTable(
     month: integer('month').notNull(),
     unitCode: text('unit_code'),
     partyId: integer('party_id'),
-    amount: bigint('amount', { mode: 'number' }).notNull(),
+    amount: bigint('amount', { mode: 'number' }),
+    quantity: doublePrecision('quantity'),
   },
   (t) => [index('sales_targets_year_idx').on(t.year)],
 );
@@ -1817,7 +1819,8 @@ export const salesDaily = pgTable(
     day: text('day').notNull(),
     unitCode: text('unit_code'),
     partyId: integer('party_id'),
-    amount: bigint('amount', { mode: 'number' }).notNull(),
+    amount: bigint('amount', { mode: 'number' }),
+    quantity: doublePrecision('quantity'),
   },
   (t) => [index('sales_daily_day_idx').on(t.day)],
 );
@@ -1846,7 +1849,7 @@ export const salesSyncs = pgTable('sales_syncs', {
 
 /**
  * What was celebrated already, so nothing is announced twice: `subject` is 'company', 'unit:<code>' or
- * 'person:<party>', `step` the share of the month's target. A row with step 0 marks a warning that was sent.
+ * 'person:<party>' (with '#quantity' after it for the target by number), `step` the share of the month's target. A row with step 0 marks a warning that was sent.
  */
 export const salesMoments = pgTable(
   'sales_moments',

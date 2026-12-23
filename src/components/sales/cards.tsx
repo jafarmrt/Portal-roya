@@ -1,6 +1,6 @@
 import React from 'react';
 import { ChartNoAxesColumn, Flag, Target } from 'lucide-react';
-import type { SalesSummary } from '../../../shared/sales';
+import { MEASURES, type SalesSummary } from '../../../shared/sales';
 import { usePortal } from '../../context/PortalContext';
 import { HomeCard, type HomeStatus } from '../dashboard/home/HomeCard';
 import { cardUnits, LastMonthLine, Moments, MyTargetBody, UnitTargetBody, YearPathBody } from './bodies';
@@ -13,7 +13,7 @@ const useStatus = (there: (sales: SalesSummary) => boolean): HomeStatus => {
   const { data, loaded } = useSales();
   return !loaded ? 'loading' : data && there(data) ? 'filled' : 'none';
 };
-export const useYearPathStatus = () => useStatus((s) => s.company.year.percent !== null);
+export const useYearPathStatus = () => useStatus((s) => MEASURES.some((m) => s.company[m] && s.company[m].year.percent !== null));
 export const useMyTargetStatus = () => useStatus((s) => s.mine !== null);
 export const useUnitTargetStatus = () => useStatus((s) => cardUnits(s).length > 0);
 

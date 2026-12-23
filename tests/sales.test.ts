@@ -1,7 +1,7 @@
 import { eq, sql } from 'drizzle-orm';
 import moment from 'moment-jalaali';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { monthProgress, perDay, perMonth, progressOf, salesAmount, yearProgress, type SalesAnswer, type SalesSummary } from '../shared/sales';
+import { measuresOf, monthProgress, perDay, perMonth, progressOf, salesAmount, salesQuantity, yearProgress, type SalesAnswer, type SalesSummary } from '../shared/sales';
 import { config } from '../server/config';
 import { db, pool } from '../server/db/index';
 import { auditLog, employees, notifications, salesDaily, salesSyncs, settings } from '../server/db/schema';
@@ -26,20 +26,22 @@ const B = 1e9;
 
 /** Two units: «پروژه» (people 1 and 2) and «شیراز» (person 3). The month is Azar; Aban is complete. */
 function views(over: { sold1?: number; sold3?: number } = {}): SalesViews {
+  // Only the target by money; `counted` below adds the one by number.
+  const quantity = null;
   return {
     units: [{ code: 'P', name: 'پروژه' }, { code: 'S', name: 'شیراز' }],
     targets: [8, 9, 10].flatMap((month) => [
-      { year: 1405, month, unitCode: 'P', partyId: null, amount: 100 * B },
-      { year: 1405, month, unitCode: 'P', partyId: 1, amount: 60 * B },
-      { year: 1405, month, unitCode: 'P', partyId: 2, amount: 40 * B },
-      { year: 1405, month, unitCode: 'S', partyId: 3, amount: 50 * B },
+      { year: 1405, month, unitCode: 'P', partyId: null, amount: 100 * B, quantity },
+      { year: 1405, month, unitCode: 'P', partyId: 1, amount: 60 * B, quantity },
+      { year: 1405, month, unitCode: 'P', partyId: 2, amount: 40 * B, quantity },
+      { year: 1405, month, unitCode: 'S', partyId: 3, amount: 50 * B, quantity },
     ]),
     daily: [
-      { day: '1405/08/10', unitCode: 'P', partyId: 1, amount: 70 * B },
-      { day: '1405/08/12', unitCode: 'S', partyId: 3, amount: 80 * B },
-      { day: '1405/09/05', unitCode: 'P', partyId: 1, amount: (over.sold1 ?? 20) * B },
-      { day: '1405/09/24', unitCode: 'P', partyId: 2, amount: 10 * B },
-      { day: '1405/09/06', unitCode: 'S', partyId: 3, amount: (over.sold3 ?? 40) * B },
+      { day: '1405/08/10', unitCode: 'P', partyId: 1, amount: 70 * B, quantity },
+      { day: '1405/08/12', unitCode: 'S', partyId: 3, amount: 80 * B, quantity },
+      { day: '1405/09/05', unitCode: 'P', partyId: 1, amount: (over.sold1 ?? 20) * B, quantity },
+      { day: '1405/09/24', unitCode: 'P', partyId: 2, amount: 10 * B, quantity },
+      { day: '1405/09/06', unitCode: 'S', partyId: 3, amount: (over.sold3 ?? 40) * B, quantity },
     ],
     members: [
       { unitCode: 'P', partyId: 1, fromDay: '1400/01/01', toDay: null },
@@ -48,6 +50,16 @@ function views(over: { sold1?: number; sold3?: number } = {}): SalesViews {
       { unitCode: 'S', partyId: 1, fromDay: '1400/01/01', toDay: '1404/12/29' },
     ],
     skipped: 0,
+  };
+}
+/** The same with a target by number beside it: 100 a month for «پروژه», 60 of them for person 1, and none for «شیراز». */
+function counted(sold1 = 30): SalesViews {
+  const v = views();
+  const target = (unit: string, party: number | null) => (unit !== 'P' ? null : party === null ? 100 : party === 1 ? 60 : 40);
+  return {
+    ...v,
+    targets: v.targets.map((t) => ({ ...t, quantity: target(t.unitCode!, t.partyId) })),
+    daily: v.daily.map((d) => ({ ...d, quantity: d.unitCode === 'S' ? null : d.day === '1405/09/05' ? sold1 : 10.5 })),
   };
 }
 const sync = (v = views(), now = NOW, full = true) => syncSales(null, { full, now, read: async () => v });
@@ -112,9 +124,18 @@ describe('the numbers', () => {
   });
 });
 
+it('writes a number of things whole up to a million', () => {
+  expect(salesQuantity(12480)).toBe('۱۲٬۴۸۰ عدد');
+  expect(salesQuantity(2.46, false)).toBe('۲٫۵');
+  expect(salesQuantity(999.7)).toBe('۱٬۰۰۰ عدد');
+  expect(salesQuantity(-1200)).toBe('−۱٬۲۰۰ عدد');
+  expect(salesQuantity(0)).toBe('۰ عدد');
+  expect(salesQuantity(1_250_000)).toBe('۱٫۳ میلیون عدد');
+});
+
 describe('reading the views', () => {
   it('asks three views or one, and only from a day on for sales', () => {
-    expect(salesQuery(VIEWS, 'sale', '20261023')).toBe("SELECT [Date], [SalesUnitCode], [PartyID], [Amount] FROM [portal].[SalesDaily] WHERE [Date] >= '20261023'");
+    expect(salesQuery(VIEWS, 'sale', '20261023')).toBe("SELECT [Date], [SalesUnitCode], [PartyID], [Amount], [Quantity] FROM [portal].[SalesDaily] WHERE [Date] >= '20261023'");
     expect(salesQuery(VIEWS, 'target', '20261023')).not.toContain('WHERE');
     expect(salesQuery(['portal.Sales'], 'sale', '20261023')).toContain("FROM [portal].[Sales] WHERE [RowType] = 'Sale' AND [Date] >= '20261023'");
     expect(salesQuery(['portal.Sales'], 'member', null)).toMatch(/WHERE \[RowType\] = 'Member'$/);
@@ -126,22 +147,27 @@ describe('reading the views', () => {
     expect(dayOf(null)).toBe('');
     const got = cleanSales({
       target: [
-        { FiscalYear: 1405, Month: 9, SalesUnitCode: ' P ', SalesUnitName: 'پروژه‌ي یک', PartyID: null, Amount: '1000' },
+        { FiscalYear: 1405, Month: 9, SalesUnitCode: ' P ', SalesUnitName: 'پروژه‌ي یک', PartyID: null, Amount: '1000', Quantity: 12.3456 },
+        { FiscalYear: 1405, Month: 8, SalesUnitCode: 'P', SalesUnitName: 'پروژه‌ي یک', PartyID: null, Amount: null, Quantity: 40 },
+        { FiscalYear: 1405, Month: 7, SalesUnitCode: 'P', SalesUnitName: 'پروژه‌ي یک', PartyID: null, Amount: null, Quantity: null },
         { FiscalYear: 1405, Month: 13, SalesUnitCode: 'P', SalesUnitName: 'x', PartyID: 1, Amount: 10 },
       ],
       sale: [
-        { Date: utc('2026-12-15'), SalesUnitCode: 'P', PartyID: 7, Amount: 100.4 },
-        { Date: utc('2026-12-15'), SalesUnitCode: 'P', PartyID: 7, Amount: -30 },
+        { Date: utc('2026-12-15'), SalesUnitCode: 'P', PartyID: 7, Amount: 100.4, Quantity: 2 },
+        { Date: utc('2026-12-15'), SalesUnitCode: 'P', PartyID: 7, Amount: -30, Quantity: -0.5 },
         { Date: null, SalesUnitCode: 'P', PartyID: 7, Amount: 5 },
         { Date: utc('2026-12-14'), SalesUnitCode: 'Q', PartyID: null, Amount: 5 },
       ],
       member: [{ SalesUnitCode: 'P', SalesUnitName: null, PartyID: 7, FromDate: utc('2020-01-01'), ToDate: null }, { SalesUnitCode: 'P', SalesUnitName: null, PartyID: null, FromDate: null, ToDate: null }],
     });
-    expect(got.targets).toEqual([{ year: 1405, month: 9, unitCode: 'P', partyId: null, amount: 1000 }]);
-    expect(got.daily).toEqual([{ day: '1405/09/24', unitCode: 'P', partyId: 7, amount: 70 }, { day: '1405/09/23', unitCode: 'Q', partyId: null, amount: 5 }]);
+    expect(got.targets).toEqual([
+      { year: 1405, month: 9, unitCode: 'P', partyId: null, amount: 1000, quantity: 12.346 },
+      { year: 1405, month: 8, unitCode: 'P', partyId: null, amount: null, quantity: 40 },
+    ]);
+    expect(got.daily).toEqual([{ day: '1405/09/24', unitCode: 'P', partyId: 7, amount: 70, quantity: 1.5 }, { day: '1405/09/23', unitCode: 'Q', partyId: null, amount: 5, quantity: null }]);
     expect(got.units).toEqual([{ code: 'P', name: 'پروژه‌ی یک' }, { code: 'Q', name: 'Q' }]);
     expect(got.members).toHaveLength(1);
-    expect(got.skipped).toBe(3);
+    expect(got.skipped).toBe(4);
   });
 
   it('refuses a target that comes twice, which would show too much', () => {
@@ -184,10 +210,10 @@ describe('with a copy of the views', () => {
     expect(days.passed + days.left).toBeGreaterThan(20);
     // Units' own targets where there are, their people's otherwise: 100 + 50.
     expect(got).toMatchObject({ year: 1405, month: 9, source: 'rahkaran', days, mine: null });
-    expect(got.company.month).toMatchObject({ target: 150 * B, achieved: 70 * B, percent: 46 });
-    expect(got.company.year).toMatchObject({ target: 450 * B, achieved: 220 * B });
-    expect(got.company.last).toEqual({ month: 8, percent: 100 });
-    expect(got.units.map((u) => [u.name, u.month.percent, u.amounts, u.today, u.open])).toEqual([['پروژه', 30, null, null, false], ['شیراز', 80, null, null, false]]);
+    expect(got.company.amount?.month).toMatchObject({ target: 150 * B, achieved: 70 * B, percent: 46 });
+    expect(got.company.amount?.year).toMatchObject({ target: 450 * B, achieved: 220 * B });
+    expect(got.company.amount?.last).toEqual({ month: 8, percent: 100 });
+    expect(got.units.map((u) => [u.name, u.month.amount?.percent, u.figures, u.today, u.open])).toEqual([['پروژه', 30, null, null, false], ['شیراز', 80, null, null, false]]);
     expect(JSON.stringify(got.units)).not.toContain('remaining');
     await people.outsider.agent.get('/api/sales/units/P').expect(404);
     expect((await people.outsider.agent.get('/api/sales/page').expect(200)).body.reports).toEqual([]);
@@ -196,23 +222,56 @@ describe('with a copy of the views', () => {
   it('shows a salesperson their own target and their unit, never a colleague’s', async () => {
     await sync();
     const got = await shown(people.one);
-    expect(got.mine).toMatchObject({ month: { target: 60 * B, achieved: 20 * B, percent: 33 }, year: { achieved: 90 * B }, best: { month: 8 } });
-    expect(got.units[0]).toMatchObject({ code: 'P', mine: true, open: false, today: 10 * B, amounts: { target: 100 * B, achieved: 30 * B } });
+    expect(got.mine).toEqual({ amount: expect.objectContaining({ month: expect.objectContaining({ target: 60 * B, achieved: 20 * B, percent: 33 }), year: expect.objectContaining({ achieved: 90 * B }), best: { month: 8, amount: 70 * B } }) });
+    expect(got.units[0]).toMatchObject({ code: 'P', mine: true, open: false, today: { amount: 10 * B }, figures: { amount: { target: 100 * B, achieved: 30 * B } } });
     // The membership in Shiraz ended last year.
-    expect(got.units[1]).toMatchObject({ code: 'S', mine: false, amounts: null });
+    expect(got.units[1]).toMatchObject({ code: 'S', mine: false, figures: null });
     await people.one.agent.get('/api/sales/units/P').expect(404);
+  });
+
+  it('keeps the target by number beside the one by money, only where there is one', async () => {
+    await sync(counted());
+    const got = await shown(people.one);
+    expect(measuresOf(got.company, got.main)).toEqual(['amount', 'quantity']);
+    // The company's is its units' together; «شیراز» has none by number.
+    expect(got.company.quantity?.month).toMatchObject({ target: 100, achieved: 40.5, percent: 40 });
+    expect(got.company.amount?.month).toMatchObject({ target: 150 * B, percent: 46 });
+    expect(got.mine?.quantity?.month).toMatchObject({ target: 60, achieved: 30, percent: 50 });
+    expect(got.units.map((u) => [u.code, Object.keys(u.month)])).toEqual([['P', ['amount', 'quantity']], ['S', ['amount']]]);
+    expect(got.units[0]).toMatchObject({ figures: { quantity: { remaining: 59.5 } }, today: { amount: 10 * B, quantity: 10.5 } });
+    // Outsiders get percents of both and the figures of neither.
+    const outside = (await shown(people.outsider)).units[0];
+    expect(outside).toMatchObject({ month: { quantity: { percent: 40 } }, figures: null, today: null });
+    expect(JSON.stringify(outside)).not.toContain('achieved');
+    await setting({ 'sales.main': 'quantity' }).expect(200);
+    const now = await shown(people.one);
+    expect(measuresOf(now.company, now.main)).toEqual(['quantity', 'amount']);
+  });
+
+  it('celebrates the main target, says which one it is, and tells no old news when the other becomes the main one', async () => {
+    const told = async () => (await db.select().from(notifications).where(eq(notifications.userId, people.one.id))).filter((n) => n.type === 'sales').map((n) => n.title);
+    await sync(counted());
+    await sync(counted(70));
+    // By number the unit passed 75% and person 1 the whole; the main target is by money, and stood still.
+    expect(await told()).toEqual([]);
+    await setting({ 'sales.main': 'quantity' }).expect(200);
+    await sync(counted(70));
+    expect(await told()).toEqual([]);
+    await sync(counted(95));
+    expect((await told()).sort()).toEqual(['شرکت به تارگت عددی آذر رسید 🎉', 'واحد پروژه به تارگت عددی آذر رسید 🎉']);
+    expect((await shown(people.one)).moments.map((m) => m.text)).toEqual(expect.arrayContaining(['شرکت به تارگت عددی آذر رسید 🎉']));
   });
 
   it('opens a unit and its people to whoever runs it, and a report to the direct manager', async () => {
     await sync();
     expect((await shown(people.head)).units.map((u) => [u.code, u.open])).toEqual([['P', true], ['S', false]]);
     const unit = (await people.head.agent.get('/api/sales/units/P').expect(200)).body;
-    expect(unit.people.map((p: { partyId: number; month: { percent: number } }) => [p.partyId, p.month.percent])).toEqual(expect.arrayContaining([[1, 33], [2, 25]]));
+    expect(unit.people.map((p: { partyId: number; month: { amount: { percent: number } } }) => [p.partyId, p.month.amount.percent])).toEqual(expect.arrayContaining([[1, 33], [2, 25]]));
     expect(unit.people).toHaveLength(2);
     await people.head.agent.get('/api/sales/units/S').expect(404);
     const page = (await people.boss.agent.get('/api/sales/page').expect(200)).body;
     expect(page.reports.map((p: { partyId: number }) => p.partyId)).toEqual([2]);
-    expect(page.units.find((u: { code: string }) => u.code === 'P').amounts).not.toBeNull();
+    expect(page.units.find((u: { code: string }) => u.code === 'P').figures).not.toBeNull();
     await people.boss.agent.get('/api/sales/units/P').expect(404);
   });
 
@@ -222,7 +281,7 @@ describe('with a copy of the views', () => {
     expect((await shown(people.outsider)).units).toEqual([]);
     expect((await shown(people.three)).units.map((u) => u.code)).toEqual(['S']);
     await setting({ 'sales.unitsForAll': 'amount' }).expect(200);
-    expect((await shown(people.outsider)).units[0].amounts).toMatchObject({ achieved: 30 * B });
+    expect((await shown(people.outsider)).units[0].figures).toMatchObject({ amount: { achieved: 30 * B } });
   });
 
   it('is out of reach while the part is off, and hidden when the figures are old', async () => {
@@ -241,7 +300,7 @@ describe('with a copy of the views', () => {
     vi.spyOn(console, 'error').mockImplementation(() => undefined);
     await expect(sync({ ...views(), daily: [] })).rejects.toThrow(/هیچ ردیفی/);
     await expect(syncSales(null, { now: NOW, read: async () => { throw new Error('login failed'); } })).rejects.toThrow('login failed');
-    expect((await shown(people.outsider)).company.month.achieved).toBe(70 * B);
+    expect((await shown(people.outsider)).company.amount?.month.achieved).toBe(70 * B);
     const status = (await admin.get('/api/sales/status').expect(200)).body;
     expect(status.runs.map((r: { ok: boolean }) => r.ok)).toEqual([false, false, true]);
     expect(status.runs[0].error).toBe('login failed');
@@ -249,7 +308,7 @@ describe('with a copy of the views', () => {
   });
 
   it('reads the last two months again by day and leaves older days alone', async () => {
-    await sync({ ...views(), daily: [...views().daily, { day: '1405/02/01', unitCode: 'P', partyId: 1, amount: 5 * B }] });
+    await sync({ ...views(), daily: [...views().daily, { day: '1405/02/01', unitCode: 'P', partyId: 1, amount: 5 * B, quantity: null }] });
     await sync({ ...views({ sold1: 25 }), daily: views({ sold1: 25 }).daily }, NOW, false);
     const days = await db.select().from(salesDaily);
     expect(days.find((d) => d.day === '1405/02/01')?.amount).toBe(5 * B);
@@ -311,8 +370,10 @@ describe('with a copy of the views', () => {
 
   it('describes the views for the command line without naming anyone', async () => {
     const got = await describeSales(NOW, async () => views());
+    const both = await describeSales(NOW, async () => counted());
+    expect(both.units[0]).toMatchObject({ '1405/09': { target: { quantity: 100 }, sales: { quantity: 40.5 } } });
     expect(got).toMatchObject({ targetRows: 12, salesRows: 5, people: 3, peopleLinkedInPortal: 3, firstDay: '1405/08/10', lastDay: '1405/09/24' });
-    expect(got.units[0]).toMatchObject({ code: 'P', '1405/09': { target: 100 * B, sales: 30 * B } });
+    expect(got.units[0]).toMatchObject({ code: 'P', '1405/09': { target: { amount: 100 * B, quantity: null }, sales: { amount: 30 * B, quantity: null } } });
   });
 
   it('shows made-up figures to an administrator only, in preview, until the views are set up', async () => {

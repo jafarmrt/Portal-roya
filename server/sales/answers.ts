@@ -1,7 +1,7 @@
 import { and, desc, eq, isNotNull } from 'drizzle-orm';
 import { featureState } from '../../shared/features.js';
 import { ADMIN_ROLE_ID } from '../../shared/permissions.js';
-import type { PersonLine, SalesAnswer, SalesPageData, SalesSettings, SalesStatus, UnitDetail, UnitLine } from '../../shared/sales.js';
+import type { CompanyTarget, OwnTarget, PersonLine, Progress, SalesAnswer, SalesPageData, SalesSettings, SalesStatus, Share, UnitDetail, UnitLine } from '../../shared/sales.js';
 import { can, type SessionUser } from '../auth.js';
 import { db } from '../db/index.js';
 import { employees, salesSyncs, salesUnits } from '../db/schema.js';
@@ -9,7 +9,7 @@ import { withoutSecrets } from '../errorLog.js';
 import { featureConfig } from '../features.js';
 import { HttpError } from '../http.js';
 import { fullName } from '../serializers.js';
-import { colleaguesOf, type Figures, lastMonth, loadFigures } from './figures.js';
+import { colleaguesOf, type Figures, lastMonth, loadFigures, type Tally } from './figures.js';
 import { recentMoments } from './moments.js';
 import { SAMPLE_PARTY, SAMPLE_UNIT, sampleFigures } from './sample.js';
 import { isSalesSetUp, isStale, lastGood, loadSalesSettings } from './store.js';
@@ -66,6 +66,8 @@ async function viewFor(viewer: SessionUser, now: Date): Promise<View | 'none' | 
   };
 }
 
+const shareOf = ({ percent, expected, pace }: Progress): Share => ({ percent, expected, pace });
+
 /** The units this viewer may see, those of their own first. */
 function unitLines(v: View): UnitLine[] {
   const { figures, rules } = v;
@@ -74,15 +76,15 @@ function unitLines(v: View): UnitLine[] {
       const mine = figures.isMember(u.code, v.party) || v.runs(u.code);
       const near = mine || v.all || v.reports.some((p) => figures.isMember(u.code, p));
       if (!near && rules.unitsForAll === 'none') return [];
-      const month = figures.monthOf(figures.unit(u.code), rules.tolerance);
-      const amounts = near || rules.unitsForAll === 'amount';
+      const month = figures.by((t) => t.unit(u.code), (months, t) => t.monthOf(months, rules.tolerance));
+      const whole = near || rules.unitsForAll === 'amount';
       return [
         {
           code: u.code,
           name: u.name,
-          month: { percent: month.percent, expected: month.expected, pace: month.pace },
-          amounts: amounts ? month : null,
-          today: amounts ? figures.soldToday(u.code) : null,
+          month: { ...(month.amount && { amount: shareOf(month.amount) }), ...(month.quantity && { quantity: shareOf(month.quantity) }) },
+          figures: whole ? month : null,
+          today: whole ? figures.by((t) => t.unit(u.code), (_, t) => t.soldToday(u.code)) : null,
           mine,
           open: v.all || v.runs(u.code),
         },
@@ -95,8 +97,8 @@ function unitLines(v: View): UnitLine[] {
 function personLines(v: View, parties: number[], unit?: string): PersonLine[] {
   return parties
     .map((partyId): PersonLine => {
-      const months = v.figures.of(partyId, unit);
-      return { partyId, ...v.figures.person(partyId), month: v.figures.monthOf(months, v.rules.tolerance), year: v.figures.yearOf(months, v.rules.tolerance) };
+      const own = (t: Tally) => t.person(partyId, unit);
+      return { partyId, ...v.figures.person(partyId), month: v.figures.by(own, (m, t) => t.monthOf(m, v.rules.tolerance)), year: v.figures.by(own, (m, t) => t.yearOf(m, v.rules.tolerance)) };
     })
     .sort((a, b) => a.name.localeCompare(b.name, 'fa'));
 }
@@ -106,9 +108,19 @@ export async function salesSummary(viewer: SessionUser, now = new Date()): Promi
   if (typeof v === 'string') return { hidden: true, reason: v };
   const { figures, rules, party } = v;
   const { tolerance } = rules;
-  const company = figures.company();
-  const own = party !== null && figures.hasFigures(party) ? figures.of(party) : null;
-  const best = own?.filter((m) => m.month <= figures.month).reduce((a, b) => (b.achieved > a.achieved ? b : a));
+  const last = v.source === 'sample' ? {} : await lastMonth(figures);
+  const company = figures.by(
+    (t) => t.company(),
+    (months, t): CompanyTarget => ({ year: t.yearOf(months, tolerance), month: t.monthOf(months, tolerance), months, last: last[t.measure] ?? null }),
+  );
+  const ownTarget = (id: number) =>
+    figures.by(
+      (t) => t.person(id),
+      (months, t): OwnTarget => {
+        const best = months.filter((m) => m.month <= figures.month).reduce((a, b) => (b.achieved > a.achieved ? b : a));
+        return { month: t.monthOf(months, tolerance), year: t.yearOf(months, tolerance), best: best.achieved > 0 ? { month: best.month, amount: best.achieved } : null };
+      },
+    );
   const units = unitLines(v);
   return {
     hidden: false,
@@ -118,15 +130,11 @@ export async function salesSummary(viewer: SessionUser, now = new Date()): Promi
     month: figures.month,
     days: figures.days,
     currency: rules.currency,
+    main: rules.main,
     powerBiUrl: rules.powerBiUrl,
-    company: {
-      year: figures.yearOf(company, tolerance),
-      month: figures.monthOf(company, tolerance),
-      months: company,
-      last: v.source === 'sample' ? null : await lastMonth(figures),
-    },
+    company,
     units,
-    mine: own && { month: figures.monthOf(own, tolerance), year: figures.yearOf(own, tolerance), best: best && best.achieved > 0 ? { month: best.month, amount: best.achieved } : null },
+    mine: party !== null && figures.hasFigures(party) ? ownTarget(party) : null,
     moments: v.source === 'sample' ? [] : await recentMoments(figures, party, (code) => rules.momentsFor === 'all' || units.some((u) => u.code === code && (u.mine || u.open))),
   };
 }
@@ -147,13 +155,13 @@ export async function salesUnit(viewer: SessionUser, code: string, now = new Dat
   const unit = v.figures.units.find((u) => u.code === code);
   // The same answer whether it is not there or not theirs.
   if (!unit || !(v.all || v.runs(code))) throw new HttpError(404, 'این واحد فروش پیدا نشد یا برای شما باز نیست.');
-  const months = v.figures.unit(code);
+  const own = (t: Tally) => t.unit(code);
   return {
     code,
     name: unit.name,
-    month: v.figures.monthOf(months, v.rules.tolerance),
-    year: v.figures.yearOf(months, v.rules.tolerance),
-    months,
+    month: v.figures.by(own, (m, t) => t.monthOf(m, v.rules.tolerance)),
+    year: v.figures.by(own, (m, t) => t.yearOf(m, v.rules.tolerance)),
+    months: v.figures.by(own, (m) => m),
     people: personLines(v, v.figures.peopleOf(code), code),
   };
 }

@@ -1,6 +1,6 @@
 import React, { useId, useState } from 'react';
 import { CheckCheck, Minus, TrendingDown, TrendingUp } from 'lucide-react';
-import { type Currency, type MonthDays, type MonthFigures, monthName, PACE_LABELS, type Pace, perDay, percentText, type Progress, salesAmount, type SalesSummary, type Share } from '../../../shared/sales';
+import { type Currency, type Measure, MEASURE_LABELS, type MonthDays, type MonthFigures, monthName, PACE_LABELS, type Pace, perDay, percentText, type Progress, salesFigure, type SalesSummary, type Share } from '../../../shared/sales';
 import { formatDateTime, toPersianDigits } from '../../lib/jalali';
 
 const fa = toPersianDigits;
@@ -46,14 +46,14 @@ export const TargetBar: React.FC<{ of: Share; label: string; thin?: boolean }> =
 };
 
 /** «۴۵۰ میلیون تومان مانده، یعنی روزی ۳۸ میلیون». */
-export const LeftText: React.FC<{ of: Progress; days: MonthDays; currency: Currency }> = ({ of, days, currency }) => {
+export const LeftText: React.FC<{ of: Progress; days: MonthDays; measure: Measure; currency: Currency }> = ({ of, days, measure, currency }) => {
   if (of.percent === null) return <>برای این ماه تارگتی ثبت نشده است.</>;
   if (of.remaining === 0) return <>تارگت این ماه کامل شده است.</>;
   const day = perDay(of, days);
   return (
     <>
-      <b className="text-ink">{salesAmount(of.remaining, currency)}</b> مانده
-      {day !== null && (days.left === 1 ? '، تا پایان همین روز کاری' : <>، یعنی روزی <b className="text-ink">{salesAmount(day, currency, false)}</b> در {fa(days.left)} روز کاری</>)}
+      <b className="text-ink">{salesFigure(of.remaining, measure, currency)}</b> مانده
+      {day !== null && (days.left === 1 ? '، تا پایان همین روز کاری' : <>، یعنی روزی <b className="text-ink">{salesFigure(day, measure, currency, false)}</b> در {fa(days.left)} روز کاری</>)}
     </>
   );
 };
@@ -63,8 +63,22 @@ export const Freshness: React.FC<{ sales: Pick<SalesSummary, 'source' | 'updated
   <p className="text-xs text-faint">{sales.source === 'sample' ? 'عددها ساختگی‌اند، تا وصل شدن ویوهای راهکاران' : `از راهکاران، ${formatDateTime(sales.updatedAt)}`}</p>
 );
 
-/** Each month's sales as a bar, with a mark at its target. The numbers are under the pointer, and in the table on the page. */
-export const MonthBars: React.FC<{ months: MonthFigures[]; current: number; currency: Currency; tall?: boolean }> = ({ months, current, currency, tall }) => {
+/** Which of the two targets the bars are about; nothing where there is only one. */
+export const MeasureSwitch: React.FC<{ measures: Measure[]; value: Measure; onChange: (measure: Measure) => void }> = ({ measures, value, onChange }) =>
+  measures.length < 2 ? null : (
+    <div role="group" aria-label="نمودار بر اساس تارگت" className="inline-flex p-1 rounded-xl bg-surface-strong">
+      {measures.map((m) => (
+        <button key={m} type="button" aria-pressed={value === m} onClick={() => onChange(m)} className={`tap-area px-3 py-1 rounded-lg text-xs font-bold transition-colors ${value === m ? 'bg-white text-ink shadow-card' : 'text-muted hover:text-ink'}`}>
+          {MEASURE_LABELS[m]}
+        </button>
+      ))}
+    </div>
+  );
+
+/** Each month's sales as a bar, with a mark at its target. The numbers are under the pointer, and in the table on the page.
+ * `named`: there is another measure too, so the bars say which one they are. */
+export const MonthBars: React.FC<{ months: MonthFigures[]; current: number; measure: Measure; currency: Currency; tall?: boolean; named?: boolean }> = ({ months, current, measure, currency, tall, named }) => {
+  const figure = (n: number) => salesFigure(n, measure, currency);
   const [at, setAt] = useState<number | null>(null);
   const id = useId();
   const top = Math.max(1, ...months.flatMap((m) => [m.target, m.achieved]));
@@ -77,7 +91,7 @@ export const MonthBars: React.FC<{ months: MonthFigures[]; current: number; curr
           <button
             key={x.month}
             type="button"
-            aria-label={`${monthName(x.month)}: فروش ${salesAmount(x.achieved, currency)}، تارگت ${salesAmount(x.target, currency)}`}
+            aria-label={`${monthName(x.month)}: فروش ${figure(x.achieved)}، تارگت ${figure(x.target)}`}
             onMouseEnter={() => setAt(i)}
             onFocus={() => setAt(i)}
             onBlur={() => setAt(null)}
@@ -102,11 +116,11 @@ export const MonthBars: React.FC<{ months: MonthFigures[]; current: number; curr
       <figcaption id={id} className="min-h-4 text-xs text-muted flex flex-wrap items-center gap-x-3 gap-y-1">
         {m ? (
           <span role="status">
-            <b className="text-ink">{monthName(m.month)}</b>: فروش {salesAmount(m.achieved, currency)}{m.target > 0 && ` از ${salesAmount(m.target, currency)} (${percentText(Math.floor((m.achieved / m.target) * 100))})`}
+            <b className="text-ink">{monthName(m.month)}</b>: فروش {figure(m.achieved)}{m.target > 0 && ` از ${figure(m.target)} (${percentText(Math.floor((m.achieved / m.target) * 100))})`}
           </span>
         ) : (
           <>
-            <span className="inline-flex items-center gap-1.5"><span className="w-2.5 h-2.5 rounded-sm bg-teal-600" /> فروش هر ماه</span>
+            <span className="inline-flex items-center gap-1.5"><span className="w-2.5 h-2.5 rounded-sm bg-teal-600" /> {named ? `فروش ${MEASURE_LABELS[measure]} هر ماه` : 'فروش هر ماه'}</span>
             <span className="inline-flex items-center gap-1.5"><span className="w-3 h-0.5 rounded-full bg-ink-soft" /> تارگت آن ماه</span>
           </>
         )}

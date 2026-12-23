@@ -13,13 +13,16 @@ export interface TargetRow {
   unitCode: string | null;
   /** Null: the whole unit's. */
   partyId: number | null;
-  amount: number;
+  /** Null: no target by money, or none by number. */
+  amount: number | null;
+  quantity: number | null;
 }
 export interface SaleRow {
   day: string;
   unitCode: string | null;
   partyId: number | null;
-  amount: number;
+  amount: number | null;
+  quantity: number | null;
 }
 export interface MemberRow {
   unitCode: string;
@@ -36,15 +39,15 @@ export interface SalesViews {
   targets: TargetRow[];
   daily: SaleRow[];
   members: MemberRow[];
-  /** Rows that could not be read: no date, no month, no amount. */
+  /** Rows that could not be read: no date, no month, neither an amount nor a quantity. */
   skipped: number;
 }
 
 export const salesViewNames = (): string[] => config.rahkaran?.salesViews ?? [];
 
 const KINDS = {
-  target: { type: 'Target', columns: ['FiscalYear', 'Month', 'SalesUnitCode', 'SalesUnitName', 'PartyID', 'Amount'] },
-  sale: { type: 'Sale', columns: ['Date', 'SalesUnitCode', 'PartyID', 'Amount'] },
+  target: { type: 'Target', columns: ['FiscalYear', 'Month', 'SalesUnitCode', 'SalesUnitName', 'PartyID', 'Amount', 'Quantity'] },
+  sale: { type: 'Sale', columns: ['Date', 'SalesUnitCode', 'PartyID', 'Amount', 'Quantity'] },
   member: { type: 'Member', columns: ['SalesUnitCode', 'SalesUnitName', 'PartyID', 'FromDate', 'ToDate'] },
 } as const;
 type Kind = keyof typeof KINDS;
@@ -73,6 +76,13 @@ const amountOf = (value: unknown): number | null => {
   const n = number(value);
   return n !== null && Math.abs(n) < 1e15 ? Math.round(n) : null;
 };
+/** A number of things, or square metres of them: three decimals are enough. */
+const quantityOf = (value: unknown): number | null => {
+  const n = number(value);
+  return n !== null && Math.abs(n) < 1e12 ? round3(n) : null;
+};
+const round3 = (n: number) => Math.round(n * 1000) / 1000;
+const plus = (a: number | null, b: number | null) => (a === null ? b : b === null ? a : a + b);
 const codeOf = (value: unknown): string | null => cleanText(value) || null;
 
 /** A date of the views (a plain date, read as UTC) as Jalali 'YYYY/MM/DD'; '' for none. */
@@ -94,16 +104,16 @@ export function cleanSales(raw: Record<Kind, Raw[]>): SalesViews {
   const targets: TargetRow[] = [];
   const seen = new Set<string>();
   for (const r of raw.target) {
-    const [year, month, amount] = [number(r.FiscalYear), number(r.Month), amountOf(r.Amount)];
-    if (year === null || month === null || amount === null || !Number.isInteger(year) || year < 1390 || year > 1500 || !Number.isInteger(month) || month < 1 || month > 12 || amount < 0) {
+    const [year, month, amount, quantity] = [number(r.FiscalYear), number(r.Month), amountOf(r.Amount), quantityOf(r.Quantity)];
+    if (year === null || month === null || (amount === null && quantity === null) || !Number.isInteger(year) || year < 1390 || year > 1500 || !Number.isInteger(month) || month < 1 || month > 12 || (amount ?? 0) < 0 || (quantity ?? 0) < 0) {
       skipped++;
       continue;
     }
-    const row: TargetRow = { year, month, unitCode: codeOf(r.SalesUnitCode), partyId: partyOf(r.PartyID), amount };
+    const row: TargetRow = { year, month, unitCode: codeOf(r.SalesUnitCode), partyId: partyOf(r.PartyID), amount, quantity };
     const key = [year, month, row.unitCode, row.partyId].join('|');
     // A month's target repeated on every day of its sales would be thirty times too much.
     if (seen.has(key)) {
-      throw new RahkaranUnavailableError(`تارگت ماه ${toPersianDigits(`${month}/${year}`)} برای یک واحد یا یک نفر بیش از یک بار آمده است (واحد ${row.unitCode ?? '-'}، PartyID ${row.partyId ?? '-'}). هر تارگت باید یک ردیف باشد.`);
+      throw new RahkaranUnavailableError(`تارگت ماه ${toPersianDigits(`${month}/${year}`)} برای یک واحد یا یک نفر بیش از یک بار آمده است (واحد ${row.unitCode ?? '-'}، PartyID ${row.partyId ?? '-'}). هر تارگت باید یک ردیف باشد و مبلغ و تعداد در همان یک ردیف بیایند.`);
     }
     seen.add(key);
     nameUnit(row.unitCode, r.SalesUnitName);
@@ -113,16 +123,19 @@ export function cleanSales(raw: Record<Kind, Raw[]>): SalesViews {
   // The same person, day and unit on several rows are parts of one day's sales.
   const days = new Map<string, SaleRow>();
   for (const r of raw.sale) {
-    const [day, amount] = [dayOf(r.Date), amountOf(r.Amount)];
-    if (!day || amount === null) {
+    const [day, amount, quantity] = [dayOf(r.Date), amountOf(r.Amount), quantityOf(r.Quantity)];
+    if (!day || (amount === null && quantity === null)) {
       skipped++;
       continue;
     }
-    const row: SaleRow = { day, unitCode: codeOf(r.SalesUnitCode), partyId: partyOf(r.PartyID), amount };
+    const row: SaleRow = { day, unitCode: codeOf(r.SalesUnitCode), partyId: partyOf(r.PartyID), amount, quantity };
     const key = [day, row.unitCode, row.partyId].join('|');
     const same = days.get(key);
-    if (same) same.amount += amount;
-    else days.set(key, row);
+    if (same) {
+      same.amount = plus(same.amount, amount);
+      const both = plus(same.quantity, quantity);
+      same.quantity = both === null ? null : round3(both);
+    } else days.set(key, row);
     if (row.unitCode && !units.has(row.unitCode)) units.set(row.unitCode, row.unitCode);
   }
 

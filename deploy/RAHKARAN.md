@@ -132,12 +132,13 @@ pm2 restart roya-portal --update-env
 
 | ویو | هر ردیف | ستون‌ها |
 | --- | --- | --- |
-| `portal.SalesTarget` | تارگت یک ماه برای یک واحد، یا یک نفر در آن واحد | `FiscalYear`، `Month` (شمسی)، `SalesUnitCode`، `SalesUnitName`، `PartyID` (خالی = کل واحد)، `Amount` |
-| `portal.SalesDaily` | جمع فروش یک نفر در یک روز و یک واحد | `Date` (میلادی)، `SalesUnitCode`، `PartyID`، `Amount` |
+| `portal.SalesTarget` | تارگت یک ماه برای یک واحد، یا یک نفر در آن واحد | `FiscalYear`، `Month` (شمسی)، `SalesUnitCode`، `SalesUnitName`، `PartyID` (خالی = کل واحد)، `Amount` (تارگت ریالی)، `Quantity` (تارگت عددی) |
+| `portal.SalesDaily` | جمع فروش یک نفر در یک روز و یک واحد | `Date` (میلادی)، `SalesUnitCode`، `PartyID`، `Amount` (فروش ریالی)، `Quantity` (فروش عددی) |
 | `portal.SalesUnitMember` | عضویت یک نفر در یک واحد | `SalesUnitCode`، `SalesUnitName`، `PartyID`، `FromDate`، `ToDate` (خالی = هنوز عضو است) |
 
 - `PartyID` همان `PartyID` ویوی کارمندان است.
 - تارگت با `SalesUnitCode` و `PartyID` خالی، تارگت کل شرکت است. اگر نباشد، جمع تارگت واحدها حساب می‌شود؛ و اگر واحدی تارگت جدا نداشته باشد، جمع تارگت افرادش.
+- هر دو تارگت ریالی و عددی در یک ردیف می‌آیند. جایی که فقط یکی هست، ستون دیگر `NULL` باشد. پرتال هر دو را با نام «ریالی» و «عددی» نشان می‌دهد و کاری ندارد که عددی چه چیزی را می‌شمارد.
 - هر تارگت باید فقط یک ردیف باشد. اگر تکراری باشد پرتال آن را نمی‌پذیرد تا عدد چند برابر نشان ندهد.
 - به جای سه ویو می‌شود یک ویو ساخت که هر سه نوع ردیف را با `UNION ALL` بدهد و ستون `RowType` با مقدار `Target`، `Sale` یا `Member` داشته باشد. همهٔ ستون‌های بالا باید در آن باشد (جای خالی `NULL`).
 
@@ -149,7 +150,7 @@ pm2 restart roya-portal --update-env
 RAHKARAN_SALES_VIEWS=portal.SalesTarget,portal.SalesDaily,portal.SalesUnitMember
 ```
 
-پیش از راه‌اندازی دوباره آزمایش کنید. این دستور چیزی ذخیره نمی‌کند، نام کسی را هم نمی‌آورد و جمع دو ماه اخیر هر واحد را (به ریال) می‌دهد تا با Power BI مقایسه شود:
+پیش از راه‌اندازی دوباره آزمایش کنید. این دستور چیزی ذخیره نمی‌کند، نام کسی را هم نمی‌آورد و جمع دو ماه اخیر هر واحد را (`amount` به ریال و `quantity` عددی) می‌دهد تا با Power BI مقایسه شود:
 
 ```bash
 cd /opt/roya-portal/current
