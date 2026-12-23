@@ -6,6 +6,7 @@ import { notifyUsers } from './events.js';
 import { sendMail } from './mailer.js';
 import { pushToUsers } from './push.js';
 import { type Audience, EVERYONE, inAudience } from '../shared/audience.js';
+import { withOrgRoles } from './audience.js';
 
 export type NotificationType = 'birthday' | 'poll' | 'announcement' | 'training' | 'calendar' | 'profile' | 'welcome' | 'document' | 'system' | 'suggestion' | 'todo' | 'kudos' | 'notice' | 'task' | 'event' | 'recognition' | 'dayStart' | 'recruitment' | 'hr' | 'meeting';
 
@@ -24,10 +25,12 @@ export async function audienceIds(departments: string[] = [], excludeId?: string
 
 /** Active employees who can sign in and are in the audience (e.g. of a news item). */
 export async function audienceIdsFor(audience: Audience, excludeId?: string) {
-  const rows = await db
-    .select({ id: employees.id, department: employees.department, location: employees.location, role: employees.role })
-    .from(employees)
-    .where(and(eq(employees.isActive, true), eq(employees.hasAccount, true)));
+  const rows = await withOrgRoles(
+    await db
+      .select({ id: employees.id, department: employees.department, location: employees.location, role: employees.role })
+      .from(employees)
+      .where(and(eq(employees.isActive, true), eq(employees.hasAccount, true))),
+  );
   return rows.filter((r) => r.id !== excludeId && inAudience(r, audience)).map((r) => r.id);
 }
 

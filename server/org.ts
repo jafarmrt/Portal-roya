@@ -15,7 +15,9 @@ import {
   type OrgRole,
   type OrgUnit,
   sortHeld,
+  type UnitKind,
 } from '../shared/org.js';
+import { CASE_ROLE_IDS, STRUCTURE_ROLES } from '../shared/orgPaths.js';
 import { ADMIN_ROLE_ID, isPermission, type Permission } from '../shared/permissions.js';
 import { type Deputyship, recruitmentSettings } from '../shared/recruitment.js';
 import type { SessionUser } from './auth.js';
@@ -324,6 +326,44 @@ const withAlias = (aliases: string[], old: string, name: string) => [
   ...new Set([...aliases, old].filter((a) => departmentKey(a) !== departmentKey(name))),
 ];
 
+/** Whether two holdings share a day. */
+export const overlaps = (a: { fromDate: string; toDate: string | null }, b: { fromDate: string; toDate: string | null }) =>
+  (a.toDate === null || a.toDate >= b.fromDate) && (b.toDate === null || b.toDate >= a.fromDate);
+
+/** Changes what a unit is or what it is under, and its name when it is not in the list of units. */
+export async function changeUnit(actor: OrgActor, id: string, change: { name?: string; kind?: UnitKind; parentId?: string | null }) {
+  await db.transaction(async (tx) => {
+    await lockOrg(tx);
+    const org = await loadOrg(new Date(), tx);
+    const unit = org.units.get(id);
+    if (!unit) throw new HttpError(404, 'این واحد پیدا نشد.');
+    const { name = unit.name, kind = unit.kind, parentId = unit.parentId } = change;
+    if (name !== unit.name) {
+      if (unit.listed) throw new HttpError(400, 'نام این واحد در فهرست واحدها عوض می‌شود.');
+      const other = [...org.units.values()].find((u) => u !== unit && departmentKey(u.name) === departmentKey(name));
+      if (other) throw new HttpError(409, `«${other.name}» از قبل هست.`);
+    }
+    if (parentId !== null) {
+      const parent = org.units.get(parentId);
+      if (!parent) throw new HttpError(400, 'واحد بالادست پیدا نشد.');
+      if (org.above(parent).some((u) => u.id === id)) throw new HttpError(400, `«${parent.name}» خودش زیر «${unit.name}» است.`);
+    }
+    if (kind !== 'deputyship' && !unit.listed) throw new HttpError(400, 'این معاونت در فهرست واحدها نیست و نمی‌تواند واحد شود.');
+    await tx
+      .update(orgUnits)
+      .set({ name, kind, parentId, ...(name === unit.name ? {} : { aliases: withAlias(unit.aliases, unit.name, name) }) })
+      .where(eq(orgUnits.id, id));
+    if (kind === unit.kind) return;
+    if (unit.kind === 'deputyship') {
+      const held = org.assignments.filter((a) => a.roleId === 'deputy' && a.unitId === id);
+      for (const a of held) assertMayGive(actor, org.roles.get('deputy')!, a.personId);
+      await endAssignments(tx, held.map((a) => a.id));
+    }
+    // A branch's head is its «مدیر شعبه», any other unit's its «مدیر واحد»: the same people, for the same days.
+    await tx.update(orgAssignments).set({ roleId: headRoleOf({ kind }) }).where(and(eq(orgAssignments.unitId, id), inArray(orgAssignments.roleId, HEAD_ROLES), isNull(orgAssignments.endedAt)));
+  });
+}
+
 // ——— The list of units (server/departments.ts) ———
 
 /** Makes the units agree with the list of names: new ones are made (or brought back), dropped ones put away. */
@@ -358,6 +398,12 @@ export async function syncUnits(tx: Tx, names: string[], now = new Date()) {
 
 const openAssignments = (tx: Tx, unitId: string) => tx.select().from(orgAssignments).where(and(eq(orgAssignments.unitId, unitId), isNull(orgAssignments.endedAt)));
 
+/** Another name records may call a unit by. */
+export async function addUnitAlias(tx: Tx, name: string, alias: string) {
+  const unit = (await loadOrg(new Date(), tx)).unitNamed(name);
+  if (unit) await tx.update(orgUnits).set({ aliases: withAlias(unit.aliases, alias, unit.name) }).where(eq(orgUnits.id, unit.id));
+}
+
 /** A unit got a new name, or was merged into the unit that already has it. */
 export async function renameUnit(tx: Tx, from: string, to: string, now = new Date()) {
   const org = await loadOrg(now, tx);
@@ -389,17 +435,6 @@ export async function renameUnit(tx: Tx, from: string, to: string, now = new Dat
 }
 
 // ——— Taking over the older lists, once ———
-
-/** The roles of the older settings, by the key each was stored under. */
-export const STRUCTURE_ROLES = { hrManagerIds: 'hr-manager', financeManagerIds: 'finance-manager', paymentIds: 'payment', ceoIds: 'ceo' } as const;
-export const CASE_ROLE_IDS = {
-  treasuryIds: 'treasury',
-  warehouseIds: 'clearance-warehouse',
-  itIds: 'clearance-it',
-  assetsIds: 'assets',
-  psychologistIds: 'psychologist',
-  committeeIds: 'hr-committee',
-} as const;
 
 /**
  * The first start on this version: whoever the older settings name gets the role as an assignment, so every

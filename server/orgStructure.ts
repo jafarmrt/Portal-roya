@@ -1,7 +1,8 @@
 import type { OrgStructure, StoredOrgStructure } from '../shared/hrServices.js';
 import type { CaseRoles } from '../shared/hrCases.js';
 import { db } from './db/index.js';
-import { CASE_ROLE_IDS, loadOrg, lockOrg, type Org, type OrgActor, saveDeputyships, setHolders, STRUCTURE_ROLES } from './org.js';
+import { CASE_ROLE_IDS, STRUCTURE_ROLES } from '../shared/orgPaths.js';
+import { loadOrg, lockOrg, type Org, type OrgActor, saveDeputyships, setHolders } from './org.js';
 
 // «ساختار سازمانی» and the managers' forms' roles, in the shape their settings pages and the process engine read:
 // lists of people by role. Both are views of the organisation's roles (server/org.ts), where they are kept.

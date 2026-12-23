@@ -70,7 +70,7 @@ const MeetingEntry: React.FC<{ event: CalendarEvent; when: string; onClose: () =
  * for Outlook; and for calendar managers, who answered what, editing and deleting.
  */
 export const EventDetailsModal: React.FC<{ event: CalendarEvent; onClose: () => void; onEdit: () => void }> = ({ event, onClose, onEdit }) => {
-  const { can, rsvpCalendarEvent, deleteCalendarEvent, setActiveTab } = usePortal();
+  const { can, roleName, rsvpCalendarEvent, deleteCalendarEvent, setActiveTab } = usePortal();
   const isManager = can('calendar.manage');
   const past = event.date < todayJalali();
   const [answering, setAnswering] = useState(false);
@@ -130,7 +130,7 @@ export const EventDetailsModal: React.FC<{ event: CalendarEvent; onClose: () => 
         <div className="flex flex-wrap items-center gap-2 text-xs">
           <span className={`font-bold px-2 py-0.5 rounded-full ${typeChipClass(event.type)}`}>{TYPE_LABELS[event.type]}</span>
           <span className="flex items-center gap-1 text-muted">
-            <Users className="w-3.5 h-3.5" /> برای: {audienceLabel(event)}
+            <Users className="w-3.5 h-3.5" /> برای: {audienceLabel(event, roleName)}
           </span>
           {isManager && (
             <span className="flex items-center gap-1 text-muted">

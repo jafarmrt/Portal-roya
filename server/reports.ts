@@ -14,7 +14,7 @@ import {
   percentOf,
   rankItems,
 } from '../shared/reports.js';
-import { audienceOfRow } from './audience.js';
+import { audienceOfRow, withOrgRoles } from './audience.js';
 import { db } from './db/index.js';
 import { employees, news, newsReads, pollResponses, polls, reportSummaries, trainingEnrollments, trainingFeedback, trainings } from './db/schema.js';
 import { departmentList } from './departments.js';
@@ -95,7 +95,7 @@ export async function newsReport(from: string, to: string, now = new Date()): Pr
     .from(news)
     .where(and(eq(news.isDraft, false), gte(news.publishAt, start), lte(news.publishAt, end < now ? end : now)))
     .orderBy(desc(news.publishAt));
-  const people = await db.select().from(employees);
+  const people = await withOrgRoles(await db.select().from(employees));
   const byId = new Map(people.map((p) => [p.id, p]));
   const reads = items.length > 0 ? await db.select().from(newsReads).where(inArray(newsReads.newsId, items.map((i) => i.id))) : [];
   const readsOf = new Map<string, (typeof reads)[number][]>();
@@ -169,7 +169,7 @@ export async function newsReport(from: string, to: string, now = new Date()): Pr
  */
 export async function participationReport(from: string, to: string, now = new Date()): Promise<ParticipationReport> {
   const { start, end } = rangeOf(from, to);
-  const people = await db.select().from(employees);
+  const people = await withOrgRoles(await db.select().from(employees));
   const byId = new Map(people.map((p) => [p.id, p]));
   const staff = people.filter((p) => p.isActive && p.hasAccount);
 

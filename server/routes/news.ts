@@ -1,7 +1,7 @@
 import { and, desc, eq, gt, ilike, inArray, isNotNull, isNull, lte, or, sql, type SQL } from 'drizzle-orm';
 import { Router } from 'express';
 import { z } from 'zod';
-import { type Audience, inAudience } from '../../shared/audience.js';
+import { type Audience, type AudienceMember, inAudience } from '../../shared/audience.js';
 import { jalaliEndOfDay, jalaliToDate, toJalali, toPersianDigits } from '../../shared/jalali.js';
 import { can, type SessionUser, requirePermission } from '../auth.js';
 import { db } from '../db/index.js';
@@ -13,7 +13,7 @@ import { richTextToPlain, sanitizeRichText } from '../richText.js';
 import { idsWithPermission } from '../roles.js';
 import { fullName } from '../serializers.js';
 import { assetUrl, attachment, jalaliDate, optionalText, requiredText, timeOfDay } from '../validation.js';
-import { audienceIncludes, audienceOfRow, checkAudience } from '../audience.js';
+import { audienceIncludes, audienceOfRow, checkAudience, withOrgRoles } from '../audience.js';
 import { audit, changedLabels } from '../audit.js';
 import { NEWS_FIELD_LABELS } from '../../shared/audit.js';
 
@@ -41,7 +41,7 @@ const audienceOfItem = (item: NewsRow): Audience => audienceOfRow(item);
  * Who an item is meant for: active colleagues with a portal account in its audience.
  * People listed only in the phone book can't read it, and the author is not counted.
  */
-export function audienceOf<T extends typeof employees.$inferSelect>(item: NewsRow, people: T[]) {
+export function audienceOf<T extends typeof employees.$inferSelect & AudienceMember>(item: NewsRow, people: T[]) {
   const audience = audienceOfItem(item);
   return people.filter((p) => p.isActive && p.hasAccount && p.id !== item.authorId && inAudience(p, audience));
 }
@@ -59,7 +59,7 @@ async function serializeMany(items: NewsRow[], viewer: SessionUser | null) {
   const ids = items.map((n) => n.id);
 
   const [authors, likeCounts, myLikes, myReads, lastEdits, openQuestions] = await Promise.all([
-    db.select().from(employees),
+    db.select().from(employees).then(withOrgRoles),
     db
       .select({ newsId: newsLikes.newsId, count: sql<number>`count(*)::int` })
       .from(newsLikes)
@@ -486,7 +486,7 @@ newsRouter.get(
   route(async (req, res) => {
     const [item] = await db.select().from(news).where(eq(news.id, req.params.id));
     if (!item) throw new HttpError(404, 'خبر یافت نشد.');
-    const audience = audienceOf(item, await db.select().from(employees).orderBy(employees.department, employees.lastName));
+    const audience = audienceOf(item, await withOrgRoles(await db.select().from(employees).orderBy(employees.department, employees.lastName)));
     const reads = await db.select().from(newsReads).where(eq(newsReads.newsId, item.id));
     const readByUser = new Map(reads.map((r) => [r.userId, r]));
     res.json(
@@ -504,7 +504,7 @@ newsRouter.get(
 
 /** Audience members who have not acknowledged a circular yet (or not read another item). */
 async function pendingPeople(item: NewsRow) {
-  const audience = audienceOf(item, await db.select().from(employees));
+  const audience = audienceOf(item, await withOrgRoles(await db.select().from(employees)));
   const reads = await db.select().from(newsReads).where(eq(newsReads.newsId, item.id));
   const done = new Set(reads.filter((r) => !item.requiresAck || r.acknowledgedAt).map((r) => r.userId));
   return audience.filter((p) => !done.has(p.id));
@@ -843,7 +843,7 @@ export async function processAckDeadlines(now = new Date()) {
     .where(and(eq(news.requiresAck, true), eq(news.isDraft, false), isNotNull(news.ackDeadline), isNull(news.ackReportedAt), lte(news.ackDeadline, now)));
   for (const item of overdue) {
     if (!(await claim(item, 'ackReportedAt', now))) continue;
-    const everyone = await db.select().from(employees);
+    const everyone = await withOrgRoles(await db.select().from(employees));
     const pending = await pendingPeople(item);
     const byDepartment = new Map<string, number>();
     for (const p of pending) byDepartment.set(p.department, (byDepartment.get(p.department) ?? 0) + 1);

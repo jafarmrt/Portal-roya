@@ -31,6 +31,7 @@ import { processMonthlySummary } from './reports.js';
 import { processDayStartReminders } from './dayWeek.js';
 import { processRahkaranSync } from './rahkaran.js';
 import { deliverDueRecognitions, markRecognitionStarts, processRecognitionReminders } from './recognition.js';
+import { processVacancies } from './orgVacancies.js';
 import { fullName } from './serializers.js';
 import { ensureSettings } from './settings.js';
 
@@ -179,6 +180,7 @@ export function startScheduler() {
     processHrReminders().catch((err) => console.error('HR services reminder error:', err));
     processCaseReminders().catch((err) => console.error('HR managers\' forms reminder error:', err));
     removeUnsentCaseFiles().catch((err) => console.error('Unsent form files cleanup error:', err));
+    processVacancies().catch((err) => console.error('Empty roles error:', err));
     processOnboardingReminders().catch((err) => console.error('Onboarding reminder error:', err));
     startDueNotices().catch((err) => console.error('Notice board error:', err));
     deliverDueRecognitions().catch((err) => console.error('Recognition delivery error:', err));

@@ -31,7 +31,7 @@ const ChipGroup: React.FC<{ title: string; options: { value: string; label: stri
   );
 
 /**
- * Chooses who a news item (or document) is for: everyone, or departments / locations / roles (which
+ * Chooses who a news item (or document) is for: everyone, or departments / locations / roles in the organisation or access levels (which
  * narrow each other) plus people by name. Shows how many colleagues will see it, counted the way the
  * server does; `authorId` (the author, or a document's owner) is not counted.
  */
@@ -41,12 +41,21 @@ export const AudiencePicker: React.FC<{ value: Audience; onChange: (next: Audien
   authorId,
   noun = 'خبر',
 }) => {
-  const { appSettings, employees, roles, departmentPages } = usePortal();
+  const { appSettings, employees, roles, org, departmentPages } = usePortal();
   const [targeted, setTargeted] = useState(!isForEveryone(value));
   const [query, setQuery] = useState('');
   const [showNames, setShowNames] = useState(false);
 
-  const people = useMemo(() => employees.filter((e) => e.isActive && e.hasAccount), [employees]);
+  const people = useMemo(() => {
+    const held = new Map<string, { roleId: string }[]>();
+    for (const a of org.assignments) if (a.current) held.set(a.personId, [...(held.get(a.personId) ?? []), a]);
+    return employees.filter((e) => e.isActive && e.hasAccount).map((e) => ({ ...e, orgRoles: held.get(e.id) ?? [] }));
+  }, [employees, org]);
+  // Jobs someone has, and any that is chosen already.
+  const jobs = useMemo(
+    () => org.roles.filter((r) => value.roles.includes(r.id) || (r.kind === 'job' && people.some((p) => p.orgRoles.some((h) => h.roleId === r.id)))),
+    [org, people, value.roles],
+  );
   const audience = useMemo(() => people.filter((p) => p.id !== authorId && inAudience(p, value)), [people, value, authorId]);
   const byId = useMemo(() => new Map(people.map((p) => [p.id, p])), [people]);
 
@@ -68,7 +77,7 @@ export const AudiencePicker: React.FC<{ value: Audience; onChange: (next: Audien
   const narrowing = [
     value.departments.length > 0 && 'واحدشان',
     value.locations.length > 0 && 'محل استقرارشان',
-    value.roles.length > 0 && 'سطح دسترسی‌شان',
+    value.roles.length > 0 && (value.roles.every((id) => roles.some((r) => r.id === id)) ? 'سطح دسترسی‌شان' : 'نقششان'),
   ].filter(Boolean) as string[];
 
   return (
@@ -107,6 +116,7 @@ export const AudiencePicker: React.FC<{ value: Audience; onChange: (next: Audien
             selected={value.locations}
             onChange={(next) => set('locations', next)}
           />
+          <ChipGroup title="نقش" options={jobs.map((r) => ({ value: r.id, label: r.name }))} selected={value.roles} onChange={(next) => set('roles', next)} />
           <ChipGroup title="سطح دسترسی" options={roles.map((r) => ({ value: r.id, label: r.name }))} selected={value.roles} onChange={(next) => set('roles', next)} />
           {narrowing.length > 1 && (
             <p className="text-xs text-muted leading-relaxed">فقط کسانی می‌بینند که {narrowing.join(' و ')} جزو انتخاب‌ها باشد.</p>

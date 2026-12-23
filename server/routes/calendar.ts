@@ -4,7 +4,7 @@ import moment from 'moment-jalaali';
 import { z } from 'zod';
 import { inAudience } from '../../shared/audience.js';
 import { todayJalali, toPersianDigits } from '../../shared/jalali.js';
-import { audienceIncludes, audienceOfRow, checkAudience } from '../audience.js';
+import { audienceIncludes, audienceOfRow, checkAudience, withOrgRoles } from '../audience.js';
 import { audit, fromTo } from '../audit.js';
 import { can, requirePermission, type SessionUser } from '../auth.js';
 import { config } from '../config.js';
@@ -52,6 +52,7 @@ async function serializeEvents(rows: EventRow[], viewer: SessionUser | null) {
           .select({ id: employees.id, department: employees.department, location: employees.location, role: employees.role })
           .from(employees)
           .where(and(eq(employees.isActive, true), eq(employees.hasAccount, true)))
+          .then(withOrgRoles)
       : [],
   ]);
   return rows.map((e) => {
@@ -284,7 +285,7 @@ calendarRouter.get(
     const event = await loadVisible(req.params.id, currentUser(req));
     const audience = audienceOfRow(event);
     const [people, answers] = await Promise.all([
-      db.select().from(employees).where(and(eq(employees.isActive, true), eq(employees.hasAccount, true))),
+      db.select().from(employees).where(and(eq(employees.isActive, true), eq(employees.hasAccount, true))).then(withOrgRoles),
       db.select().from(calendarRsvps).where(eq(calendarRsvps.eventId, event.id)),
     ]);
     const answerOf = new Map(answers.map((a) => [a.userId, a]));
