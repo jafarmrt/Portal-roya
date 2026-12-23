@@ -1,5 +1,5 @@
 import { and, desc, eq, inArray } from 'drizzle-orm';
-import { type CrmModule, type CrmSettings, type CrmStatus, type FollowUp, type FollowUpAnswer, type FollowUpCounts, groupOf, NO_COUNTS, type TeamLine } from '../../shared/crm.js';
+import { type CrmModule, type CrmSettings, type CrmStatus, type FollowUp, type FollowUpAnswer, type FollowUpCounts, FOLLOW_UP_GROUPS, groupOf, NO_COUNTS, type TeamLine } from '../../shared/crm.js';
 import { featureState } from '../../shared/features.js';
 import { toJalali } from '../../shared/jalali.js';
 import { ADMIN_ROLE_ID } from '../../shared/permissions.js';
@@ -23,11 +23,11 @@ type Item = Pick<typeof crmItems.$inferSelect, 'module' | 'recordId' | 'subject'
 const urlOf = (rules: CrmSettings, item: Item) =>
   rules.recordUrl ? rules.recordUrl.replaceAll('{module}', encodeURIComponent(item.module)).replaceAll('{id}', encodeURIComponent(item.recordId)) : '';
 
-/** Soonest first; the newest lead first. */
+/** Group by group as they are shown; in each the soonest first, but the newest lead first. */
 export function followUps(items: Item[], today: string, rules: CrmSettings): FollowUp[] {
   return items
     .map((i): FollowUp => ({ id: `${i.module}:${i.recordId}`, module: i.module, group: groupOf(i, today), subject: i.subject, customer: i.customer, day: i.day, time: i.time, url: urlOf(rules, i) }))
-    .sort((a, b) => (a.group === 'lead' && b.group === 'lead' ? -1 : 1) * `${a.day} ${a.time || '99'}`.localeCompare(`${b.day} ${b.time || '99'}`));
+    .sort((a, b) => FOLLOW_UP_GROUPS.indexOf(a.group) - FOLLOW_UP_GROUPS.indexOf(b.group) || (a.group === 'lead' ? -1 : 1) * `${a.day} ${a.time || '99'}`.localeCompare(`${b.day} ${b.time || '99'}`));
 }
 
 const countOf = (items: { module: CrmModule; day: string }[], today: string): FollowUpCounts => {

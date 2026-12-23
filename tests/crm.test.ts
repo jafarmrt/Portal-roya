@@ -4,6 +4,7 @@ import { eq } from 'drizzle-orm';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { crmSettings, DEFAULT_CRM_SETTINGS, type FollowUpAnswer, type FollowUpSummary, proposeSource } from '../shared/crm';
 import { config } from '../server/config';
+import { sampleFollowUps } from '../server/crm/sample';
 import { crmFields, crmRecords, forgetCrmSession } from '../server/crm/sarv';
 import { describeCrm } from '../server/crm/describe';
 import { crmDay, crmSyncDue, syncCrm, toItem } from '../server/crm/sync';
@@ -160,6 +161,12 @@ describe('reading records', () => {
     expect(toItem('Tasks', SOURCE, task('1', { status: 'Completed' }))).toBeNull();
     expect(toItem('Tasks', SOURCE, task('1', { assigned_user_id: '' }))).toBeNull();
     expect(toItem('Tasks', { ...SOURCE, status: '' }, task('1', { status: 'Completed' }))).not.toBeNull();
+  });
+
+  it('lists late ones, then today, then the newest leads, then the days ahead', () => {
+    const { items } = sampleFollowUps(NOW) as FollowUpSummary;
+    expect(items.map((i) => i.group)).toEqual(['overdue', 'overdue', 'today', 'today', 'today', 'lead', 'lead', 'ahead']);
+    expect(items.slice(0, 7).map((i) => `${i.day.slice(8)} ${i.time}`.trim())).toEqual(['21', '23 16:00', '24 10:30', '24 14:00', '24', '24 09:05', '23 11:15']);
   });
 
   it('proposes fields only from those the CRM lists', async () => {
