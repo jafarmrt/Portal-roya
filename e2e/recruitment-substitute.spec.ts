@@ -24,9 +24,9 @@ test.describe('a substitute in recruitment', () => {
 
     // The reminders' number of working days is set on the recruitment settings.
     await desk.goto('/#recruitment/settings');
-    await desk.getByLabel('روز کاری').fill('3');
+    await desk.getByLabel('یادآوری کارهای منتظر، پس از چند روز کاری').fill('3');
     await desk.getByRole('button', { name: 'ذخیره' }).first().click();
-    await expect(desk.getByText('تنظیمات جذب ذخیره شد.').first()).toBeVisible();
+    await expect(desk.getByText('تغییرها ذخیره شد.').first()).toBeVisible();
     const saved = (await (await admin.request.get('/api/recruitment/settings')).json()) as { settings: { remindAfterDays: number } };
     expect(saved.settings.remindAfterDays).toBe(3);
 

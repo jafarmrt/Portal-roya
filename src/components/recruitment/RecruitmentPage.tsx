@@ -9,9 +9,9 @@ import { toPersianDigits } from '../../lib/jalali';
 import { gradeLabel } from '../../../shared/recruitment';
 import { useRecruitmentSummary, useRequestList, type StaffingRequestView } from './recruitmentStore';
 import { RequestStatusPill } from './parts';
+import { MovedToSettings } from '../admin/centre/MovedToSettings';
 import { RequestFormModal } from './RequestFormModal';
 import { RequestDetailModal } from './RequestDetailModal';
-import { RecruitmentSettingsView } from './RecruitmentSettingsView';
 import { type ApplicationView, type MyInterview, useAllApplications, useMyInterviews } from './candidatesStore';
 import { interviewKindLabel } from '../../../shared/candidates';
 import { ApplicationStatusPill, ReviewPill, ScreeningPill } from './candidateParts';
@@ -200,8 +200,8 @@ const RequestsView: React.FC<{ framed: boolean }> = ({ framed }) => {
     <>
       {featureInPreview(appSettings, 'recruitment') && !(framed && featureInPreview(appSettings, 'hrServices')) && <span className="self-center px-2 py-0.5 text-xs font-bold bg-violet-100 text-violet-800 rounded-full">پیش‌نمایش</span>}
       {summary?.canManage && (
-        <button type="button" onClick={() => setActiveTab('recruitment', 'settings')} className={secondaryButtonClass}>
-          <Settings2 className="w-4 h-4" /> تنظیمات جذب
+        <button type="button" onClick={() => setActiveTab('admin', 'hiring')} className={secondaryButtonClass}>
+          <Settings2 className="w-4 h-4" /> تنظیمات
         </button>
       )}
       {data && data.departments.length > 0 && (
@@ -338,7 +338,7 @@ export const RecruitmentPage: React.FC = () => {
       />
     );
   }
-  if (focusId === 'settings') return <RecruitmentSettingsView />;
+  if (focusId === 'settings' && summary.canManage) return <MovedToSettings page="hiring" />;
   // Once «اداری و منابع انسانی» is on, this is one tab of it.
   return hostsRecruitment ? (
     <HrFrame current="recruitment">

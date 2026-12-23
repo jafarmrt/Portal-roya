@@ -394,7 +394,7 @@ export const HiringPlanPanel: React.FC<{ requestId: string; data: PlanResponse |
             <p className="text-xs text-amber-800 font-bold">منتظر {waitingNames(plan.waitingOn)}</p>
           )}
           {!data.chair && (plan.status === 'draft' || plan.status === 'returned') && (
-            <p role="alert" className="p-2.5 rounded-xl bg-amber-50 text-amber-900 text-xs font-bold">رئیس کمیتهٔ فنی منابع انسانی در «تنظیمات جذب» تعیین نشده است؛ تا تعیین نشود، طرح‌ریزی فرستاده نمی‌شود.</p>
+            <p role="alert" className="p-2.5 rounded-xl bg-amber-50 text-amber-900 text-xs font-bold">رئیس کمیتهٔ فنی منابع انسانی در «مرکز تنظیمات» تعیین نشده است؛ تا تعیین نشود، طرح‌ریزی فرستاده نمی‌شود.</p>
           )}
           {data.can.decide && <PlanDecision requestId={requestId} inPlaceOf={plan.waitingOn.find((p) => p.id === currentUser?.id)?.for} />}
           <PlanReadout plan={plan} />

@@ -1,17 +1,23 @@
 import express from 'express';
 import path from 'path';
 import { createApp } from './app.js';
+import { setSessionDays } from './auth.js';
 import { config } from './config.js';
 import { runMigrations } from './db/index.js';
 import { reconcileDepartments, reconcileLocations } from './departments.js';
+import { keepServerErrors } from './errorLog.js';
 import { describeDirectoryUser } from './ldap.js';
 import { describeRahkaran } from './rahkaran.js';
 import { isMailEnabled } from './mailer.js';
 import { ensureSampleQuestions } from './dayQuestions.js';
 import { ensureRoles } from './roles.js';
 import { moveLegacyMeetingFiles } from './meetingFiles.js';
+import { ensureSettings } from './settings.js';
 import { startScheduler } from './scheduler.js';
 import { startPresenceSweep } from './presence.js';
+
+// The last errors are shown in «سابقهٔ خطاهای سرور» of the settings.
+keepServerErrors();
 
 // A promise that fails outside a request (a timer, a background job) is logged instead of stopping
 // the portal for everyone; request errors already reach the error handler.
@@ -22,6 +28,7 @@ const NO_CACHE_FILES = new Set(['sw.js', 'manifest.webmanifest', 'offline.html',
 async function main() {
   await runMigrations();
   await ensureRoles();
+  setSessionDays((await ensureSettings()).sessionDays);
   // «پرسش روز» starts with the sample questions; a failure must not keep the portal down.
   try {
     const added = await ensureSampleQuestions();

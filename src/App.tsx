@@ -7,6 +7,7 @@ import { Navigation } from './components/Navigation';
 import { MobileBottomBar } from './components/common/MobileBottomBar';
 import { Setup } from './components/Setup';
 import { LoginModal, LoginPage } from './components/LoginPage';
+import { settingsVisible } from '../shared/settingsCentre';
 import { ForcePasswordChangePage } from './components/ChangePasswordModal';
 import { CompleteProfilePage } from './components/CompleteProfilePage';
 import { DashboardModule } from './components/dashboard/DashboardModule';
@@ -42,7 +43,7 @@ const NotificationsInbox = named(() => import('./components/notifications/Notifi
 const SystemsModule = named(() => import('./components/systems/SystemsModule'), 'SystemsModule');
 const ReportsModule = named(() => import('./components/reports/ReportsModule'), 'ReportsModule');
 const PeopleManagement = named(() => import('./components/colleagues/PeopleManagement'), 'PeopleManagement');
-const AdminSettingsModule = named(() => import('./components/admin/AdminSettingsModule'), 'AdminSettingsModule');
+const SettingsCentre = named(() => import('./components/admin/centre/SettingsCentre'), 'SettingsCentre');
 const AuditLogModule = named(() => import('./components/admin/AuditLogModule'), 'AuditLogModule');
 const SuggestionsModule = named(() => import('./components/suggestions/SuggestionsModule'), 'SuggestionsModule');
 const TodosPage = named(() => import('./components/todos/TodosPage'), 'TodosPage');
@@ -195,7 +196,7 @@ const MainContent: React.FC = () => {
                 {activeTab === 'event' && <EventPage />}
                 {activeTab === 'reports' && can('reports.view') && <ReportsModule />}
                 {activeTab === 'people' && can('users.manage') && <PeopleManagement />}
-                {activeTab === 'admin' && (isAdmin || can('settings.manage')) && <AdminSettingsModule />}
+                {activeTab === 'admin' && settingsVisible({ isAdmin, can }) && <SettingsCentre />}
                 {activeTab === 'audit' && isAdmin && <AuditLogModule />}
                 {activeTab === 'thanks-admin' && can('recognition.manage') && <ProgrammePage />}
                 {activeTab === 'day-admin' && can('mood.manage') && <DayProgrammePage />}

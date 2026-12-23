@@ -5,6 +5,7 @@
 import { and, eq, inArray, sql } from 'drizzle-orm';
 import webpush from 'web-push';
 import { config } from './config.js';
+import { connectionFailed, connectionWorked } from './connections.js';
 import { db } from './db/index.js';
 import { employees, pushSubscriptions, settings } from './db/schema.js';
 import { featureConfig } from './features.js';
@@ -109,6 +110,7 @@ export const pushStatus: { lastOkAt: string | null; lastError: { at: string; mes
 
 const noteError = (message: string) => {
   pushStatus.lastError = { at: new Date().toISOString(), message: message.slice(0, 300) };
+  connectionFailed('push', message);
 };
 
 /** Whether this colleague gets this notification on their devices at all. */
@@ -174,6 +176,7 @@ export async function deliver(rows: (PushTarget & { userId: string })[], message
   if (gone.length > 0) await db.delete(pushSubscriptions).where(inArray(pushSubscriptions.endpoint, gone));
   if (delivered.length > 0) {
     pushStatus.lastOkAt = new Date().toISOString();
+    connectionWorked('push');
     await db.update(pushSubscriptions).set({ lastSentAt: new Date() }).where(inArray(pushSubscriptions.endpoint, delivered));
   }
   return { sent, failed };

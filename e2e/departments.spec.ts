@@ -17,18 +17,21 @@ test.describe('departments', () => {
   });
 
   test('settings add and rename a department, and ask where people go before removing one', async ({ page }) => {
-    await page.goto('/#admin/lists');
-    const section = page.locator('section[aria-labelledby="departments-title"]');
+    await page.goto('/#admin/units');
+    const section = page.getByRole('region', { name: 'واحدهای سازمانی' });
     await expect(section).toBeVisible();
 
     await section.getByLabel('واحد جدید').fill('انبار مرکزي');
     await section.getByRole('button', { name: 'افزودن واحد' }).click();
     // The typed Arabic «ي» is stored as the Persian «ی».
     await expect(section.getByText('انبار مرکزی', { exact: true })).toBeVisible();
+    // Renaming waits until the new list is saved.
+    await expect(section.getByRole('button', { name: 'تغییر نام فروش' })).toBeDisabled();
+    await page.getByRole('region', { name: 'تغییرهای ذخیره‌نشده' }).getByRole('button', { name: 'ذخیره' }).click();
 
     await section.getByRole('button', { name: 'تغییر نام انبار مرکزی' }).click();
     await section.getByLabel('نام تازهٔ انبار مرکزی').fill('انبار');
-    await section.getByRole('button', { name: 'ذخیرهٔ نام' }).click();
+    await section.getByRole('button', { name: 'تغییر نام', exact: true }).click();
     await expect(section.getByText('انبار', { exact: true })).toBeVisible();
 
     // «فروش» has a colleague, so removing it asks for a department to move them to.

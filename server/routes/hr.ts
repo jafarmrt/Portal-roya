@@ -24,6 +24,7 @@ import {
   type HrSettings,
   hrSettings,
   type HrStatus,
+  type OrgStructure,
   inProbation,
   isListDay,
   JALALI_MONTH_RE,
@@ -68,7 +69,7 @@ import { employees, hrBatches, hrEvents, hrRequests, settings } from '../db/sche
 import { broadcastChange } from '../events.js';
 import { HttpError, currentUser, newId, parse, route } from '../http.js';
 import { createNotifications } from '../notify.js';
-import { saveOrgStructure } from '../orgStructure.js';
+import { loadOrgStructure, saveOrgStructure } from '../orgStructure.js';
 import { featureConfig } from '../features.js';
 import { activePeople, person, shorten, workdaysBetween } from '../people.js';
 import {
@@ -95,6 +96,7 @@ import {
 import type { FormBook } from '../processForms.js';
 import { fullName } from '../serializers.js';
 import { ensureSettings } from '../settings.js';
+import { recordScope } from '../settingsHistory.js';
 import { caseWaitingItems } from './hrCases.js';
 import { loadRecruitmentSettings } from './recruitment.js';
 
@@ -1717,9 +1719,10 @@ const settingsSchema = z.object({
     listDays: z.array(z.number().int().min(1).max(LIST_DAY_MAX)).min(1, 'دست‌کم یک روز برای بستن فهرست مساعده بگذارید.').max(LIST_DAYS_MAX),
     maxPerMonth: z.number().int().min(1).max(MAX_PER_MONTH_LIMIT),
     probationMonths: z.number().int().min(0).max(PROBATION_MONTHS_MAX),
-    insurancePlans: z.array(z.string().trim().min(1).max(INSURANCE_TEXT_MAX)).max(INSURANCE_PLANS_MAX).optional().default([]),
+    insurancePlans: z.array(z.string().trim().min(1).max(INSURANCE_TEXT_MAX)).max(INSURANCE_PLANS_MAX),
   }),
 });
+const settingsChangeSchema = z.object({ org: settingsSchema.shape.org.partial(), hr: settingsSchema.shape.hr.partial() }).partial();
 
 hrRouter.get(
   '/hr/settings',
@@ -1731,16 +1734,17 @@ hrRouter.get(
   }),
 );
 
-hrRouter.put(
-  '/hr/settings',
-  route(async (req, res) => {
-    const viewer = currentUser(req);
-    if (!can(viewer, 'hr.manage')) throw new HttpError(403, 'فقط مدیر اداری و منابع انسانی تنظیمات این بخش را تغییر می‌دهد.');
-    const input = parse(settingsSchema, req.body);
-    const portal = await ensureSettings();
-    const people = await activePeople();
+/** Checks and saves the given parts of «ساختار سازمانی» and the section's own settings; what is left out stays. */
+export async function saveHrSettings(viewer: SessionUser, body: unknown) {
+  if (!can(viewer, 'hr.manage')) throw new HttpError(403, 'فقط مدیر اداری و منابع انسانی تنظیمات این بخش را تغییر می‌دهد.');
+  const input = parse(settingsChangeSchema, body);
+  const portal = await ensureSettings();
+  const people = await activePeople();
+  const [orgBefore, previous] = await Promise.all([loadOrgStructure(), loadHrSettings()]);
+  let org = orgBefore;
+  if (input.org) {
     const seen = new Map<string, string>();
-    for (const deputy of input.org.deputies) {
+    for (const deputy of input.org.deputies ?? []) {
       if (deputy.personId && !people.has(deputy.personId)) throw new HttpError(400, `معاون «${deputy.title}» باید همکار فعال با حساب پرتال باشد.`);
       for (const department of deputy.departments) {
         if (!portal.departments.includes(department)) throw new HttpError(400, `واحد «${department}» در فهرست واحدهای پرتال نیست.`);
@@ -1749,41 +1753,37 @@ hrRouter.put(
         seen.set(department, deputy.title);
       }
     }
-    if (new Set(input.org.deputies.map((d) => d.id)).size !== input.org.deputies.length) throw new HttpError(400, 'دو معاونت با یک شناسه ثبت شده است.');
+    if (input.org.deputies && new Set(input.org.deputies.map((d) => d.id)).size !== input.org.deputies.length) throw new HttpError(400, 'دو معاونت با یک شناسه ثبت شده است.');
+    const changes: Partial<OrgStructure> = {};
+    if (input.org.deputies) changes.deputies = input.org.deputies.map((d) => ({ ...d, departments: [...new Set(d.departments)] }));
     for (const role of ORG_ROLES) {
-      for (const id of input.org[role.key]) if (!people.has(id)) throw new HttpError(400, `«${role.label}» باید همکار فعال با حساب پرتال باشد.`);
+      const ids = input.org[role.key];
+      if (!ids) continue;
+      for (const id of ids) if (!people.has(id)) throw new HttpError(400, `«${role.label}» باید همکار فعال با حساب پرتال باشد.`);
+      changes[role.key] = [...new Set(ids)];
     }
-    const org = await saveOrgStructure({
-      deputies: input.org.deputies.map((d) => ({ ...d, departments: [...new Set(d.departments)] })),
-      hrManagerIds: [...new Set(input.org.hrManagerIds)],
-      financeManagerIds: [...new Set(input.org.financeManagerIds)],
-      paymentIds: [...new Set(input.org.paymentIds)],
-      ceoIds: [...new Set(input.org.ceoIds)],
-    });
-    const previous = await loadHrSettings();
-    const hr = hrSettings({ ...input.hr, attendanceUrl: input.hr.attendanceUrl.trim() });
+    if (Object.keys(changes).length > 0) org = await saveOrgStructure(changes);
+  }
+  const { lastListReminder, delegations, ...hrBefore } = previous;
+  let hr: HrSettings = hrBefore;
+  if (input.hr && Object.keys(input.hr).length > 0) {
+    hr = hrSettings({ ...hrBefore, ...input.hr });
     await db
       .update(settings)
-      .set({ hrServices: { ...hr, ...(previous.lastListReminder ? { lastListReminder: previous.lastListReminder } : {}), delegations: previous.delegations } })
+      .set({ hrServices: { ...hr, ...(lastListReminder ? { lastListReminder } : {}), delegations } })
       .where(eq(settings.id, 'global'));
-    const names = (ids: string[]) => ids.map((id) => fullName(people.get(id)!)).join('، ') || 'هیچ‌کس';
-    await audit(viewer, {
-      action: 'update',
-      entity: 'settings',
-      title: 'تنظیمات اداری و منابع انسانی',
-      detail: [
-        ...org.deputies.map((d) => `${d.title}: ${d.personId ? fullName(people.get(d.personId)!) : 'بدون معاون'} (${d.departments.join('، ') || 'بدون واحد'})`),
-        ...ORG_ROLES.map((role) => `${role.label}: ${names(org[role.key])}`),
-        `روزهای بستن فهرست مساعده: ${hr.listDays.join('، ')}`,
-        `مساعده از حقوق هر ماه: حداکثر ${hr.maxPerMonth} بار`,
-        `بدون مساعده در ${hr.probationMonths} ماه اول`,
-        `سامانهٔ حضور و غیاب: ${hr.attendanceUrl || 'تعیین نشده'}`,
-        `طرح‌های بیمهٔ تکمیلی: ${hr.insurancePlans.join('، ') || 'دستی'}`,
-      ].join(' | '),
-    });
-    broadcastChange('hr');
-    broadcastChange('recruitment');
-    res.json({ org, hr, departments: portal.departments, canManage: true });
+  }
+  await recordScope(viewer, 'org', orgBefore, org);
+  await recordScope(viewer, 'hr', hrBefore, hr);
+  broadcastChange('hr');
+  broadcastChange('recruitment');
+  return { org, hr, departments: portal.departments, canManage: true };
+}
+
+hrRouter.put(
+  '/hr/settings',
+  route(async (req, res) => {
+    res.json(await saveHrSettings(currentUser(req), req.body));
   }),
 );
 

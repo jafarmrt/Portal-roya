@@ -78,8 +78,8 @@ test.describe('locations', () => {
   test.use({ storageState: 'e2e/.auth/admin.json' });
 
   test('settings list the company’s locations', async ({ page }) => {
-    await page.goto('/#admin/lists');
-    const section = page.locator('section[aria-labelledby="locations-title"]');
+    await page.goto('/#admin/locations');
+    const section = page.getByRole('region', { name: 'محل‌های استقرار' });
     await expect(section.getByText('شعبه شیراز', { exact: true })).toBeVisible();
     await expect(section.getByLabel('محل استقرار جدید')).toBeVisible();
   });

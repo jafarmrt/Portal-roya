@@ -87,7 +87,8 @@ export async function loadForms(): Promise<FormBook> {
       db.select().from(processRoles).orderBy(asc(processRoles.createdAt), asc(processRoles.id)).limit(FORM_ROLES_MAX),
     ]);
   let [forms, versions, roles] = await read();
-  if (BUILT_IN.some(({ id }) => !versions.some((v) => v.formId === id && v.version === 1))) {
+  // Read again also when another page added them between the two reads.
+  if (BUILT_IN.some(({ id }) => !forms.some((f) => f.id === id) || !versions.some((v) => v.formId === id && v.version === 1))) {
     await addBuiltIns();
     [forms, versions, roles] = await read();
   }

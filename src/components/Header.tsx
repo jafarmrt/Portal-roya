@@ -4,6 +4,7 @@ import { RoyaLogo } from './common/RoyaLogo';
 import { UpdateMark } from './common/UpdateNotice';
 import { CommandPalette } from './common/CommandPalette';
 import { Avatar } from './common/Avatar';
+import { settingsVisible } from '../../shared/settingsCentre';
 import { ChangePasswordModal } from './ChangePasswordModal';
 import { EditProfileModal } from './colleagues/EditProfileModal';
 import { SystemTile } from './dashboard/QuickSystemsWidget';
@@ -404,7 +405,7 @@ export const Header: React.FC<HeaderProps> = ({ onToggleMobileNav, isMobileNavOp
                             </button>
                           )}
 
-                          {(isAdmin || can('settings.manage')) && (
+                          {settingsVisible({ isAdmin, can }) && (
                             <button
                               onClick={() => {
                                 setActiveTab('admin');
@@ -413,7 +414,7 @@ export const Header: React.FC<HeaderProps> = ({ onToggleMobileNav, isMobileNavOp
                               className="w-full flex items-center gap-2.5 px-3 py-2 text-xs text-ink hover:bg-surface rounded-xl transition-colors text-right cursor-pointer"
                             >
                               <Settings className="w-4 h-4 text-muted" />
-                              <span>تنظیمات پرتال</span>
+                              <span>مرکز تنظیمات</span>
                             </button>
                           )}
 

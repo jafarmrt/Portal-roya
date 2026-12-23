@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { expect, test, type Page } from '@playwright/test';
+import { SETTINGS_PAGES } from '../shared/settingsCentre';
 
 type Role = 'admin' | 'employee' | 'guest';
 
@@ -7,7 +8,7 @@ const COMMON_TABS = [
   'dashboard', 'news', 'polls', 'colleagues', 'orgchart', 'departments', 'departments/فروش', 'search', 'documents', 'guides', 'training', 'calendar', 'systems',
 ];
 const TABS: Record<Role, string[]> = {
-  admin: [...COMMON_TABS, 'notifications', 'todos', 'tasks', 'thanks', 'event', 'suggestions', 'suggestions/management', 'suggestions/hr', 'reports', 'people', 'admin', 'admin/general', 'admin/access', 'admin/features', 'admin/lists', 'admin/server', 'audit', 'day-admin', 'recruitment', 'recruitment/settings', 'hr', 'hr/settings', 'hr/list', 'hr/new-advance', 'hr/new-mission', 'hr/new-insurance', 'hr/ratings'],
+  admin: [...COMMON_TABS, 'notifications', 'todos', 'tasks', 'thanks', 'event', 'suggestions', 'suggestions/management', 'suggestions/hr', 'reports', 'people', 'admin', 'admin/general', 'admin/lists', 'admin/history', ...SETTINGS_PAGES.map((p) => `admin/${p.id}`), 'audit', 'day-admin', 'recruitment', 'recruitment/settings', 'hr', 'hr/settings', 'hr/list', 'hr/new-advance', 'hr/new-mission', 'hr/new-insurance', 'hr/ratings'],
   employee: [...COMMON_TABS, 'notifications', 'todos', 'thanks', 'suggestions', 'suggestions/mine', 'suggestions/track'],
   guest: [...COMMON_TABS, 'notifications'],
 };

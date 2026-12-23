@@ -32,7 +32,6 @@ import { SOURCE_MAX, SOURCES_MAX } from '../../shared/candidates.js';
 import { COMMITTEE_MEMBERS_MAX, COMMITTEES, type CommitteeId, RETENTION_YEARS_MAX, RETENTION_YEARS_MIN } from '../../shared/hiring.js';
 import { LINK_DAYS_MAX } from '../../shared/orgResume.js';
 import { isPhase, ITEM_DETAILS_MAX, ITEM_TITLE_MAX, ITEMS_MAX, type Phase, type Responsible, RESPONSIBLES } from '../../shared/onboarding.js';
-import { audit } from '../audit.js';
 import { can, type SessionUser } from '../auth.js';
 import { isDayOff } from '../dayWeek.js';
 import { db } from '../db/index.js';
@@ -67,7 +66,8 @@ import { reviewPlansOf } from '../probationOpen.js';
 import { unitHeads, unitReviewers, waitingItems, waitsOn } from '../recruitmentWaiting.js';
 import { fullName } from '../serializers.js';
 import { ensureSettings } from '../settings.js';
-import { saveOrgStructure } from '../orgStructure.js';
+import { recordScope } from '../settingsHistory.js';
+import { loadOrgStructure, saveOrgStructure } from '../orgStructure.js';
 import { orgStructure } from '../../shared/hrServices.js';
 
 // «جذب و استخدام», phase 1: the staffing request (F-HR-010). Only managers and the people of a request
@@ -867,83 +867,76 @@ recruitmentRouter.get(
   }),
 );
 
-recruitmentRouter.put(
-  '/recruitment/settings',
-  route(async (req, res) => {
-    const viewer = currentUser(req);
-    if (!can(viewer, 'recruitment.manage')) throw new HttpError(403, 'فقط مدیر جذب و استخدام تنظیمات جذب را تغییر می‌دهد.');
-    const input = parse(settingsSchema, req.body);
-    const portal = await ensureSettings();
-    const people = await activePeople();
-    const seen = new Map<string, string>();
-    for (const deputy of input.deputies) {
-      if (deputy.personId && !people.has(deputy.personId)) throw new HttpError(400, `معاون «${deputy.title}» باید همکار فعال با حساب پرتال باشد.`);
-      for (const department of deputy.departments) {
-        if (!portal.departments.includes(department)) throw new HttpError(400, `واحد «${department}» در فهرست واحدهای پرتال نیست.`);
-        const other = seen.get(department);
-        if (other) throw new HttpError(400, `واحد «${department}» هم زیر «${other}» است و هم زیر «${deputy.title}». هر واحد فقط زیر یک معاونت است.`);
-        seen.set(department, deputy.title);
-      }
+/** Checks and saves the given recruitment settings; what is left out stays as it is. */
+export async function saveRecruitmentSettings(viewer: SessionUser, body: unknown) {
+  if (!can(viewer, 'recruitment.manage')) throw new HttpError(403, 'فقط مدیر جذب و استخدام تنظیمات جذب را تغییر می‌دهد.');
+  const input = parse(settingsSchema.partial(), body);
+  const portal = await ensureSettings();
+  const people = await activePeople();
+  const seen = new Map<string, string>();
+  for (const deputy of input.deputies ?? []) {
+    if (deputy.personId && !people.has(deputy.personId)) throw new HttpError(400, `معاون «${deputy.title}» باید همکار فعال با حساب پرتال باشد.`);
+    for (const department of deputy.departments) {
+      if (!portal.departments.includes(department)) throw new HttpError(400, `واحد «${department}» در فهرست واحدهای پرتال نیست.`);
+      const other = seen.get(department);
+      if (other) throw new HttpError(400, `واحد «${department}» هم زیر «${other}» است و هم زیر «${deputy.title}». هر واحد فقط زیر یک معاونت است.`);
+      seen.set(department, deputy.title);
     }
-    if (new Set(input.deputies.map((d) => d.id)).size !== input.deputies.length) throw new HttpError(400, 'دو معاونت با یک شناسه ثبت شده است.');
-    for (const id of [...input.hrApproverIds, ...input.finalApproverIds]) {
-      if (!people.has(id)) throw new HttpError(400, 'تأییدکننده‌ها باید همکار فعال با حساب پرتال باشند.');
-    }
-    const previous = await loadRecruitmentSettings();
-    const committees = input.committees
-      ? (Object.fromEntries(
-          COMMITTEES.map((c) => {
-            const x = input.committees![c.id];
-            return [c.id, { chairId: x.chairId, secretaryId: x.secretaryId, memberIds: [...new Set(x.memberIds)] }];
-          }),
-        ) as RecruitmentSettings['committees'])
-      : previous.committees;
+  }
+  if (input.deputies && new Set(input.deputies.map((d) => d.id)).size !== input.deputies.length) throw new HttpError(400, 'دو معاونت با یک شناسه ثبت شده است.');
+  for (const id of [...(input.hrApproverIds ?? []), ...(input.finalApproverIds ?? [])]) {
+    if (!people.has(id)) throw new HttpError(400, 'تأییدکننده‌ها باید همکار فعال با حساب پرتال باشند.');
+  }
+  const [previous, orgBefore] = await Promise.all([loadRecruitmentSettings(), loadOrgStructure()]);
+  const committees = input.committees
+    ? (Object.fromEntries(
+        COMMITTEES.map((c) => {
+          const x = input.committees![c.id];
+          return [c.id, { chairId: x.chairId, secretaryId: x.secretaryId, memberIds: [...new Set(x.memberIds)] }];
+        }),
+      ) as RecruitmentSettings['committees'])
+    : previous.committees;
+  if (input.committees) {
     for (const c of COMMITTEES) {
       for (const id of committeePeople(committees[c.id])) {
         if (!people.has(id)) throw new HttpError(400, `اعضای «${c.label}» باید همکار فعال با حساب پرتال باشند.`);
       }
     }
-    const itPersonId = input.itPersonId !== undefined ? input.itPersonId : previous.itPersonId;
-    if (itPersonId && !people.has(itPersonId)) throw new HttpError(400, 'مسئول انفورماتیک باید همکار فعال با حساب پرتال باشد.');
-    const next: RecruitmentSettings = {
-      deputies: input.deputies.map((d) => ({ ...d, departments: [...new Set(d.departments)] })),
-      hrApproverIds: [...new Set(input.hrApproverIds)],
-      finalApproverIds: [...new Set(input.finalApproverIds)],
-      finalRule: input.finalRule,
-      sources: input.sources?.length ? [...new Set(input.sources)] : previous.sources,
-      committees,
-      retentionYears: input.retentionYears ?? previous.retentionYears,
-      publicUrl: input.publicUrl !== undefined ? input.publicUrl.replace(/\/+$/, '') : previous.publicUrl,
-      linkDays: input.linkDays ?? previous.linkDays,
-      itPersonId,
-      onboardingTemplate: input.onboardingTemplate
-        ? input.onboardingTemplate.map((t) => ({ title: t.title, details: t.details, phase: t.phase as Phase, responsible: t.responsible, ...(t.gradeOneOnly ? { gradeOneOnly: true } : {}) }))
-        : previous.onboardingTemplate,
-      remindAfterDays: input.remindAfterDays ?? previous.remindAfterDays,
-    };
-    await db.update(settings).set({ recruitment: next }).where(eq(settings.id, 'global'));
-    await saveOrgStructure({ deputies: next.deputies, hrManagerIds: next.hrApproverIds, ceoIds: next.finalApproverIds });
+  }
+  const itPersonId = input.itPersonId !== undefined ? input.itPersonId : previous.itPersonId;
+  if (input.itPersonId && !people.has(input.itPersonId)) throw new HttpError(400, 'مسئول انفورماتیک باید همکار فعال با حساب پرتال باشد.');
+  const next: RecruitmentSettings = {
+    deputies: input.deputies ? input.deputies.map((d) => ({ ...d, departments: [...new Set(d.departments)] })) : previous.deputies,
+    hrApproverIds: input.hrApproverIds ? [...new Set(input.hrApproverIds)] : previous.hrApproverIds,
+    finalApproverIds: input.finalApproverIds ? [...new Set(input.finalApproverIds)] : previous.finalApproverIds,
+    finalRule: input.finalRule ?? previous.finalRule,
+    sources: input.sources?.length ? [...new Set(input.sources)] : previous.sources,
+    committees,
+    retentionYears: input.retentionYears ?? previous.retentionYears,
+    publicUrl: input.publicUrl !== undefined ? input.publicUrl.replace(/\/+$/, '') : previous.publicUrl,
+    linkDays: input.linkDays ?? previous.linkDays,
+    itPersonId,
+    onboardingTemplate: input.onboardingTemplate
+      ? input.onboardingTemplate.map((t) => ({ title: t.title, details: t.details, phase: t.phase as Phase, responsible: t.responsible, ...(t.gradeOneOnly ? { gradeOneOnly: true } : {}) }))
+      : previous.onboardingTemplate,
+    remindAfterDays: input.remindAfterDays ?? previous.remindAfterDays,
+  };
+  await db.update(settings).set({ recruitment: next }).where(eq(settings.id, 'global'));
+  // The deputyships, the HR manager and the CEO are the organisation's, shared with «اداری و منابع انسانی».
+  if (input.deputies || input.hrApproverIds || input.finalApproverIds) {
+    const org = await saveOrgStructure({ deputies: next.deputies, hrManagerIds: next.hrApproverIds, ceoIds: next.finalApproverIds });
+    await recordScope(viewer, 'org', orgBefore, org);
     broadcastChange('hr');
-    const names = (ids: string[]) => ids.map((id) => fullName(people.get(id)!)).join('، ') || 'هیچ‌کس';
-    await audit(viewer, {
-      action: 'update',
-      entity: 'settings',
-      title: 'تنظیمات جذب و استخدام',
-      detail: [
-        ...next.deputies.map((d) => `${d.title}: ${d.personId ? fullName(people.get(d.personId)!) : 'بدون معاون'} (${d.departments.join('، ') || 'بدون واحد'})`),
-        `مدیر منابع انسانی: ${names(next.hrApproverIds)}`,
-        `تأیید نهایی: ${names(next.finalApproverIds)} (${next.finalRule === 'all' ? 'همه' : 'یکی کافی است'})`,
-        `منابع رزومه: ${next.sources.join('، ')}`,
-        ...COMMITTEES.map((c) => `${c.label}: رئیس ${next.committees[c.id].chairId ? fullName(people.get(next.committees[c.id].chairId!)!) : 'تعیین نشده'}، دبیر ${next.committees[c.id].secretaryId ? fullName(people.get(next.committees[c.id].secretaryId!)!) : 'تعیین نشده'}، اعضا ${names(next.committees[c.id].memberIds)}`),
-        `نگهداری اطلاعات متقاضیان: ${next.retentionYears} سال`,
-        `آدرس اینترنتی برای لینک متقاضی: ${next.publicUrl || 'تعیین نشده'} (اعتبار ${next.linkDays} روز)`,
-        `مسئول انفورماتیک جامعه‌پذیری: ${next.itPersonId ? fullName(people.get(next.itPersonId)!) : 'تعیین نشده'}`,
-        `الگوی جامعه‌پذیری: ${next.onboardingTemplate.length} آیتم`,
-        `یادآوری مرحله‌های پس از درخواست نیرو: ${next.remindAfterDays ? `هر ${next.remindAfterDays} روز کاری` : 'خاموش'}`,
-      ].join(' | '),
-    });
-    broadcastChange('recruitment');
-    res.json({ settings: next, departments: portal.departments, canManage: true });
+  }
+  await recordScope(viewer, 'recruitment', previous, next);
+  broadcastChange('recruitment');
+  return { settings: next, departments: portal.departments, canManage: true };
+}
+
+recruitmentRouter.put(
+  '/recruitment/settings',
+  route(async (req, res) => {
+    res.json(await saveRecruitmentSettings(currentUser(req), req.body));
   }),
 );
 

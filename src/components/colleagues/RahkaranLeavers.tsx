@@ -1,10 +1,10 @@
 import React, { useState } from 'react';
 import toast from 'react-hot-toast';
 import { AlertTriangle, Link2Off, UserCheck, UserX } from 'lucide-react';
-import { type RahkaranHold, type RahkaranSettings, RAHKARAN_LIMITS } from '../../../shared/rahkaran';
+import type { RahkaranHold } from '../../../shared/rahkaran';
 import { api, errorMessage } from '../../lib/api';
 import { formatDateTime, toPersianDigits } from '../../lib/jalali';
-import { inputClass, labelClass, primaryButtonClass, secondaryButtonClass } from '../common/Modal';
+import { secondaryButtonClass } from '../common/Modal';
 import type { RahkaranStatus } from './RahkaranModal';
 
 type Missing = RahkaranStatus['missing'][number];
@@ -113,81 +113,6 @@ export const MissingColleagues: React.FC<{
           );
         })}
       </ul>
-    </div>
-  );
-};
-
-const FIELDS: { key: 'graceDays' | 'maxPeople' | 'maxDropPercent'; label: string; hint: string }[] = [
-  { key: 'graceDays', label: 'مهلت (روز)', hint: 'از اولین روزی که در فهرست نبود تا غیرفعال شدن. همان روز اول به مدیران کارکنان اعلان می‌رود.' },
-  { key: 'maxPeople', label: 'سقف نفرات غایب', hint: 'اگر بیشتر از این تعداد با هم در فهرست نباشند، کسی غیرفعال نمی‌شود.' },
-  { key: 'maxDropPercent', label: 'افت مجاز فهرست (٪)', hint: 'اگر فهرست بیشتر از این کوتاه‌تر از دو هفتهٔ اخیر باشد، ناقص حساب می‌شود.' },
-];
-
-/** Whether, when and within which limits colleagues who left Rahkaran are deactivated. */
-export const LeaversSettings: React.FC<{ settings: RahkaranSettings; onChange: (status: RahkaranStatus) => void }> = ({ settings, onChange }) => {
-  const [draft, setDraft] = useState(settings);
-  const [busy, setBusy] = useState(false);
-  const invalid = FIELDS.filter(({ key }) => !(draft[key] >= RAHKARAN_LIMITS[key].min && draft[key] <= RAHKARAN_LIMITS[key].max));
-  const changed = JSON.stringify(draft) !== JSON.stringify(settings);
-
-  const save = async () => {
-    setBusy(true);
-    try {
-      const res = await api.put<{ status: RahkaranStatus }>('/api/rahkaran/settings', draft);
-      onChange(res.status);
-      toast.success('ذخیره شد.');
-    } catch (err) {
-      toast.error(errorMessage(err));
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  return (
-    <div className="p-4 rounded-2xl border border-line bg-white space-y-3">
-      <label className="flex items-start gap-2 text-sm font-bold text-ink cursor-pointer">
-        <input type="checkbox" checked={draft.autoDeactivate} onChange={(e) => setDraft((d) => ({ ...d, autoDeactivate: e.target.checked }))} className="mt-1 accent-brand" />
-        غیرفعال کردن خودکار کسانی که از راهکاران حذف می‌شوند
-      </label>
-      {draft.autoDeactivate && (
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-          {FIELDS.map(({ key, label, hint }) => {
-            const wrong = invalid.some((f) => f.key === key);
-            return (
-              <div key={key}>
-                <label htmlFor={`rahkaran-${key}`} className={labelClass}>{label}</label>
-                <input
-                  id={`rahkaran-${key}`}
-                  type="number"
-                  inputMode="numeric"
-                  min={RAHKARAN_LIMITS[key].min}
-                  max={RAHKARAN_LIMITS[key].max}
-                  value={Number.isFinite(draft[key]) ? draft[key] : ''}
-                  onChange={(e) => {
-                    const value = e.target.value === '' ? NaN : Math.trunc(Number(e.target.value));
-                    setDraft((d) => ({ ...d, [key]: value }));
-                  }}
-                  aria-invalid={wrong}
-                  aria-describedby={`rahkaran-${key}-hint`}
-                  className={inputClass}
-                  dir="ltr"
-                />
-                <p id={`rahkaran-${key}-hint`} className={`mt-1 text-xs leading-relaxed ${wrong ? 'text-red-700' : 'text-muted'}`}>
-                  {wrong ? `عددی بین ${fa(RAHKARAN_LIMITS[key].min)} و ${fa(RAHKARAN_LIMITS[key].max)} بنویسید.` : hint}
-                </p>
-              </div>
-            );
-          })}
-        </div>
-      )}
-      <p className="text-xs leading-relaxed text-ink-soft">
-        کسی که غیرفعال می‌شود نمی‌تواند وارد پرتال شود و از دفتر تلفن پنهان می‌شود، ولی سوابقش می‌ماند و هر وقت بخواهید دوباره فعالش می‌کنید. ادمین‌های پرتال خودکار غیرفعال نمی‌شوند.
-      </p>
-      {changed && (
-        <button onClick={save} disabled={busy || (draft.autoDeactivate && invalid.length > 0)} className={`${primaryButtonClass} disabled:opacity-60`}>
-          ذخیرهٔ تنظیم
-        </button>
-      )}
     </div>
   );
 };

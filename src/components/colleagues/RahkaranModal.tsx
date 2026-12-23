@@ -2,11 +2,12 @@ import React, { useEffect, useState } from 'react';
 import toast from 'react-hot-toast';
 import { AlertTriangle, CheckCircle2, Link2, RefreshCw } from 'lucide-react';
 import type { RahkaranHold, RahkaranSettings } from '../../../shared/rahkaran';
+import { usePortal } from '../../context/PortalContext';
 import { api, errorMessage } from '../../lib/api';
 import { formatDateTime, toPersianDigits } from '../../lib/jalali';
 import { SearchableSelect } from '../common/SearchableSelect';
 import { inputClass, Modal, primaryButtonClass, secondaryButtonClass } from '../common/Modal';
-import { LeaversSettings, MissingColleagues } from './RahkaranLeavers';
+import { MissingColleagues } from './RahkaranLeavers';
 
 export interface RahkaranStatus {
   enabled: boolean;
@@ -51,6 +52,7 @@ const sectionClass = 'p-4 rounded-2xl border border-line bg-white space-y-3';
  * colleagues the sync could not link by Windows username or e-mail, to link by hand.
  */
 export const RahkaranModal: React.FC<{ status: RahkaranStatus; onChange: (status: RahkaranStatus) => void; onClose: () => void }> = ({ status, onChange, onClose }) => {
+  const { setActiveTab } = usePortal();
   const [syncing, setSyncing] = useState(false);
   const [choice, setChoice] = useState<Record<string, string>>({});
   const [busyId, setBusyId] = useState<string | null>(null);
@@ -134,7 +136,19 @@ export const RahkaranModal: React.FC<{ status: RahkaranStatus; onChange: (status
         </div>
 
         <MissingColleagues status={status} onChange={onChange} onUnlink={(id) => link(id, null)} busyId={busyId} />
-        <LeaversSettings settings={status.settings} onChange={onChange} />
+        <p className="p-4 rounded-2xl border border-line bg-white text-xs text-ink-soft leading-relaxed">
+          غیرفعال کردن خودکار کسانی که از راهکاران حذف می‌شوند <b>{status.settings.autoDeactivate ? 'روشن' : 'خاموش'}</b> است.{' '}
+          <button
+            type="button"
+            onClick={() => {
+              onClose();
+              setActiveTab('admin', 'rahkaran');
+            }}
+            className="font-bold text-brand-strong hover:underline"
+          >
+            تنظیم آن در «مرکز تنظیمات»
+          </button>
+        </p>
 
         <div className={sectionClass}>
           <p className="text-sm font-bold text-ink">همکارانِ وصل‌نشده ({fa(status.unlinkedEmployees.length)})</p>

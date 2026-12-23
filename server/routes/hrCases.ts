@@ -23,7 +23,6 @@ import {
 } from '../../shared/hrCases.js';
 import { isCodedForm } from '../../shared/codedForms.js';
 import { inPilotGroup } from '../../shared/features.js';
-import { audit } from '../audit.js';
 import { can, type SessionUser } from '../auth.js';
 import { checkRoom, fileName, receiveFiles } from '../candidateFiles.js';
 import { isDayOff } from '../dayWeek.js';
@@ -54,6 +53,7 @@ import {
 import type { FormBook } from '../processForms.js';
 import { fullName } from '../serializers.js';
 import { ensureSettings } from '../settings.js';
+import { recordScope } from '../settingsHistory.js';
 
 
 // «ویژهٔ مدیران»: the HR forms a manager or HR starts about a unit or a colleague. What a form asks and whom
@@ -495,27 +495,26 @@ hrCasesRouter.get(
 
 const rolesSchema = z.object(Object.fromEntries(CASE_ROLES.map((r) => [r.key, z.array(z.string().min(1).max(100)).max(CASE_ROLE_MAX)])) as Record<keyof CaseRoles, z.ZodArray<z.ZodString>>);
 
+/** Checks and saves the given roles of the managers' forms; a role left out keeps its people. */
+export async function saveCaseRoles(viewer: SessionUser, body: unknown) {
+  if (!can(viewer, 'hr.manage')) throw new HttpError(403, 'فقط مدیر اداری و منابع انسانی تنظیمات این بخش را تغییر می‌دهد.');
+  const input = parse(rolesSchema.partial(), body);
+  const people = await activePeople();
+  for (const role of CASE_ROLES) {
+    for (const id of input[role.key] ?? []) if (!people.has(id)) throw new HttpError(400, `«${role.label}» باید همکار فعال با حساب پرتال باشد.`);
+  }
+  const before = caseRoles((await ensureSettings()).hrCaseRoles);
+  const roles = caseRoles({ ...before, ...input });
+  await db.update(settings).set({ hrCaseRoles: roles }).where(eq(settings.id, 'global'));
+  await recordScope(viewer, 'caseRoles', before, roles);
+  broadcastChange('hr');
+  return { roles, canManage: true };
+}
+
 hrCasesRouter.put(
   '/hr/cases/settings',
   route(async (req, res) => {
-    const viewer = currentUser(req);
-    if (!can(viewer, 'hr.manage')) throw new HttpError(403, 'فقط مدیر اداری و منابع انسانی تنظیمات این بخش را تغییر می‌دهد.');
-    const input = parse(rolesSchema, req.body);
-    const people = await activePeople();
-    for (const role of CASE_ROLES) {
-      for (const id of input[role.key]) if (!people.has(id)) throw new HttpError(400, `«${role.label}» باید همکار فعال با حساب پرتال باشد.`);
-    }
-    const roles = caseRoles(input);
-    await db.update(settings).set({ hrCaseRoles: roles }).where(eq(settings.id, 'global'));
-    const names = (ids: string[]) => ids.map((id) => fullName(people.get(id)!)).join('، ') || 'هیچ‌کس';
-    await audit(viewer, {
-      action: 'update',
-      entity: 'settings',
-      title: 'نقش‌های فرم‌های مدیران',
-      detail: CASE_ROLES.map((r) => `${r.label}: ${names(roles[r.key])}`).join(' | '),
-    });
-    broadcastChange('hr');
-    res.json({ roles, canManage: true });
+    res.json(await saveCaseRoles(currentUser(req), req.body));
   }),
 );
 

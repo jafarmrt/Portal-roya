@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { HR_EVENT, usePortal } from '../../context/PortalContext';
 import { api } from '../../lib/api';
-import type { BatchStatus, HrAction, HrDecision, HrFormId, HrSettings, HrStatus, OrgStructure } from '../../../shared/hrServices';
+import type { BatchStatus, HrAction, HrDecision, HrFormId, HrStatus } from '../../../shared/hrServices';
 import type { CaseCondition } from '../../../shared/hrCases';
 import type { RatingReport, RatingScore } from '../../../shared/hrRating';
 
@@ -183,13 +183,6 @@ export interface AdvanceLists {
   batches: BatchView[];
 }
 
-export interface HrSettingsView {
-  org: OrgStructure;
-  hr: HrSettings;
-  departments: string[];
-  canManage: boolean;
-}
-
 export interface ChainPreview {
   steps: { step: string; label: string; task: HrTask | null; settlement: boolean; approvers: NamedPerson[]; passes: boolean; when: CaseCondition | null }[];
 }
@@ -280,10 +273,6 @@ export function useAdvanceLists(enabled: boolean) {
 export function useBatch(id: string | null) {
   const load = useCallback(() => api.get<BatchDetail>(`/api/hr/batches/${encodeURIComponent(id ?? '')}`), [id]);
   return useHrLive(Boolean(id), load, id);
-}
-
-export function useHrSettings(enabled: boolean) {
-  return useHrLive(enabled, () => api.get<HrSettingsView>('/api/hr/settings'));
 }
 
 /** The chain a form would go through, with names, before it is sent. */

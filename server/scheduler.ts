@@ -4,6 +4,7 @@ import { db } from './db/index.js';
 import { birthdayAnnouncements, employees, news, occasionAnnouncements } from './db/schema.js';
 import { defaultFoundingMessage, yearsLabel, yearsSince } from '../shared/celebrations.js';
 import { broadcastChange } from './events.js';
+import { registerJobs, runJobs, type Job } from './jobs.js';
 import { runNightlyMaintenance } from './maintenance.js';
 import { audienceIds, createNotifications } from './notify.js';
 import { processDocumentReviews } from './routes/documents.js';
@@ -151,46 +152,50 @@ export async function announceFoundingDay(now = new Date()) {
   return true;
 }
 
+/** What runs in the background, as «کارهای زمان‌بندی‌شده» in the settings lists it. */
+const JOBS: Job[] = [
+  { id: 'maintenance', label: 'پشتیبان شبانه و پاک‌سازی', when: 'هر شب', run: () => runNightlyMaintenance() },
+  { id: 'rahkaran', label: 'همگام‌سازی همکاران با راهکاران', when: 'هر شب', run: () => processRahkaranSync() },
+  { id: 'news', label: 'انتشار خبرهای زمان‌بندی‌شده', when: 'هر دقیقه', run: () => publishDueNews() },
+  { id: 'newsAck', label: 'یادآوری تأیید بخشنامه‌ها', when: 'هر دقیقه', run: () => processAckDeadlines() },
+  { id: 'notices', label: 'نمایش آگهی‌های زمان‌بندی‌شده', when: 'هر دقیقه', run: () => startDueNotices() },
+  { id: 'birthdays', label: 'تبریک تولدها', when: 'هر روز صبح', run: () => announceBirthdays() },
+  { id: 'anniversaries', label: 'تبریک سالگرد همکاری', when: 'هر روز صبح', run: () => announceWorkAnniversaries() },
+  { id: 'founding', label: 'تبریک سالروز تأسیس', when: 'سالی یک بار', run: () => announceFoundingDay() },
+  { id: 'dayStart', label: 'یادآوری «شروع روز»', when: 'هر روز صبح', run: () => processDayStartReminders() },
+  { id: 'recognitionDelivery', label: 'رساندن پیام‌های سپاس', when: 'هر دقیقه', run: () => deliverDueRecognitions() },
+  { id: 'recognitionStart', label: 'آغاز دورهٔ سپاس', when: 'هر دقیقه', run: () => markRecognitionStarts() },
+  { id: 'recognitionReminders', label: 'یادآوری‌های سپاس', when: 'هر روز', run: () => processRecognitionReminders() },
+  { id: 'documentReviews', label: 'یادآوری بازبینی سندها', when: 'هر روز', run: () => processDocumentReviews() },
+  { id: 'guideReviews', label: 'یادآوری بازبینی راهنماها', when: 'هر روز', run: () => processGuideReviews() },
+  { id: 'polls', label: 'یادآوری مهلت نظرسنجی‌ها', when: 'هر دقیقه', run: () => processPollDeadlines() },
+  { id: 'events', label: 'یادآوری رویدادهای تقویم', when: 'هر دقیقه', run: () => processEventReminders() },
+  { id: 'trainings', label: 'یادآوری دوره‌های آموزشی', when: 'هر دقیقه', run: () => processTrainingReminders() },
+  { id: 'todos', label: 'یادآوری کارهای شخصی', when: 'هر دقیقه', run: () => processTodoReminders() },
+  { id: 'tasks', label: 'یادآوری موعد کارهای ارجاعی', when: 'هر روز', run: () => processTaskReminders() },
+  { id: 'tasksOverdue', label: 'خبر کارهای ارجاعی عقب‌افتاده', when: 'هر روز', run: () => processTaskOverdue() },
+  { id: 'meetings', label: 'یادآوری اقدام‌های جلسه‌ها', when: 'هر روز', run: () => processMeetingReminders() },
+  { id: 'meetingReviews', label: 'پیگیری تأیید صورت‌جلسه‌ها', when: 'هر روز', run: () => processMeetingReviews() },
+  { id: 'meetingDigest', label: 'خلاصهٔ اقدام‌های جلسه‌ها', when: 'روز تعیین‌شده در تنظیمات', run: () => processMeetingDigest() },
+  { id: 'meetingInvites', label: 'یادآوری دعوت جلسه‌ها', when: 'هر دقیقه', run: () => processMeetingInviteReminders() },
+  { id: 'recruitment', label: 'یادآوری درخواست‌های نیرو', when: 'هر روز', run: () => processRecruitmentReminders() },
+  { id: 'recruitmentStages', label: 'یادآوری مرحله‌های جذب', when: 'هر روز', run: () => processWaitingReminders() },
+  { id: 'onboarding', label: 'یادآوری برنامه‌های جامعه‌پذیری', when: 'هر روز', run: () => processOnboardingReminders() },
+  { id: 'hr', label: 'یادآوری درخواست‌های اداری', when: 'هر روز', run: () => processHrReminders() },
+  { id: 'hrCases', label: 'یادآوری فرم‌های مدیران', when: 'هر روز', run: () => processCaseReminders() },
+  { id: 'caseFiles', label: 'پاک کردن پیوست فرم‌های نفرستاده', when: 'هر روز', run: () => removeUnsentCaseFiles() },
+  { id: 'specialEvents', label: 'مرحله‌های رویدادهای ویژه', when: 'هر دقیقه', run: () => processSpecialEvents() },
+  { id: 'eventScreens', label: 'پاک کردن نمایشگرهای رهاشدهٔ رویداد', when: 'هر دقیقه', run: () => removeStaleScreens() },
+  { id: 'suggestions', label: 'آزاد کردن پیشنهادهای بی‌نام', when: 'هر دقیقه', run: () => releaseAnonymousSuggestions() },
+  { id: 'monthlySummary', label: 'گزارش ماهانهٔ مدیران', when: 'ماهی یک بار', run: () => processMonthlySummary() },
+];
+
 export function startScheduler() {
   // Documents uploaded before search looked inside files are read once, in the background.
   setTimeout(() => indexMissingDocumentTexts().catch((err) => console.error('Document text error:', err)), 10_000).unref();
   // Scans attached to meetings are read (OCR) in the background; one cut off by a restart starts again.
   setTimeout(() => startMeetingFileTexts().catch((err) => console.error('Meeting file text error:', err)), 15_000).unref();
-  const timer = setInterval(() => {
-    publishDueNews().catch((err) => console.error('Scheduler error:', err));
-    announceBirthdays().catch((err) => console.error('Birthday scheduler error:', err));
-    announceWorkAnniversaries().catch((err) => console.error('Work anniversary error:', err));
-    announceFoundingDay().catch((err) => console.error('Founding day error:', err));
-    processAckDeadlines().catch((err) => console.error('Circular deadline error:', err));
-    processDocumentReviews().catch((err) => console.error('Document review error:', err));
-    processGuideReviews().catch((err) => console.error('Guide review error:', err));
-    processPollDeadlines().catch((err) => console.error('Poll reminder error:', err));
-    processEventReminders().catch((err) => console.error('Event reminder error:', err));
-    processTrainingReminders().catch((err) => console.error('Training reminder error:', err));
-    processTodoReminders().catch((err) => console.error('To-do reminder error:', err));
-    processTaskReminders().catch((err) => console.error('Task reminder error:', err));
-    processTaskOverdue().catch((err) => console.error('Task overdue reminder error:', err));
-    processMeetingReminders().catch((err) => console.error('Meeting reminder error:', err));
-    processMeetingReviews().catch((err) => console.error('Meeting review error:', err));
-    processMeetingDigest().catch((err) => console.error('Meeting digest error:', err));
-    processMeetingInviteReminders().catch((err) => console.error('Meeting invitation reminder error:', err));
-    processRecruitmentReminders().catch((err) => console.error('Recruitment reminder error:', err));
-    processWaitingReminders().catch((err) => console.error('Recruitment stages reminder error:', err));
-    processHrReminders().catch((err) => console.error('HR services reminder error:', err));
-    processCaseReminders().catch((err) => console.error('HR managers\' forms reminder error:', err));
-    removeUnsentCaseFiles().catch((err) => console.error('Unsent form files cleanup error:', err));
-    processOnboardingReminders().catch((err) => console.error('Onboarding reminder error:', err));
-    startDueNotices().catch((err) => console.error('Notice board error:', err));
-    deliverDueRecognitions().catch((err) => console.error('Recognition delivery error:', err));
-    markRecognitionStarts().catch((err) => console.error('Recognition start error:', err));
-    processRecognitionReminders().catch((err) => console.error('Recognition reminder error:', err));
-    processDayStartReminders().catch((err) => console.error('Day start reminder error:', err));
-    processSpecialEvents().catch((err) => console.error('Special event error:', err));
-    removeStaleScreens().catch((err) => console.error('Event screen cleanup error:', err));
-    releaseAnonymousSuggestions().catch((err) => console.error('Suggestion release error:', err));
-    processMonthlySummary().catch((err) => console.error('Monthly summary error:', err));
-    runNightlyMaintenance().catch((err) => console.error('Maintenance error:', err));
-    processRahkaranSync().catch((err) => console.error('Rahkaran sync error:', err));
-  }, INTERVAL_MS);
+  registerJobs(JOBS);
+  const timer = setInterval(() => void runJobs(), INTERVAL_MS);
   timer.unref();
 }

@@ -21,6 +21,10 @@ export function boxNames(names: SuggestionBoxNames | null | undefined, id: strin
   return { label: custom?.label || box?.label || id, to: custom?.to || box?.to || '' };
 }
 
+/** The stored names with every box in it and '' where it has none of its own, so two of them can be compared. */
+export const allBoxNames = (names: SuggestionBoxNames | null | undefined) =>
+  Object.fromEntries(SUGGESTION_BOXES.map((b) => [b.id, { label: names?.[b.id]?.label ?? '', to: names?.[b.id]?.to ?? '' }])) as Record<SuggestionBox, { label: string; to: string }>;
+
 export const SUGGESTION_KINDS = [
   { id: 'suggestion', label: 'پیشنهاد' },
   { id: 'criticism', label: 'انتقاد' },

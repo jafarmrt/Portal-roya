@@ -624,6 +624,13 @@
       "when": 1797945628976,
       "tag": "0088_recruitment_reminders",
       "breakpoints": true
+    },
+    {
+      "idx": 89,
+      "version": "7",
+      "when": 1798009402933,
+      "tag": "0089_settings_centre",
+      "breakpoints": true
     }
   ]
 }

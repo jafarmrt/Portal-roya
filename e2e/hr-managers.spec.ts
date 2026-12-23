@@ -36,7 +36,7 @@ test.describe('managers’ forms', () => {
     await page.getByRole('tab', { name: 'درخواست‌های من' }).click();
     await expect(page.getByRole('heading', { name: 'فرم‌های مدیران' })).toBeVisible();
 
-    await page.goto('/#hr/settings');
-    await expect(page.getByRole('heading', { name: 'نقش‌های فرم‌های مدیران' })).toBeVisible();
+    await page.goto('/#admin/roles');
+    await expect(page.getByRole('heading', { name: 'فرم‌های مدیران' })).toBeVisible();
   });
 });
