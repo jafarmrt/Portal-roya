@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { withOldMenu } from './menu';
+import { endOldMenu, withOldMenu } from './menu';
 
 const mainMenu = (page: Page) => page.getByRole('navigation', { name: 'منوی اصلی' });
 const sideways = (page: Page) => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
@@ -72,6 +72,7 @@ test.describe('the menu with fixed groups', () => {
 test.describe('the menu of a colleague who does not have the new one yet', () => {
   test.use({ storageState: 'e2e/.auth/employee.json' });
   test.beforeEach(({ page }) => withOldMenu(page));
+  test.afterEach(({ page }) => endOldMenu(page));
 
   for (const width of [1024, 1366]) {
     test(`fits a ${width}px screen without scrolling sideways`, async ({ page }) => {
