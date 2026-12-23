@@ -12,6 +12,7 @@ import { processPollDeadlines } from './routes/polls.js';
 import { processEventReminders } from './routes/calendar.js';
 import { processTrainingReminders } from './routes/trainings.js';
 import { processTodoReminders } from './routes/todos.js';
+import { processInboxDigest } from './routes/inbox.js';
 import { processTaskOverdue, processTaskReminders } from './routes/tasks.js';
 import { processMeetingInviteReminders, processMeetingReminders, processMeetingReviews } from './meetings.js';
 import { processMeetingDigest } from './meetingsReports.js';
@@ -171,6 +172,7 @@ export function startScheduler() {
     processTodoReminders().catch((err) => console.error('To-do reminder error:', err));
     processTaskReminders().catch((err) => console.error('Task reminder error:', err));
     processTaskOverdue().catch((err) => console.error('Task overdue reminder error:', err));
+    processInboxDigest().catch((err) => console.error('Morning summary error:', err));
     processMeetingReminders().catch((err) => console.error('Meeting reminder error:', err));
     processMeetingReviews().catch((err) => console.error('Meeting review error:', err));
     processMeetingDigest().catch((err) => console.error('Meeting digest error:', err));

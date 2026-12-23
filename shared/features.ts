@@ -1,8 +1,10 @@
+import { moduleFeature, modulesOf } from './modules.js';
 import { ADMIN_ROLE_ID } from './permissions.js';
 
 // Parts of the portal an administrator can keep hidden until they are introduced, then switch on.
 // "preview" shows a part only to the administrator and the pilot group, so it can be tried on the
 // real server first. Hidden parts keep their data; switching them on again brings it all back.
+// The pages of a part name it themselves (shared/modules.ts).
 
 export type FeatureState = 'off' | 'preview' | 'on';
 
@@ -16,8 +18,6 @@ export interface FeatureInfo {
   key: string;
   label: string;
   hint: string;
-  /** Pages (tabs) that belong to it. */
-  tabs: string[];
   /** Dashboard cards that belong to it. */
   cards: string[];
   /** Notification types that belong to it; they are not shown while it is hidden. */
@@ -36,7 +36,6 @@ export const FEATURES = [
     key: 'suggestions',
     label: 'صندوق انتقادات و پیشنهادات',
     hint: 'فرستادن انتقاد و پیشنهاد به مدیریت و منابع انسانی، با امکان ناشناس.',
-    tabs: ['suggestions'],
     cards: [],
     notificationTypes: ['suggestion'],
     defaultState: 'on',
@@ -47,7 +46,6 @@ export const FEATURES = [
     key: 'suggestionsManagement',
     label: 'صندوق مدیریت',
     hint: 'پیام به مدیریت شرکت در بخش «انتقادات و پیشنهادات».',
-    tabs: [],
     cards: [],
     notificationTypes: [],
     defaultState: 'on',
@@ -59,7 +57,6 @@ export const FEATURES = [
     key: 'suggestionsHr',
     label: 'صندوق منابع انسانی',
     hint: 'پیام به واحد منابع انسانی در بخش «انتقادات و پیشنهادات».',
-    tabs: [],
     cards: [],
     notificationTypes: [],
     defaultState: 'on',
@@ -71,7 +68,6 @@ export const FEATURES = [
     key: 'polls',
     label: 'نظرسنجی‌ها',
     hint: 'نظرسنجی‌های چندسؤالی، کارت نظرسنجی ویژهٔ داشبورد و اعلان‌های آن.',
-    tabs: ['polls'],
     cards: ['poll'],
     notificationTypes: ['poll'],
     defaultState: 'on',
@@ -81,7 +77,6 @@ export const FEATURES = [
     key: 'training',
     label: 'آموزش',
     hint: 'دوره‌های آموزشی، ثبت‌نام، یادآوری‌ها، دوره‌های من و جلسه‌های دوره در تقویم.',
-    tabs: ['training'],
     cards: ['training'],
     notificationTypes: ['training'],
     defaultState: 'on',
@@ -91,7 +86,6 @@ export const FEATURES = [
     key: 'guides',
     label: 'راهنماها و پرسش‌های رایج',
     hint: 'راهنماهای گام‌به‌گام و پاسخ پرسش‌های پرتکرار.',
-    tabs: ['guides'],
     cards: [],
     notificationTypes: [],
     defaultState: 'on',
@@ -101,7 +95,6 @@ export const FEATURES = [
     key: 'departmentPages',
     label: 'صفحهٔ واحدها',
     hint: 'معرفی هر واحد، همکاران آن، اسناد و سامانه‌هایش.',
-    tabs: ['departments'],
     cards: [],
     notificationTypes: [],
     defaultState: 'on',
@@ -111,7 +104,6 @@ export const FEATURES = [
     key: 'mood',
     label: 'حال‌وهوای روزانه',
     hint: 'کارت ثبت حال‌وهوای روز و گزارش کلی آن؛ پاسخ هر نفر محرمانه است.',
-    tabs: [],
     cards: ['mood'],
     notificationTypes: [],
     defaultState: 'on',
@@ -123,7 +115,6 @@ export const FEATURES = [
     key: 'dayStart',
     label: 'شروع روز',
     hint: 'حال امروز با یک لمس در کادر خوش‌آمد پرسیده می‌شود و کارت جدا ندارد. دلیل‌ها، پرسش روز، حال‌وهوای امروز سازمان، «ماه من» و یادآوری صبح در پنجره‌ای است که همکار خودش باز می‌کند؛ اول هر هفته هم «هفتهٔ گذشتهٔ شما» می‌آید. تا روشن نشود همکاران همان کارت سادهٔ قبلی را می‌بینند. فقط وقتی کار می‌کند که «حال‌وهوای روزانه» هم روشن باشد.',
-    tabs: [],
     cards: [],
     notificationTypes: ['dayStart'],
     defaultState: 'preview',
@@ -131,10 +122,20 @@ export const FEATURES = [
       'از امروز در کادر خوش‌آمد بالای داشبورد می‌توانید حال امروزتان را با یک لمس بگویید. بعد اگر خواستید، با زدن «حال امروز» پرسش روز و حال‌وهوای سازمان را ببینید. «ماه من» هم حال روزهای خودتان را نشان می‌دهد و فقط خودتان آن را می‌بینید. پاسخ‌های شما محرمانه است و مدیران فقط آمار کلی را می‌بینند.',
   },
   {
+    // Starts in preview: it changes the menu and where people look for their work, so the pilot group uses it first.
+    key: 'myWork',
+    label: 'منوی تازه و «کار من»',
+    hint: 'صفحهٔ «کار من» هر چیزی را که منتظر پاسخ همکار است از همهٔ بخش‌ها یک‌جا نشان می‌دهد، با خلاصهٔ صبح؛ همراه منوی شش‌گروهی و نوار پایین تازهٔ گوشی. تا روشن نشود همکاران همان منوی قبلی را می‌بینند.',
+    cards: [],
+    notificationTypes: ['work'],
+    defaultState: 'preview',
+    intro:
+      'از امروز همهٔ چیزهایی که منتظر پاسخ شماست، از بخشنامه و کار ارجاعی تا تأیید درخواست و مصوبهٔ جلسه، در صفحهٔ «کار من» یک‌جاست. خیلی از آن‌ها را همان‌جا با یک دکمه پاسخ می‌دهید. منوی پرتال هم کوتاه‌تر شده است: خانه، کار من، درخواست‌ها، سازمان و دانش. نشانی‌ها و لینک‌های قبلی مثل همیشه کار می‌کنند.',
+  },
+  {
     key: 'todos',
     label: 'یادداشت‌های من',
     hint: 'یادداشت‌های شخصی هر نفر روی داشبورد و در صفحهٔ «یادداشت‌های من»، با تاریخ سررسید و یادآوری؛ افزودن از خبر، رویداد، دوره و سند. فقط خود فرد آن را می‌بیند.',
-    tabs: ['todos'],
     cards: ['todos'],
     notificationTypes: ['todo'],
     defaultState: 'on',
@@ -144,21 +145,19 @@ export const FEATURES = [
   {
     key: 'tasks',
     label: 'کارهای ارجاعی',
-    hint: 'سپردن کار به یک یا چند همکار با موعد و توضیح؛ گیرنده می‌پذیرد یا رد می‌کند و وضعیت را می‌زند. فقط سپارنده و گیرنده کار را می‌بینند، نه مدیران. اول در حالت «پیش‌نمایش» است تا با گروه آزمایشی امتحان شود.',
-    tabs: ['tasks'],
+    hint: 'سپردن کار به یک یا چند همکار با موعد و توضیح؛ گیرنده می‌پذیرد یا رد می‌کند و وضعیت را می‌زند. سپارنده و گیرنده کار را می‌بینند؛ مدیر واحد گیرنده هم اگر در تنظیم «کار من» روشن باشد، عنوان و وضعیت آن را در «واحد من» می‌بیند. اول در حالت «پیش‌نمایش» است تا با گروه آزمایشی امتحان شود.',
     cards: [],
     notificationTypes: ['task'],
     // The one part that starts in preview: it changes how people work together, so it is tried with
     // one unit (the pilot group) before everyone sees it.
     defaultState: 'preview',
     intro:
-      'از امروز در بخش «کارهای ارجاعی» می‌توانید کاری را با موعد و توضیح به یک یا چند همکار بسپارید. همکار شما کار را می‌پذیرد یا رد می‌کند و وضعیتش را («در حال انجام» یا «انجام شد») می‌زند، و شما در همان بخش می‌بینید کار به کجا رسیده. کارهایی که به شما سپرده‌اند با برچسب «ارجاعی» در کارت یادداشت‌های داشبورد هم می‌آیند. هر کار را فقط سپارنده و گیرنده‌اش می‌بینند.',
+      'از امروز در بخش «کارهای ارجاعی» می‌توانید کاری را با موعد و توضیح به یک یا چند همکار بسپارید. همکار شما کار را می‌پذیرد یا رد می‌کند و وضعیتش را («در حال انجام» یا «انجام شد») می‌زند، و شما در همان بخش می‌بینید کار به کجا رسیده. کارهایی که به شما سپرده‌اند با برچسب «ارجاعی» در داشبورد هم می‌آیند. توضیح و گفت‌وگوی هر کار را فقط سپارنده و گیرنده‌اش می‌بینند.',
   },
   {
     key: 'meetings',
     label: 'صورت‌جلسات',
     hint: 'ثبت جلسه‌های داخلی و خارجی با دبیر، حاضران، مصوبات و مسئول هر اقدام؛ تأیید صورت‌جلسه توسط حاضران؛ یادآوری موعد، پاسخ «انجام شد / نشد» با دلیل و تاریخ تازه، و جستجو در همهٔ صورت‌جلسات. اول در حالت «پیش‌نمایش» است تا با گروه آزمایشی امتحان شود.',
-    tabs: ['meetings'],
     cards: [],
     notificationTypes: ['meeting'],
     // It changes how follow-up is done, so like «کارهای ارجاعی» it is tried with the pilot group first.
@@ -171,7 +170,6 @@ export const FEATURES = [
     key: 'specialEvents',
     label: 'رویدادهای ویژه',
     hint: 'صفحهٔ ویژهٔ یک مناسبت (مثل شب یلدا) با مسابقات فردی و تیمی، جدول حذفی، هیئت داوران، صفحهٔ بزرگ سالن و ریموت گوشی برگزارکننده. صفحه تا وقتی مدیر رویداد را «فعال» نکند فقط برای برگزارکنندگان دیده می‌شود.',
-    tabs: ['event'],
     cards: [],
     notificationTypes: ['event'],
     defaultState: 'on',
@@ -182,7 +180,6 @@ export const FEATURES = [
     key: 'occasionThemes',
     label: 'افکت مناسبت‌ها و فصل‌ها',
     hint: 'بنر ویژهٔ داشبورد در نوروز، آغاز هر فصل، یلدا، اعیاد رسمی و سالگرد تأسیس، با افکتی یک‌دقیقه‌ای فقط روی رایانه؛ روزهای سوگواری فقط بنر ساده.',
-    tabs: [],
     cards: [],
     notificationTypes: [],
     defaultState: 'on',
@@ -193,7 +190,6 @@ export const FEATURES = [
     key: 'dashboardLayout',
     label: 'چیدمان داشبورد من',
     hint: 'هر نفر ترتیب کارت‌های داشبورد خودش را با دکمه‌های بالا و پایین عوض می‌کند؛ کارتی پنهان نمی‌شود.',
-    tabs: [],
     cards: [],
     notificationTypes: [],
     defaultState: 'on',
@@ -204,7 +200,6 @@ export const FEATURES = [
     key: 'onlineColleagues',
     label: 'همکاران آنلاین',
     hint: 'کارت کوچک همکارانی که الان پرتال را باز دارند، با فرستادن یک ایموجی آماده (گل، تشکر و…) بدون هیچ متنی؛ هر کس می‌تواند خودش را پنهان کند.',
-    tabs: [],
     cards: ['online'],
     notificationTypes: [],
     defaultState: 'on',
@@ -215,7 +210,6 @@ export const FEATURES = [
     key: 'noticeBoard',
     label: 'تابلوی اعلانات',
     hint: 'اطلاعیه‌های کوتاهی که خبر نیستند (مثل یادآوری ماسک در فصل سرماخوردگی) با متن کامل روی داشبورد، از روز شروع تا روز پایان؛ هر نفر با «دیدم» جمعش می‌کند.',
-    tabs: [],
     cards: ['notices'],
     notificationTypes: ['notice'],
     defaultState: 'on',
@@ -226,7 +220,6 @@ export const FEATURES = [
     key: 'firstWeek',
     label: 'هفتهٔ اول من',
     hint: 'فهرست کوتاه کارهای روزهای اول برای همکارانی که در ۳۰ روز اخیر به‌عنوان همکار جدید معرفی شده‌اند؛ مدیر می‌تواند مرحله‌های خودش را هم اضافه کند.',
-    tabs: [],
     cards: [],
     notificationTypes: [],
     defaultState: 'on',
@@ -238,7 +231,6 @@ export const FEATURES = [
     key: 'pushNotifications',
     label: 'اعلان روی گوشی و کامپیوتر',
     hint: 'اعلان‌های پرتال، علاوه بر زنگوله، مثل پیام‌رسان‌ها روی گوشی و ویندوز همکاران هم می‌آید؛ هر کس یک بار اجازه می‌دهد و هر نوع را خواست خاموش می‌کند. سرور باید به اینترنت راه داشته باشد.',
-    tabs: [],
     cards: [],
     notificationTypes: [],
     defaultState: 'preview',
@@ -251,7 +243,6 @@ export const FEATURES = [
     key: 'recognition',
     label: 'سپاس',
     hint: 'قدردانی همکاران از هم با «سکهٔ سپاس»: هر نفر اول هر ماه شمسی سهمیه‌ای سکه می‌گیرد که فقط همراه یک پیام تشکر می‌تواند ببخشد. ماندهٔ سهمیه آخر ماه می‌سوزد و سکه‌های دریافتی می‌ماند. دیوار سپاس عدد سکه را نشان نمی‌دهد و رتبه‌بندی ندارد.',
-    tabs: ['thanks'],
     cards: ['thanks'],
     notificationTypes: ['recognition'],
     defaultState: 'off',
@@ -264,7 +255,6 @@ export const FEATURES = [
     key: 'recruitment',
     label: 'جذب و استخدام',
     hint: 'درخواست نیرو (F-HR-010) با گردش تأیید الکترونیکی: مسئول واحد، معاونت (برای واحدهای زیر نظر یک معاونت)، مدیر منابع انسانی و مدیرعامل یا قائم‌مقام. فقط مدیران و کسانی که در یک درخواست نقش دارند این بخش را می‌بینند. معاونت‌ها و تأییدکننده‌ها در «تنظیمات جذب» تعیین می‌شوند.',
-    tabs: ['recruitment'],
     cards: [],
     notificationTypes: ['recruitment'],
     defaultState: 'preview',
@@ -277,7 +267,6 @@ export const FEATURES = [
     key: 'hrServices',
     label: 'اداری و منابع انسانی',
     hint: 'فرم‌های اداری با تأیید الکترونیکی: مساعدهٔ حقوق (F-FI-006) با فهرست مساعده برای مالی (F-FI-007)، و مأموریت برون‌شهری با مساعدهٔ مأموریت (F-HR-009). هر کس درخواست‌های خودش را دنبال می‌کند و تأییدکننده‌ها کارتابل دارند. تأییدکننده‌ها در «ساختار سازمانی» تعیین می‌شوند.',
-    tabs: ['hr'],
     cards: [],
     notificationTypes: ['hr'],
     defaultState: 'preview',
@@ -302,11 +291,11 @@ export const switchable = (key: FeatureKey) => groupMembers(key).length === 0;
 /** The page a part belongs to: its own, or its section's. */
 export function featureTab(key: FeatureKey): string | undefined {
   const info = featureInfo(key);
-  return info.tabs[0] ?? (info.group && isFeatureKey(info.group) ? featureInfo(info.group).tabs[0] : undefined);
+  return modulesOf(key)[0] ?? (info.group && isFeatureKey(info.group) ? modulesOf(info.group)[0] : undefined);
 }
 
 /** The parts a page (tab), dashboard card or notification type belongs to. */
-export const featureOfTab = (tab: string) => FEATURES.find((f) => (f.tabs as readonly string[]).includes(tab))?.key;
+export const featureOfTab = moduleFeature;
 export const featureOfCard = (card: string) => FEATURES.find((f) => (f.cards as readonly string[]).includes(card))?.key;
 export const featureOfNotification = (type: string) =>
   FEATURES.find((f) => (f.notificationTypes as readonly string[]).includes(type))?.key;

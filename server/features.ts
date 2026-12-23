@@ -1,6 +1,7 @@
 import { eq } from 'drizzle-orm';
 import type { NextFunction, Request, Response } from 'express';
 import { type AuthedRequest, can } from './auth.js';
+import { EMPTY_INBOX } from '../shared/inbox.js';
 import type { Permission } from '../shared/permissions.js';
 import { db } from './db/index.js';
 import { settings } from './db/schema.js';
@@ -56,6 +57,8 @@ const FEATURE_ROUTES: {
     owner: { permission: 'mood.manage', pattern: /^\/moods\/questions(\/[^/]+)?$/ },
   },
   { key: 'todos', pattern: /^\/todos(\/|$)/, emptyReads: { '/todos': [], '/todos/archive': [] } },
+  // The summary's settings stay in reach before the part is switched on.
+  { key: 'myWork', pattern: /^\/inbox(\/|$)/, emptyReads: { '/inbox': EMPTY_INBOX }, owner: { permission: 'settings.manage', pattern: /^\/inbox\/settings$/ } },
   { key: 'tasks', pattern: /^\/tasks(\/|$)/, emptyReads: { '/tasks': { mine: [], given: [], recipients: [] } } },
   // Its settings and the import stay in reach of the person in charge, so they can be ready before it is switched on.
   {

@@ -1,16 +1,17 @@
-import React, { lazy, Suspense, useState } from 'react';
+import React, { Suspense, useState } from 'react';
 import { AlertCircle, Loader2, LogIn } from 'lucide-react';
 import { Toaster } from 'react-hot-toast';
 import { PortalProvider, usePortal } from './context/PortalContext';
 import { Header } from './components/Header';
 import { Navigation } from './components/Navigation';
 import { MobileBottomBar } from './components/common/MobileBottomBar';
+import { GroupBar } from './components/menu/GroupBar';
+import { PhoneBar } from './components/menu/PhoneBar';
 import { Setup } from './components/Setup';
 import { LoginModal, LoginPage } from './components/LoginPage';
 import { ForcePasswordChangePage } from './components/ChangePasswordModal';
 import { CompleteProfilePage } from './components/CompleteProfilePage';
-import { DashboardModule } from './components/dashboard/DashboardModule';
-import { ErrorBoundary, loadModule } from './components/common/ErrorBoundary';
+import { ErrorBoundary } from './components/common/ErrorBoundary';
 import { UpdateNotice } from './components/common/UpdateNotice';
 import { SiteBanner } from './components/common/SiteBanner';
 import { PushPrompt } from './components/notifications/DevicePush';
@@ -19,41 +20,12 @@ import { VersionInfo } from './components/common/VersionInfo';
 import { currentJalaliYear, toPersianDigits } from './lib/jalali';
 import { useTabBadge } from './lib/tabBadge';
 import { tabOn } from './lib/features';
+import { mayOpen, moduleInfo, type ModuleId } from '../shared/modules';
+import { MODULE_PAGES } from './modulePages';
 import { KudosListener } from './components/online/KudosListener';
 import { ThanksHost } from './components/thanks/ThanksHost';
 import { useAppearance } from './lib/appearance';
 import { useToastLimit } from './lib/toastLimit';
-
-// Secondary modules load on demand to keep the first download small.
-const named = <T,>(loader: () => Promise<T>, key: keyof T) =>
-  lazy(() => loadModule(loader)().then((m) => ({ default: m[key] as unknown as React.ComponentType })));
-
-const PollsModule = named(() => import('./components/polls/PollsModule'), 'PollsModule');
-const ColleaguesDirectory = named(() => import('./components/colleagues/ColleaguesDirectory'), 'ColleaguesDirectory');
-const OrgChartModule = named(() => import('./components/colleagues/OrgChartModule'), 'OrgChartModule');
-const GlobalSearchModule = named(() => import('./components/search/GlobalSearchModule'), 'GlobalSearchModule');
-const NewsModule = named(() => import('./components/news/NewsModule'), 'NewsModule');
-const DocumentsModule = named(() => import('./components/documents/DocumentsModule'), 'DocumentsModule');
-const GuidesModule = named(() => import('./components/guides/GuidesModule'), 'GuidesModule');
-const DepartmentsModule = named(() => import('./components/departments/DepartmentsModule'), 'DepartmentsModule');
-const TrainingModule = named(() => import('./components/training/TrainingModule'), 'TrainingModule');
-const CalendarModule = named(() => import('./components/calendar/CalendarModule'), 'CalendarModule');
-const NotificationsInbox = named(() => import('./components/notifications/NotificationsInbox'), 'NotificationsInbox');
-const SystemsModule = named(() => import('./components/systems/SystemsModule'), 'SystemsModule');
-const ReportsModule = named(() => import('./components/reports/ReportsModule'), 'ReportsModule');
-const PeopleManagement = named(() => import('./components/colleagues/PeopleManagement'), 'PeopleManagement');
-const AdminSettingsModule = named(() => import('./components/admin/AdminSettingsModule'), 'AdminSettingsModule');
-const AuditLogModule = named(() => import('./components/admin/AuditLogModule'), 'AuditLogModule');
-const SuggestionsModule = named(() => import('./components/suggestions/SuggestionsModule'), 'SuggestionsModule');
-const TodosPage = named(() => import('./components/todos/TodosPage'), 'TodosPage');
-const TasksPage = named(() => import('./components/tasks/TasksPage'), 'TasksPage');
-const RecruitmentPage = named(() => import('./components/recruitment/RecruitmentPage'), 'RecruitmentPage');
-const HrPage = named(() => import('./components/hr/HrPage'), 'HrPage');
-const MeetingsPage = named(() => import('./components/meetings/MeetingsPage'), 'MeetingsPage');
-const EventPage = named(() => import('./components/event/EventPage'), 'EventPage');
-const ThanksPage = named(() => import('./components/thanks/ThanksPage'), 'ThanksPage');
-const ProgrammePage = named(() => import('./components/thanks/ProgrammePage'), 'ProgrammePage');
-const DayProgrammePage = named(() => import('./components/daystart/DayProgrammePage'), 'DayProgrammePage');
 
 const FullScreenLoader: React.FC<{ text: string }> = ({ text }) => (
   <div className="min-h-screen bg-page flex flex-col items-center justify-center gap-4" role="status">
@@ -106,6 +78,18 @@ const NotAvailable: React.FC = () => {
   );
 };
 
+/** The page itself, for whoever may open it (shared/modules.ts); a visitor is asked to sign in. */
+const ModulePage: React.FC<{ id: ModuleId }> = ({ id }) => {
+  const { isGuest, isAdmin, can, appSettings } = usePortal();
+  if (!mayOpen(id, { isGuest, isAdmin, can, guestDirectory: Boolean(appSettings?.guestDirectory) })) {
+    const { access, guestNote } = moduleInfo(id);
+    if (isGuest && access === 'directory') return <LoginRequired message="دفتر تلفن و اطلاعات همکاران فقط برای کاربران واردشده نمایش داده می‌شود." />;
+    return isGuest && guestNote ? <LoginRequired message={guestNote} /> : <NotAvailable />;
+  }
+  const Page = MODULE_PAGES[id];
+  return <Page />;
+};
+
 /** Reminds guests they are reading in view-only mode. */
 const GuestBanner: React.FC = () => {
   const { requestLogin } = usePortal();
@@ -122,8 +106,10 @@ const GuestBanner: React.FC = () => {
 };
 
 const MainContent: React.FC = () => {
-  const { activeTab, isSetupComplete, authChecked, currentUser, isGuest, appSettings, isLoading, error, can, isAdmin, notifications, featureOn } = usePortal();
+  const { activeTab, isSetupComplete, authChecked, currentUser, isGuest, appSettings, isLoading, error, notifications, featureOn } = usePortal();
   const [isMobileNavOpen, setIsMobileNavOpen] = useState(false);
+  // «منوی تازه»: fixed groups on a computer and five places at the bottom of a phone, in place of the old bars.
+  const groupedMenu = featureOn('myWork');
   useTabBadge(notifications.filter((n) => !n.isRead).length);
 
   if (!authChecked) return <FullScreenLoader text="در حال اتصال به پرتال..." />;
@@ -143,17 +129,14 @@ const MainContent: React.FC = () => {
   if (isLoading && !appSettings) return <FullScreenLoader text="در حال دریافت اطلاعات پرتال..." />;
   if (error) return <ErrorScreen message={error} />;
 
-  const directoryHidden = isGuest && !appSettings?.guestDirectory;
-  const directoryNotice = 'دفتر تلفن و اطلاعات همکاران فقط برای کاربران واردشده نمایش داده می‌شود.';
-
   return (
     <div className="min-h-screen bg-page text-ink flex flex-col font-sans pb-16 lg:pb-0" dir="rtl">
       <a href="#main" className="sr-only focus:not-sr-only focus:absolute focus:top-2 focus:right-2 focus:z-50 bg-white px-3 py-2 rounded-lg shadow">
         پرش به محتوای اصلی
       </a>
 
-      <Header onToggleMobileNav={() => setIsMobileNavOpen(!isMobileNavOpen)} isMobileNavOpen={isMobileNavOpen} />
-      <Navigation isMobileNavOpen={isMobileNavOpen} onCloseMobileNav={() => setIsMobileNavOpen(false)} />
+      <Header onToggleMobileNav={groupedMenu ? undefined : () => setIsMobileNavOpen(!isMobileNavOpen)} isMobileNavOpen={isMobileNavOpen} />
+      {groupedMenu ? <GroupBar /> : <Navigation isMobileNavOpen={isMobileNavOpen} onCloseMobileNav={() => setIsMobileNavOpen(false)} />}
       {isGuest && <GuestBanner />}
       <SiteBanner />
       <PushPrompt />
@@ -164,41 +147,7 @@ const MainContent: React.FC = () => {
             {tabOn(appSettings, activeTab) ? (
               // Each part of the portal fades in softly when you move to it.
               <div key={activeTab} className="page-enter">
-                {activeTab === 'dashboard' && <DashboardModule />}
-                {activeTab === 'polls' && <PollsModule />}
-                {activeTab === 'colleagues' && (directoryHidden ? <LoginRequired message={directoryNotice} /> : <ColleaguesDirectory />)}
-                {activeTab === 'orgchart' && (directoryHidden ? <LoginRequired message={directoryNotice} /> : <OrgChartModule />)}
-                {activeTab === 'departments' && (directoryHidden ? <LoginRequired message={directoryNotice} /> : <DepartmentsModule />)}
-                {activeTab === 'search' && <GlobalSearchModule />}
-                {activeTab === 'news' && <NewsModule />}
-                {activeTab === 'documents' && <DocumentsModule />}
-                {activeTab === 'guides' && <GuidesModule />}
-                {activeTab === 'training' && <TrainingModule />}
-                {activeTab === 'calendar' && <CalendarModule />}
-                {activeTab === 'notifications' &&
-                  (isGuest ? <LoginRequired message="برای دیدن اعلان‌های خود وارد حساب کاربری شوید." /> : <NotificationsInbox />)}
-                {activeTab === 'suggestions' &&
-                  (isGuest ? <LoginRequired message="برای فرستادن انتقاد یا پیشنهاد وارد حساب کاربری شوید." /> : <SuggestionsModule />)}
-                {activeTab === 'todos' &&
-                  (isGuest ? <LoginRequired message="برای دیدن یادداشت‌های خود وارد حساب کاربری شوید." /> : <TodosPage />)}
-                {activeTab === 'tasks' &&
-                  (isGuest ? <LoginRequired message="برای دیدن کارهای ارجاعی وارد حساب کاربری شوید." /> : <TasksPage />)}
-                {activeTab === 'recruitment' &&
-                  (isGuest ? <LoginRequired message="برای دیدن بخش جذب و استخدام وارد حساب کاربری شوید." /> : <RecruitmentPage />)}
-                {activeTab === 'hr' &&
-                  (isGuest ? <LoginRequired message="برای فرستادن درخواست مساعده یا مأموریت وارد حساب کاربری شوید." /> : <HrPage />)}
-                {activeTab === 'meetings' &&
-                  (isGuest ? <LoginRequired message="برای دیدن صورت‌جلسات و اقدام‌های خود وارد حساب کاربری شوید." /> : <MeetingsPage />)}
-                {activeTab === 'thanks' &&
-                  (isGuest ? <LoginRequired message="برای دیدن قدردانی‌های خود وارد حساب کاربری شوید." /> : <ThanksPage />)}
-                {activeTab === 'systems' && <SystemsModule />}
-                {activeTab === 'event' && <EventPage />}
-                {activeTab === 'reports' && can('reports.view') && <ReportsModule />}
-                {activeTab === 'people' && can('users.manage') && <PeopleManagement />}
-                {activeTab === 'admin' && (isAdmin || can('settings.manage')) && <AdminSettingsModule />}
-                {activeTab === 'audit' && isAdmin && <AuditLogModule />}
-                {activeTab === 'thanks-admin' && can('recognition.manage') && <ProgrammePage />}
-                {activeTab === 'day-admin' && can('mood.manage') && <DayProgrammePage />}
+                <ModulePage id={activeTab} />
               </div>
             ) : (
               <NotAvailable />
@@ -207,7 +156,7 @@ const MainContent: React.FC = () => {
         </ErrorBoundary>
       </main>
 
-      <MobileBottomBar />
+      {groupedMenu ? <PhoneBar /> : <MobileBottomBar />}
       {currentUser && featureOn('onlineColleagues') && <KudosListener emojis={appSettings?.kudosEmojis ?? []} />}
       {currentUser && featureOn('recognition') && <ThanksHost userId={currentUser.id} />}
       {isGuest && <LoginModal />}

@@ -1,4 +1,5 @@
 import { expect, test, type Browser } from '@playwright/test';
+import { workRow } from './menu';
 
 const TITLE = 'جلسهٔ هماهنگی فروش';
 
@@ -49,10 +50,10 @@ test.describe('calendar events with an audience and attendance', () => {
     await expect(inbox).toContainText(`${TITLE}، `);
     await expect(inbox).toContainText('ساعت ۱۰:۰۰ تا ۱۱:۳۰، اتاق جلسات — شرکت می‌کنید؟');
 
-    await page.goto('/#dashboard');
-    const tasks = page.getByRole('region', { name: 'منتظر اقدام شما', exact: true });
-    await expect(tasks).toContainText('شرکت می‌کنید؟');
-    await tasks.getByRole('button', { name: new RegExp(TITLE) }).click();
+    await page.goto('/#work');
+    const row = workRow(page, TITLE);
+    await expect(row).toContainText('اعلام حضور در رویداد');
+    await row.getByRole('button', { name: `جزئیات: ${TITLE}` }).click();
     const details = page.getByRole('dialog', { name: TITLE });
     await expect(details).toContainText('شما شرکت می‌کنید؟');
     await details.getByRole('button', { name: 'شرکت می‌کنم' }).click();

@@ -1,4 +1,5 @@
 import { expect, test, type Browser } from '@playwright/test';
+import { openFromWork } from './menu';
 
 const TITLE = 'آیین‌نامهٔ تخفیف فروش';
 
@@ -38,8 +39,7 @@ test.describe('mandatory documents', () => {
 
   test('the employee confirms it from “my tasks”', async ({ browser }) => {
     const { context, page } = await asRole(browser, 'employee');
-    await page.goto('/#dashboard');
-    await page.getByRole('region', { name: 'منتظر اقدام شما', exact: true }).getByRole('button', { name: new RegExp(TITLE) }).click();
+    await openFromWork(page, TITLE);
     const card = page.getByRole('listitem').filter({ hasText: TITLE });
     await card.getByRole('button', { name: 'مطالعه کردم و رعایت می‌کنم' }).click();
     await expect(card).toContainText('تأیید کرده‌اید');

@@ -38,7 +38,7 @@ export const PersonalTodosCard: React.FC = () => {
 
   const today = todayJalali();
   // Work colleagues handed over shows above the notes (see AssignedTasksStrip); the empty state then shrinks.
-  const hasAssigned = featureOn('tasks') && tasks.mine.some((t) => taskOpen(t.status));
+  const hasAssigned = !featureOn('myWork') && featureOn('tasks') && tasks.mine.some((t) => taskOpen(t.status));
   const open = todos.filter((t) => !t.doneAt);
   // Only what was ticked off today; earlier days are on the «یادداشت‌های من» page until archived.
   const done = todos.filter((t) => t.doneAt && toJalali(t.doneAt) === today).sort((a, b) => b.doneAt!.localeCompare(a.doneAt!));
@@ -135,8 +135,13 @@ export const PersonalTodosCard: React.FC = () => {
         </form>
       )}
 
-      <AssignedTasksStrip />
-      <MeetingActionsStrip />
+      {/* With «کار من» on, both are in its card; here are only the person's own notes. */}
+      {!featureOn('myWork') && (
+        <>
+          <AssignedTasksStrip />
+          <MeetingActionsStrip />
+        </>
+      )}
 
       {!isLoaded('todos') ? (
         <SkeletonRows rows={3} />

@@ -16,6 +16,8 @@ import { DashboardLayoutModal } from './DashboardLayoutModal';
 import { dashboardOrder, DASHBOARD_LAYOUT, type DashboardCardKey } from '../../../shared/dashboard';
 import { MobileFold } from './MobileFold';
 import { MyTasksCard } from './MyTasksCard';
+import { InboxCard } from '../work/InboxCard';
+import { PinnedPages } from './PinnedPages';
 import { MyPostsCard } from '../recruitment/MyPostsCard';
 import { MyOnboardingCard } from '../recruitment/MyOnboardingCard';
 import { HrDashboardCard } from '../hr/HrDashboardCard';
@@ -55,7 +57,10 @@ export const DashboardModule: React.FC = () => {
   const [arranging, setArranging] = useState(false);
   // The person's own order of the cards: one column on a phone, and the same order inside each part
   // of the page on a computer (see shared/dashboard.ts). Fixed banners come before them (order 1-2).
-  const cardOrder = dashboardOrder(appSettings?.dashboardOrder ?? [], appSettings?.dashboardDefaultOrder ?? []);
+  // With «کار من» on, what waits on the person comes first on a phone, until someone chose another order.
+  const inboxOn = Boolean(currentUser) && featureOn('myWork');
+  const defaultOrder = appSettings?.dashboardDefaultOrder ?? [];
+  const cardOrder = dashboardOrder(appSettings?.dashboardOrder ?? [], inboxOn && defaultOrder.length === 0 ? ['myTasks'] : defaultOrder);
   const place = (id: DashboardCardKey): React.CSSProperties => ({ order: 10 + cardOrder.indexOf(id) });
   const canArrange = Boolean(currentUser) && featureOn('dashboardLayout');
   // With «شروع روز» on, the day's mood is part of the welcome and has no card to put in order.
@@ -78,6 +83,13 @@ export const DashboardModule: React.FC = () => {
     <div className="flex flex-col gap-6 [&>*:empty]:hidden">
       {/* Greeting for the time of day, today's date and one line about the person's day */}
       <WelcomeHero canArrange={canArrange} onArrange={() => setArranging(true)} mood={on('mood') && !isGuest && dayStart} />
+
+      {/* The pages this person goes to most, one tap away */}
+      {inboxOn && (
+        <div className="order-1">
+          <PinnedPages />
+        </div>
+      )}
 
       {/* «هفتهٔ من»: the colleague's own last week, on the first visit of a new week until they close it */}
       {on('mood') && !isGuest && dayStart && (
@@ -327,7 +339,7 @@ export const DashboardModule: React.FC = () => {
 
           {on('myTasks') && !isGuest && (
             <div style={place('myTasks')}>
-              <MyTasksCard />
+              {inboxOn ? <InboxCard /> : <MyTasksCard />}
             </div>
           )}
 
