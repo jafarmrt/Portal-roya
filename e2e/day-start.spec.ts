@@ -88,6 +88,8 @@ test.describe('with real answers to the day’s mood', () => {
       await expect(card(page)).toContainText('حال امروزتان؟');
       await expect(card(page)).toContainText('محرمانه؛ مدیران فقط آمار کلی را می‌بینند.');
       const systems = page.getByRole('region', { name: 'سامانه‌های سازمان' });
+      // Measured once everything above it has arrived, so only the answer can move it.
+      await page.waitForLoadState('networkidle');
       const asked = await card(page).boundingBox();
       const before = await systems.boundingBox();
       expect(asked!.y + asked!.height).toBeLessThan(before!.y);
