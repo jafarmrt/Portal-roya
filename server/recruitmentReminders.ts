@@ -13,7 +13,7 @@ import { loadRecruitmentSettings, shorten, titleOf } from './routes/recruitment.
 // The reminders of the stages after the staffing request: on a working morning, whoever something has waited
 // on for as many working days as the settings say is reminded, and again every as many days after.
 
-const ABOUT: Record<WaitingKind, { title: string; what: (w: Waiting, count: number) => string }> = {
+export const ABOUT: Record<WaitingKind, { title: string; what: (w: Waiting, count: number) => string }> = {
   plan: { title: 'طرح‌ریزی مسیر جذب منتظر تأیید شما است', what: (w) => `طرح‌ریزی ${titleOf(w.request!)}` },
   minutes: { title: 'صورتجلسهٔ کمیته منتظر تأیید شما است', what: (w) => `صورتجلسهٔ جلسهٔ ${toPersianDigits(w.name)}` },
   review: { title: 'رزومه‌ها منتظر نظر شما است', what: (w, count) => `${toPersianDigits(count)} رزومه برای ${titleOf(w.request!)}` },
@@ -27,13 +27,14 @@ const ABOUT: Record<WaitingKind, { title: string; what: (w: Waiting, count: numb
   interview: { title: 'نتیجهٔ مصاحبه منتظر شما است', what: (w) => `نتیجهٔ مصاحبهٔ ${shorten(w.name, 40)} برای ${titleOf(w.request!)}` },
 };
 
-const linkOf = (w: Waiting) =>
+/** Where a waiting item opens in «جذب و استخدام». */
+export const linkOf = (w: Waiting) =>
   w.kind === 'interview' ? 'interviews' : w.kind === 'minutes' ? 'committees' : w.request ? w.request.id : `onboarding-${w.id}`;
 
 /** A record that is edited while it waits still counts from the day it was sent, as its history says. */
 const SENT_BY = { review: ['application', 'sent'], decision: ['application', 'to_decision'], probationDecision: ['onboarding', 'review_sent'] } as const;
 
-async function sentAt(items: Waiting[]) {
+export async function sentAt(items: Waiting[]) {
   const map = new Map<string, Date>();
   for (const [kind, [recordType, action]] of Object.entries(SENT_BY)) {
     const ids = items.filter((w) => w.kind === kind).map((w) => w.id);

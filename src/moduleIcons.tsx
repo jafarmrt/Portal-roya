@@ -14,6 +14,7 @@ import {
   LayoutDashboard,
   LayoutGrid,
   LifeBuoy,
+  ListChecks,
   type LucideIcon,
   MessageSquareText,
   Network,
@@ -33,6 +34,7 @@ import type { ModuleId } from '../shared/modules';
 /** The icon of every page (shared/modules.ts), the same wherever it is named. */
 export const MODULE_ICONS: Record<ModuleId, LucideIcon> = {
   dashboard: LayoutDashboard,
+  work: ListChecks,
   tasks: ClipboardList,
   meetings: ScrollText,
   todos: NotebookPen,

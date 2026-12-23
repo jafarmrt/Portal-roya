@@ -73,6 +73,8 @@ export const RECRUITMENT_EVENT = 'portal:recruitment';
 export const HR_EVENT = 'portal:hr';
 /** «صورت‌جلسات» keeps its own lists (src/components/meetings/meetingsStore.ts). */
 export const MEETINGS_EVENT = 'portal:meetings';
+/** Any live signal, with the name of what changed («کار من» gathers from many parts). */
+export const LIVE_EVENT = 'portal:live';
 /** Pages spread their refetches after a live signal over this long, so they do not all ask at once. */
 const LIVE_SPREAD_MS = 800;
 // Inside or outside the company is checked again this often while the page is open (see below).
@@ -713,6 +715,7 @@ export const PortalProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     source.addEventListener('changed', (e) => {
       try {
         const { resource } = JSON.parse((e as MessageEvent).data) as { resource: string };
+        window.dispatchEvent(new CustomEvent(LIVE_EVENT, { detail: resource }));
         if (resource === 'roles' || resource === 'employees') refreshSoon('me');
         if (resource === 'presence') window.dispatchEvent(new Event(PRESENCE_EVENT));
         // «سپاس» keeps its own wallet and lists.
@@ -728,6 +731,7 @@ export const PortalProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     });
     source.addEventListener('notification', () => {
       void refresh('notifications');
+      window.dispatchEvent(new CustomEvent(LIVE_EVENT, { detail: 'notifications' }));
     });
     // The first thing on every connection, also the one made again after an update restarted the server.
     source.addEventListener('hello', (e) => {

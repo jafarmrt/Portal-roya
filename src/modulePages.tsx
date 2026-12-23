@@ -24,6 +24,7 @@ const PeopleManagement = named(() => import('./components/colleagues/PeopleManag
 const AdminSettingsModule = named(() => import('./components/admin/AdminSettingsModule'), 'AdminSettingsModule');
 const AuditLogModule = named(() => import('./components/admin/AuditLogModule'), 'AuditLogModule');
 const SuggestionsModule = named(() => import('./components/suggestions/SuggestionsModule'), 'SuggestionsModule');
+const WorkPage = named(() => import('./components/work/WorkPage'), 'WorkPage');
 const TodosPage = named(() => import('./components/todos/TodosPage'), 'TodosPage');
 const TasksPage = named(() => import('./components/tasks/TasksPage'), 'TasksPage');
 const RecruitmentPage = named(() => import('./components/recruitment/RecruitmentPage'), 'RecruitmentPage');
@@ -37,6 +38,7 @@ const DayProgrammePage = named(() => import('./components/daystart/DayProgrammeP
 /** The component of every page (shared/modules.ts). */
 export const MODULE_PAGES: Record<ModuleId, React.ComponentType> = {
   dashboard: DashboardModule,
+  work: WorkPage,
   tasks: TasksPage,
   meetings: MeetingsPage,
   todos: TodosPage,

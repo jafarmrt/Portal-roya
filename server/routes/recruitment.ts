@@ -207,7 +207,7 @@ export async function reviewDepartments(access: Access) {
 }
 
 /** HR's drafts of onboarding plans, and those the CEO sent back. */
-async function draftsWaiting(access: Access) {
+export async function draftsWaiting(access: Access) {
   if (!can(access.viewer, 'recruitment.manage') && !can(access.viewer, 'recruitment.view')) return 0;
   const rows = await db.select({ id: onboardingPlans.id }).from(onboardingPlans).where(inArray(onboardingPlans.status, ['draft', 'returned']));
   return rows.length;
@@ -254,7 +254,7 @@ type PathRow = Pick<
 const UNSENT = { status: 'pending', grade: null, steps: [], stepIndex: 0, stepApprovedBy: [], signatures: {} } satisfies Partial<PathRow>;
 
 /** A request as the engine reads it. */
-function shapeOf(r: PathRow): Placed {
+export function shapeOf(r: PathRow): Placed {
   // Who approved the last step before v3.38.0, where every approver must.
   const before = Object.fromEntries(r.stepApprovedBy.map((id) => [id, { id, name: '', position: '', at: '', comment: '' }]));
   return {
@@ -274,7 +274,7 @@ function shapeOf(r: PathRow): Placed {
 const currentStep = (access: Pick<Access, 'engine'>, r: RequestRow) => currentDef(access.engine, shapeOf(r));
 
 /** Who the request waits on now: those of its step who have not approved it yet, or its requester. */
-const waitingOn = (access: Pick<Access, 'engine'>, r: RequestRow) => engineWaitsOn(access.engine, shapeOf(r));
+export const waitingOn = (access: Pick<Access, 'engine'>, r: RequestRow) => engineWaitsOn(access.engine, shapeOf(r));
 
 export function serialize(r: RequestRow, access: Access, people: People, now = new Date()) {
   const { engine } = access;

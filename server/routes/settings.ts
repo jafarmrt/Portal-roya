@@ -396,6 +396,7 @@ const FEATURE_RESOURCES: Record<FeatureKey, ResourceName[]> = {
   mood: ['moods'],
   dayStart: [],
   todos: ['todos', 'notifications'],
+  myWork: ['notifications'],
   tasks: ['tasks', 'notifications'],
   specialEvents: ['special_event', 'notifications'],
   occasionThemes: [],

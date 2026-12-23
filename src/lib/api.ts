@@ -16,6 +16,9 @@ export function setUnauthorizedHandler(handler: (() => void) | null) {
   onUnauthorized = handler;
 }
 
+/** Told after anything this page saved on the server, with the address; «کار من» reads its list again then. */
+export const SAVED_EVENT = 'portal:saved';
+
 async function request<T>(method: string, url: string, body?: unknown): Promise<T> {
   let res: Response;
   try {
@@ -36,6 +39,7 @@ async function request<T>(method: string, url: string, body?: unknown): Promise<
     const fallback = res.status >= 502 && res.status <= 504 ? 'سرور پرتال در دسترس نیست یا در حال راه‌اندازی دوباره است. چند لحظه بعد دوباره تلاش کنید.' : 'خطای ناشناخته در سرور.';
     throw new ApiError(res.status, data?.error || fallback, data?.code);
   }
+  if (method !== 'GET') window.dispatchEvent(new CustomEvent(SAVED_EVENT, { detail: url }));
   return data as T;
 }
 

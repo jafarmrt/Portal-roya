@@ -27,6 +27,7 @@ import { reportsRouter } from './routes/reports.js';
 import { auditRouter } from './routes/audit.js';
 import { suggestionsRouter } from './routes/suggestions.js';
 import { todosRouter } from './routes/todos.js';
+import { inboxRouter } from './routes/inbox.js';
 import { tasksRouter } from './routes/tasks.js';
 import { meetingsRouter } from './routes/meetings.js';
 import { recruitmentRouter } from './routes/recruitment.js';
@@ -129,6 +130,7 @@ export function createApp() {
   api.use(suggestionsRouter);
   api.use(todosRouter);
   api.use(tasksRouter);
+  api.use(inboxRouter);
   api.use(meetingsRouter);
   api.use(recruitmentRouter);
   api.use(hrRouter);
