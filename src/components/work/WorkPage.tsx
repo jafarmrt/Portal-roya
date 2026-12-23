@@ -113,7 +113,7 @@ export const WorkPage: React.FC = () => {
           </button>
         )}
         {settings && (
-          <button type="button" onClick={() => setActiveTab('work', 'settings')} className={secondaryButtonClass} aria-label="تنظیم خلاصهٔ صبح" title="تنظیم خلاصهٔ صبح">
+          <button type="button" onClick={() => setActiveTab('work', 'settings')} className={secondaryButtonClass} aria-label="تنظیم «کار من»" title="تنظیم «کار من»">
             <Settings2 className="w-4 h-4" />
           </button>
         )}

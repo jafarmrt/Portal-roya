@@ -61,9 +61,9 @@ test.describe('«کار من»', () => {
     await expect(page).toHaveURL(/#work\/requests$/);
   });
 
-  test('the morning summary is set from the page itself', async ({ page }) => {
+  test('its settings are opened from the page itself', async ({ page }) => {
     await page.goto('/#work');
-    await page.getByRole('button', { name: 'تنظیم خلاصهٔ صبح' }).click();
+    await page.getByRole('button', { name: 'تنظیم «کار من»' }).click();
     const form = page.getByRole('dialog');
     await expect(form).toBeVisible();
     await page.keyboard.press('Escape');

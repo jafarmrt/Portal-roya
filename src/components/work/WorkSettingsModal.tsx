@@ -1,13 +1,13 @@
 import React, { useEffect, useState } from 'react';
 import toast from 'react-hot-toast';
-import { Sunrise } from 'lucide-react';
+import { Settings2 } from 'lucide-react';
 import type { WorkSettings } from '../../../shared/inbox';
 import { api, errorMessage } from '../../lib/api';
 import { toPersianDigits } from '../../lib/jalali';
 import { inputClass, labelClass, Modal, primaryButtonClass, secondaryButtonClass } from '../common/Modal';
 import { SkeletonRows } from '../common/Placeholder';
 
-/** The morning summary for everyone: on or off, and from which hour. */
+/** For everyone: the morning summary (on or off, and from which hour), and what heads of units see. */
 export const WorkSettingsModal: React.FC<{ onClose: () => void }> = ({ onClose }) => {
   const [draft, setDraft] = useState<WorkSettings | null>(null);
   const [saving, setSaving] = useState(false);
@@ -27,7 +27,7 @@ export const WorkSettingsModal: React.FC<{ onClose: () => void }> = ({ onClose }
     setSaving(true);
     try {
       await api.put('/api/inbox/settings', draft);
-      toast.success('خلاصهٔ صبح ذخیره شد.');
+      toast.success('تنظیم «کار من» ذخیره شد.');
       onClose();
     } catch (err) {
       toast.error(errorMessage(err));
@@ -36,9 +36,9 @@ export const WorkSettingsModal: React.FC<{ onClose: () => void }> = ({ onClose }
   };
   return (
     <Modal
-      title="خلاصهٔ صبح"
-      subtitle="یک اعلان در روزهای کاری که می‌گوید چند مورد منتظر هر همکار است؛ به کسی که چیزی منتظرش نیست فرستاده نمی‌شود."
-      icon={<Sunrise className="w-5 h-5" />}
+      title="تنظیم «کار من»"
+      subtitle="برای همهٔ همکارانی که «کار من» برایشان روشن است."
+      icon={<Settings2 className="w-5 h-5" />}
       onClose={onClose}
       size="md"
       footer={
@@ -56,6 +56,7 @@ export const WorkSettingsModal: React.FC<{ onClose: () => void }> = ({ onClose }
         <SkeletonRows rows={2} />
       ) : (
         <div className="space-y-4">
+          <p className="text-xs text-muted leading-relaxed">خلاصهٔ صبح یک اعلان در روزهای کاری است که می‌گوید چند مورد منتظر هر همکار است. به کسی که چیزی منتظرش نیست فرستاده نمی‌شود.</p>
           <label className="flex items-center gap-2 text-sm font-bold text-ink cursor-pointer">
             <input type="checkbox" checked={draft.digest} onChange={(e) => setDraft({ ...draft, digest: e.target.checked })} className="w-4 h-4 accent-red-700" />
             خلاصهٔ صبح فرستاده شود
@@ -71,6 +72,17 @@ export const WorkSettingsModal: React.FC<{ onClose: () => void }> = ({ onClose }
                 </option>
               ))}
             </select>
+          </div>
+          <div className="pt-4 border-t border-line space-y-3">
+            <label className="flex items-center gap-2 text-sm font-bold text-ink cursor-pointer">
+              <input type="checkbox" checked={draft.unitView} onChange={(e) => setDraft({ ...draft, unitView: e.target.checked })} className="w-4 h-4 accent-red-700" />
+              مدیر هر واحد و معاون آن «واحد من» را ببیند
+            </label>
+            <label className={`flex items-center gap-2 text-sm font-bold cursor-pointer ${draft.unitView ? 'text-ink' : 'text-faint'}`}>
+              <input type="checkbox" checked={draft.unitTasks} disabled={!draft.unitView} onChange={(e) => setDraft({ ...draft, unitTasks: e.target.checked })} className="w-4 h-4 accent-red-700" />
+              کارهای ارجاعی همکاران واحد هم در آن باشد
+            </label>
+            <p className="text-xs text-muted leading-relaxed">از هر کار فقط عنوان، موعد و وضعیت دیده می‌شود. یادداشت‌های شخصی و حال‌وهوا هرگز در این نما نیست.</p>
           </div>
         </div>
       )}

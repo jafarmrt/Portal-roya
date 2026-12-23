@@ -14,6 +14,7 @@ import {
   LAUNCH_NEWS_DAYS,
   switchable,
 } from '../../shared/features.js';
+import { unitSeesTasks, workSettings } from '../../shared/inbox.js';
 import { boxNames, SUGGESTION_BOXES } from '../../shared/suggestions.js';
 import { dashboardOrder } from '../../shared/dashboard.js';
 import { KUDOS_EMOJI_MAX } from '../../shared/kudos.js';
@@ -96,6 +97,8 @@ export function publicSettings(row: typeof settings.$inferSelect, viewer: Sessio
     occasionEffects: viewer?.occasionEffects ?? true,
     // The colleague's own card order, only while the switch for it is on; otherwise the default order.
     dashboardOrder: viewer && features.dashboardLayout ? viewer.dashboardOrder : [],
+    // Whether a unit's head sees the tasks handed to their colleagues («واحد من»): written where tasks are handed out.
+    unitSeesTasks: Boolean(viewer) && featureState(config, 'myWork') !== 'off' && unitSeesTasks(workSettings(row.myWork)),
     // The morning reminder of «شروع روز», for those who see it and asked for it.
     dayStartReminder: Boolean(viewer?.dayStartReminder && features.dayStart && features.mood),
     // The steps of «هفتهٔ اول من» this colleague ticked.

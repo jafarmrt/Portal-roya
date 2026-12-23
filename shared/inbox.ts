@@ -162,6 +162,9 @@ export interface WorkSettings {
 }
 export const DEFAULT_WORK_SETTINGS: WorkSettings = { digest: true, digestHour: 8, unitView: true, unitTasks: true };
 
+/** Whether the head of a unit sees the tasks handed to its colleagues. */
+export const unitSeesTasks = (s: WorkSettings) => s.unitView && s.unitTasks;
+
 export function workSettings(stored: Partial<WorkSettings> | null | undefined): WorkSettings {
   const s = { ...DEFAULT_WORK_SETTINGS, ...(stored ?? {}) };
   return { digest: Boolean(s.digest), unitView: Boolean(s.unitView), unitTasks: Boolean(s.unitTasks), digestHour: Number.isInteger(s.digestHour) && s.digestHour >= 0 && s.digestHour <= 23 ? s.digestHour : DEFAULT_WORK_SETTINGS.digestHour };

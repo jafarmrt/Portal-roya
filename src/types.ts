@@ -801,6 +801,8 @@ export interface AppSettings {
   trainingCategories: string[];
   documentCategories: string[];
   systems: ExternalSystem[];
+  /** The head of a unit sees, in «واحد من», the title and state of the tasks handed to its colleagues. */
+  unitSeesTasks?: boolean;
   /** Visitors who are not signed in may read news, polls, documents, trainings and the calendar. */
   guestAccess: boolean;
   /** Also show the staff directory (phone book, org chart, birthdays) to guests. */

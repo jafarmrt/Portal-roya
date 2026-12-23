@@ -4,7 +4,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { db, pool } from '../server/db/index';
 import { assignedTasks, inboxState, notifications } from '../server/db/schema';
 import { processInboxDigest } from '../server/routes/inbox';
-import { type Inbox, inboxGroup, sortInbox, workSettings } from '../shared/inbox';
+import { type Inbox, inboxGroup, sortInbox, type UnitWork, workSettings } from '../shared/inbox';
 import { toJalali } from '../shared/jalali';
 import { app, createEmployee, resetDatabase, setupAdmin } from './helpers';
 
@@ -31,8 +31,8 @@ describe('the order of «کار من»', () => {
     expect(sorted.map((r) => r.key)).toEqual(['late', 'now', 'week', 'old', 'new']);
   });
   it('fills in the settings of the summary', () => {
-    expect(workSettings(null)).toEqual({ digest: true, digestHour: 8 });
-    expect(workSettings({ digest: false, digestHour: 99 })).toEqual({ digest: false, digestHour: 8 });
+    expect(workSettings(null)).toEqual({ digest: true, digestHour: 8, unitView: true, unitTasks: true });
+    expect(workSettings({ digest: false, digestHour: 99, unitTasks: false })).toEqual({ digest: false, digestHour: 8, unitView: true, unitTasks: false });
   });
 });
 
@@ -74,8 +74,8 @@ describe('«کار من»', () => {
 
   it('is the signed-in person’s own, and empty while it is not switched on for them', async () => {
     await request(app).get('/api/inbox').expect(401);
-    expect(await inboxOf(outsider)).toEqual({ waiting: [], given: [], requests: [], missing: [] });
-    expect(await inboxOf(seller)).toEqual({ waiting: [], given: [], requests: [], missing: [] });
+    expect(await inboxOf(outsider)).toEqual({ waiting: [], given: [], requests: [], missing: [], units: [] });
+    expect(await inboxOf(seller)).toEqual({ waiting: [], given: [], requests: [], missing: [], units: [] });
   });
 
   it('lists a task for the one it was given to and for the one who gave it, and is answered in the row', async () => {
@@ -186,6 +186,45 @@ describe('«کار من»', () => {
     expect((await inboxOf(hr)).waiting).toEqual([]);
   });
 
+  it('shows the head how their unit stands, and nobody else', async () => {
+    const unitOf = async (p: Person, unit = SALES) => (await p.agent.get('/api/inbox/unit').query({ unit }).expect(200)).body as UnitWork;
+    expect((await inboxOf(head)).units).toEqual([SALES]);
+    expect((await inboxOf(seller)).units).toEqual([]);
+    await seller.agent.get('/api/inbox/unit').query({ unit: SALES }).expect(403);
+    await hr.agent.get('/api/inbox/unit').query({ unit: SALES }).expect(403);
+    await head.agent.get('/api/inbox/unit').query({ unit: 'd' }).expect(403);
+
+    // A task from outside the unit: its title and state, never the note; and it does not open for the head.
+    await hr.agent.post('/api/tasks').send({ title: 'تکمیل مدارک', note: 'توضیح محرمانه', dueDate: day(3), assigneeIds: [seller.id] }).expect(201);
+    await seller.agent.post('/api/todos').send({ title: 'یادداشت شخصی', dueDate: day(1) }).expect(201);
+    const trip = (await seller.agent.post('/api/hr/requests').send({ form: 'mission', destination: 'یزد', purpose: 'بازدید', fromDate: day(0), toDate: day(1), costs: [] }).expect(201)).body;
+    let work = await unitOf(head);
+    expect(work.people).toBe(2);
+    expect(work.parts.tasks).toMatchObject([{ title: 'تکمیل مدارک', who: 'همکار ib.seller', status: 'منتظر پاسخ', detail: 'از همکار ib.hr' }]);
+    expect(work.parts.tasks![0]).not.toHaveProperty('link');
+    expect(work.parts.requests).toMatchObject([{ key: `hr:request:${trip.id}`, who: 'همکار ib.seller', status: 'منتظر شما' }]);
+    expect(work.parts.away).toEqual([]);
+    expect(JSON.stringify(work)).not.toMatch(/توضیح محرمانه|یادداشت شخصی/);
+
+    // Approved all the way: the colleague is on the trip today.
+    await answer(head, `hr:request:${trip.id}`, 'approve');
+    await answer(hr, `hr:request:${trip.id}`, 'approve');
+    work = await unitOf(head);
+    expect(work.parts.away).toMatchObject([{ who: 'همکار ib.seller', title: expect.stringContaining('یزد') }]);
+
+    const set = (s: object) => admin.put('/api/inbox/settings').send({ digest: true, digestHour: 8, unitView: true, unitTasks: true, ...s }).expect(200);
+    const told = async () => (await seller.agent.get('/api/settings').expect(200)).body.unitSeesTasks;
+    expect(await told()).toBe(true);
+    await set({ unitTasks: false });
+    expect((await unitOf(head)).parts).not.toHaveProperty('tasks');
+    expect(await told()).toBe(false);
+    await set({ unitView: false });
+    await head.agent.get('/api/inbox/unit').query({ unit: SALES }).expect(403);
+    expect((await inboxOf(head)).units).toEqual([]);
+    await set({});
+    for (const i of (await inboxOf(seller)).waiting.filter((x) => x.module === 'tasks')) await answer(seller, i.key, 'done');
+  });
+
   it('leaves out the parts that are switched off', async () => {
     await head.agent.post('/api/tasks').send({ title: 'کار تازه', dueDate: day(1), assigneeIds: [seller.id] }).expect(201);
     await admin.put('/api/settings/features/tasks').send({ state: 'off' }).expect(200);
@@ -210,7 +249,7 @@ describe('«کار من»', () => {
     expect(await digests(seller.id)).toHaveLength(1);
 
     await seller.agent.get('/api/inbox/settings').expect(403);
-    await admin.put('/api/inbox/settings').send({ digest: false, digestHour: 8 }).expect(200);
+    await admin.put('/api/inbox/settings').send({ digest: false, digestHour: 8, unitView: true, unitTasks: true }).expect(200);
     await db.update(inboxState).set({ digestDay: '1405/01/01' });
     expect(await processInboxDigest(WORKDAY)).toBe(0);
     expect((await admin.get('/api/settings').expect(200)).body).not.toHaveProperty('myWork');
