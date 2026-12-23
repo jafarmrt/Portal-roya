@@ -4,7 +4,7 @@ import { expect, test } from '@playwright/test';
 // takes an administrator to see them; this one is the test's own.
 test('the home page of the sales desk carries the target and the follow-ups', async ({ browser }) => {
   const admin = await browser.newContext({ storageState: 'e2e/.auth/admin.json' });
-  for (const key of ['salesTarget', 'crmFollowUps', 'roleHome']) {
+  for (const key of ['salesTarget', 'crmFollowUps']) {
     const { features } = await (await admin.request.get('/api/settings')).json();
     if (!features[key]) expect((await admin.request.put(`/api/settings/features/${key}`, { data: { state: 'preview' } })).ok()).toBe(true);
   }
