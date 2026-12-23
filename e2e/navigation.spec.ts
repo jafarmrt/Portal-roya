@@ -22,7 +22,7 @@ test.describe('the menu with fixed groups', () => {
     test(`fits a ${width}px screen without scrolling sideways`, async ({ page }) => {
       await page.setViewportSize({ width, height: 800 });
       await page.goto('/#dashboard');
-      const groups = [/خانه/, /کار من/, /درخواست‌ها و فرم‌ها/, /سازمان/, /دانش/, /مدیریت/];
+      const groups = [/خانه/, /کار من/, /درخواست‌ها و فرم‌ها/, /سازمان/, /دانش/, /^مدیریت/];
       let after = Infinity;
       for (const name of groups) {
         const box = (await mainMenu(page).getByRole('button', { name }).boundingBox())!;
@@ -31,7 +31,7 @@ test.describe('the menu with fixed groups', () => {
       }
       await expect(mainMenu(page).getByRole('button', { name: /بیشتر/ })).toHaveCount(0);
       await fits(page, width);
-      await mainMenu(page).getByRole('button', { name: /مدیریت/ }).click();
+      await mainMenu(page).getByRole('button', { name: /^مدیریت/ }).click();
       expect(await sideways(page)).toBe(0);
       await page.getByRole('menuitem', { name: 'تنظیمات' }).click();
       await expect(page).toHaveURL(/#admin/);

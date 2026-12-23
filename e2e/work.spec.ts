@@ -95,6 +95,16 @@ test.describe('«کار من»', () => {
     });
     expect(added.ok(), await added.text()).toBe(true);
     const { temporaryPassword, employee } = await added.json();
+    // Until they head a unit they have no desk and no «واحد من», and its address opens their own list.
+    const hers = await browser.newContext({});
+    await hers.request.post('/api/auth/login', { data: { username, password: temporaryPassword } });
+    await hers.request.post('/api/auth/change-password', { data: { currentPassword: temporaryPassword, newPassword: `${username}-Pass-123` } });
+    const own = await hers.newPage();
+    await own.goto('/#work/unit');
+    await expect(own.getByRole('tab', { name: /منتظر من/ })).toHaveAttribute('aria-selected', 'true');
+    await expect(own.getByRole('tab', { name: 'واحد من' })).toHaveCount(0);
+    await expect(mainMenu(own).getByRole('button', { name: /میز/ })).toHaveCount(0);
+
     const unit = `/api/department_pages/${encodeURIComponent('فناوری اطلاعات')}`;
     expect((await request.put(unit, { data: { headId: employee.id } })).ok()).toBe(true);
 
@@ -107,11 +117,7 @@ test.describe('«کار من»', () => {
     await form.getByRole('button', { name: 'ذخیره' }).click();
     await expect(form).toHaveCount(0);
 
-    const hers = await browser.newContext({});
-    await hers.request.post('/api/auth/login', { data: { username, password: temporaryPassword } });
-    await hers.request.post('/api/auth/change-password', { data: { currentPassword: temporaryPassword, newPassword: `${username}-Pass-123` } });
-    const own = await hers.newPage();
-    await own.goto('/#dashboard');
+    // The menu follows a new role by itself.
     await mainMenu(own).getByRole('button', { name: 'میز مدیریت' }).click();
     const desk = own.getByRole('menu', { name: 'میز مدیریت' });
     await expect(desk.getByRole('menuitem', { name: 'دفتر تلفن' })).toBeVisible();
@@ -122,13 +128,5 @@ test.describe('«کار من»', () => {
     await hers.close();
     expect((await request.put(unit, { data: { headId: null } })).ok()).toBe(true);
     await admin.close();
-
-    // A colleague who heads nothing has no such tab, and its address opens their own list.
-    const sara = await browser.newContext({ storageState: 'e2e/.auth/employee.json' });
-    const list = await sara.newPage();
-    await list.goto('/#work/unit');
-    await expect(list.getByRole('tab', { name: /منتظر من/ })).toHaveAttribute('aria-selected', 'true');
-    await expect(list.getByRole('tab', { name: 'واحد من' })).toHaveCount(0);
-    await sara.close();
   });
 });
