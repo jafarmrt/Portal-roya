@@ -5,6 +5,9 @@ import { meetings, notifications, orgAssignments, settings } from '../server/db/
 import { loadOrg } from '../server/org';
 import { tellVacancies, vacancies } from '../server/orgVacancies';
 import { suggestJob, BUILT_IN_ORG_ROLES } from '../shared/org';
+import { type CaseFormDef, CASE_FORMS } from '../shared/hrCases';
+import { formRoleIds, pathRoles } from '../shared/orgPaths';
+import { formProblems } from '../shared/processForms';
 import { toJalali } from '../shared/jalali';
 import type { Permission } from '../shared/permissions';
 import { createEmployee, resetDatabase, setupAdmin } from './helpers';
@@ -157,6 +160,21 @@ describe('content for a role', () => {
     expect(await sees(people.sara)).toBe(false);
     await admin.delete('/api/org/roles/sales-project').expect(409);
     await admin.post('/api/news').send({ ...news, targetRoles: ['no-such-role'] }).expect(400);
+  });
+});
+
+describe('roles in an approval path', () => {
+  const step = (who: string) => ({ ...CASE_FORMS.training, steps: [{ key: 'one', label: 'تأیید', signer: 'مسئول', who: [who], decisions: ['approve', 'reject'] }] }) as CaseFormDef;
+  it('may be any role of the company, by its id', async () => {
+    const offered = pathRoles((await loadOrg()).roles.values());
+    const ids = offered.map((r) => r.id);
+    expect(ids).toEqual(expect.arrayContaining(['sales-project', 'finance-expert', 'high-chair']));
+    // Those the path has words of its own for, and those held per unit, are not offered twice.
+    for (const id of ['hr-manager', 'treasury', 'unit-head', 'deputy']) expect(ids).not.toContain(id);
+    const problems = (who: string) => formProblems(step(who), { roles: offered, departments: [SALES] }).filter((p) => p.at.startsWith('step'));
+    expect(problems('role:finance-expert')).toEqual([]);
+    expect(problems('role:gone')).not.toEqual([]);
+    expect(formRoleIds(step('role:finance-expert'))).toEqual(['finance-expert']);
   });
 });
 

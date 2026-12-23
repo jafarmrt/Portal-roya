@@ -4,7 +4,7 @@ import { inputClass, labelClass, secondaryButtonClass } from '../../common/Modal
 import { toPersianDigits } from '../../../lib/jalali';
 import { isCodedForm, setsLabel } from '../../../../shared/codedForms';
 import { type CaseDecision, type CaseFormDef, type CaseStepDef, type CaseWho, formFields, groupFields } from '../../../../shared/hrCases';
-import { type FormProblem, type FormRole, newKey, newStep, PARTS_MAX, STEPS_MAX, whoChoices, whoLabel } from '../../../../shared/processForms';
+import { type FormProblem, type PathRole, newKey, newStep, PARTS_MAX, STEPS_MAX, whoChoices, whoLabel } from '../../../../shared/processForms';
 import { Check, ConditionEditor, conditionText, Labeled, Problems } from './bits';
 import { FieldsEditor } from './FieldsEditor';
 
@@ -12,7 +12,7 @@ const iconButton = 'p-1.5 rounded-lg text-muted hover:text-ink hover:bg-surface 
 const DECISIONS: Record<CaseDecision, string> = { approve: 'تأیید', return: 'برگشت', reject: 'رد' };
 
 /** Who signs: one role, or several of which any one is enough. */
-const WhoPicker: React.FC<{ id: string; label: string; value: CaseWho[]; def: CaseFormDef; roles: FormRole[]; onChange: (v: CaseWho[]) => void }> = ({ id, label, value, def, roles, onChange }) => {
+const WhoPicker: React.FC<{ id: string; label: string; value: CaseWho[]; def: CaseFormDef; roles: PathRole[]; onChange: (v: CaseWho[]) => void }> = ({ id, label, value, def, roles, onChange }) => {
   const fields = formFields(def);
   const choices = whoChoices(def, roles).filter((w) => !value.includes(w));
   return (
@@ -44,7 +44,7 @@ const WhoPicker: React.FC<{ id: string; label: string; value: CaseWho[]; def: Ca
   );
 };
 
-const StepForm: React.FC<{ step: CaseStepDef; def: CaseFormDef; roles: FormRole[]; problems: (at: string) => string[]; onChange: (s: CaseStepDef) => void }> = ({ step: s, def, roles, problems, onChange }) => {
+const StepForm: React.FC<{ step: CaseStepDef; def: CaseFormDef; roles: PathRole[]; problems: (at: string) => string[]; onChange: (s: CaseStepDef) => void }> = ({ step: s, def, roles, problems, onChange }) => {
   const id = useId();
   const set = (part: Partial<CaseStepDef>) => onChange({ ...s, ...part });
   const coded = isCodedForm(def.id);
@@ -140,7 +140,7 @@ const StepForm: React.FC<{ step: CaseStepDef; def: CaseFormDef; roles: FormRole[
 };
 
 /** The approval path: each step reads as a sentence and opens to be changed. */
-export const PathEditor: React.FC<{ def: CaseFormDef; roles: FormRole[]; problems: FormProblem[]; onChange: (steps: CaseStepDef[]) => void }> = ({ def, roles, problems, onChange }) => {
+export const PathEditor: React.FC<{ def: CaseFormDef; roles: PathRole[]; problems: FormProblem[]; onChange: (steps: CaseStepDef[]) => void }> = ({ def, roles, problems, onChange }) => {
   const [open, setOpen] = useState<string | null>(null);
   const [dragging, setDragging] = useState<string | null>(null);
   const { steps } = def;

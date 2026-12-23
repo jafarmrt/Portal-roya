@@ -4,6 +4,7 @@ import { z } from 'zod';
 import { type CaseFormDef, type CaseStepDef, type CaseWho, CASE_ROWS_MAX, CASE_FILES_MAX, CASE_ROLES } from '../../shared/hrCases.js';
 import { codedForm, isCodedForm } from '../../shared/codedForms.js';
 import { AMOUNT_MAX } from '../../shared/hrServices.js';
+import { pathRoles } from '../../shared/orgPaths.js';
 import {
   blankForm,
   COLUMNS_MAX,
@@ -378,11 +379,11 @@ processFormsRouter.post(
     await requireBuilder(viewer);
     const { id } = req.params;
     const { to, version } = parse(z.object({ to: z.enum(['pilot', 'everyone']), version: z.number().int().min(1) }), req.body);
-    const [book, portal] = await Promise.all([loadForms(), ensureSettings()]);
+    const [book, portal, org] = await Promise.all([loadForms(), ensureSettings(), loadOrg()]);
     existing(book, id);
     const row = book.versionsOf(id).find((v) => v.version === version);
     if (!row || row.status === 'published' || (row.status === 'pilot' && to === 'pilot')) throw changed();
-    const problems = formProblems(row.definition, { roles: roleList(book), departments: portal.departments });
+    const problems = formProblems(row.definition, { roles: pathRoles(org.roles.values()), departments: portal.departments });
     if (problems.length) throw new HttpError(400, `فرم هنوز کامل نیست: ${problems[0].error}`);
     await db.transaction(async (tx) => {
       const [done] = await tx

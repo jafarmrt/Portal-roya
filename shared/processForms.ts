@@ -27,6 +27,9 @@ export const REMIND_MAX = 30;
 export const FORM_ROLE_MAX = 10;
 export const FORM_ROLES_MAX = 50;
 
+/** A role a step can go to, by its id and name (shared/orgPaths.ts `pathRoles`). */
+export type PathRole = Pick<FormRole, 'id' | 'label'>;
+
 /** A role made in the builder: a name and the colleagues who hold it. */
 export interface FormRole {
   id: string;
@@ -76,7 +79,7 @@ const WHO_LABELS: Record<string, string> = {
   ...Object.fromEntries(CASE_ROLES.map((r) => [r.key, r.label])),
 };
 
-export function whoLabel(who: CaseWho, fields: CaseField[], roles: FormRole[]): string {
+export function whoLabel(who: CaseWho, fields: CaseField[], roles: PathRole[]): string {
   const [kind, ref] = [who.slice(0, who.indexOf(':')), who.slice(who.indexOf(':') + 1)];
   if (!who.includes(':')) return WHO_LABELS[who] ?? who;
   if (kind === 'role') return roles.find((r) => r.id === ref)?.label ?? 'نقش حذف‌شده';
@@ -86,7 +89,7 @@ export function whoLabel(who: CaseWho, fields: CaseField[], roles: FormRole[]): 
 }
 
 /** Everyone a step of this form can go to, for the builder's list. */
-export function whoChoices(def: CaseFormDef, roles: FormRole[]): CaseWho[] {
+export function whoChoices(def: CaseFormDef, roles: PathRole[]): CaseWho[] {
   const fields = formFields(def);
   const has = (key: string, type: CaseFieldType) => fields.some((f) => f.key === key && f.type === type);
   return [
@@ -159,7 +162,7 @@ function fieldsProblems(groups: CaseFieldGroup[], place: string): FormProblem[] 
 }
 
 /** Everything that keeps a form from being published. */
-export function formProblems(def: CaseFormDef, ctx: { roles: FormRole[]; departments: string[] }): FormProblem[] {
+export function formProblems(def: CaseFormDef, ctx: { roles: PathRole[]; departments: string[] }): FormProblem[] {
   const out: FormProblem[] = [];
   const fields = formFields(def);
   if (!def.label.trim()) out.push({ at: 'form', error: 'نام فرم را بنویسید.' });

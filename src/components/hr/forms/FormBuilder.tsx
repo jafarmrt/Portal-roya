@@ -10,6 +10,7 @@ import { isCodedForm } from '../../../../shared/codedForms';
 import { type CaseFormDef, type CaseStarters, type CaseTold, type CaseValues, formFields, startersOf } from '../../../../shared/hrCases';
 import { REMIND_AFTER_WORKDAYS } from '../../../../shared/hrServices';
 import { type FormRole, formProblems, isBuiltIn, REMIND_MAX } from '../../../../shared/processForms';
+import { pathRoles } from '../../../../shared/orgPaths';
 import { CaseFieldsEditor } from '../cases/CaseFields';
 import { hrChanged } from '../hrStore';
 import { Check, Labeled, Problems } from './bits';
@@ -236,11 +237,16 @@ const PublishModal: React.FC<{ detail: FormDetail; problems: string[]; version: 
 
 const Builder: React.FC<{ detail: FormDetail; reload: () => void; onClose: () => void }> = ({ detail, reload, onClose }) => {
   const id = useId();
-  const { appSettings } = usePortal();
+  const { appSettings, org } = usePortal();
   const [def, setDef] = useState(detail.def);
   const [saved, setSaved] = useState(detail.def);
   const [draft, setDraft] = useState({ version: detail.draft, at: detail.draftAt });
   const [roles, setRoles] = useState<FormRole[]>(detail.roles);
+  // Every role of the organisation, and one just made here before the organisation has been read again.
+  const stepRoles = useMemo(() => {
+    const known = pathRoles(org.roles);
+    return [...known, ...roles.filter((r) => !known.some((k) => k.id === r.id))];
+  }, [org.roles, roles]);
   const coded = isCodedForm(detail.id);
   const [tab, setTab] = useState<BuilderTab>(coded ? 'path' : 'fields');
   const [dialog, setDialog] = useState<'trial' | 'publish' | 'roles' | 'leave' | 'discard' | null>(null);
@@ -252,7 +258,7 @@ const Builder: React.FC<{ detail: FormDetail; reload: () => void; onClose: () =>
   }, [dirty]);
   useEffect(() => addUnsavedCheck(() => dirtyRef.current), []);
   const set = (part: Partial<CaseFormDef>) => setDef((d) => ({ ...d, ...part }));
-  const problems = useMemo(() => formProblems(def, { roles, departments: appSettings?.departments ?? [] }), [def, roles, appSettings?.departments]);
+  const problems = useMemo(() => formProblems(def, { roles: stepRoles, departments: appSettings?.departments ?? [] }), [def, stepRoles, appSettings?.departments]);
   const wrong = (at: string) => problems.filter((p) => p.at === at).map((p) => p.error);
 
   /** Saves what is on the page as the draft; gives back its version, or null when it was refused. */
@@ -385,7 +391,7 @@ const Builder: React.FC<{ detail: FormDetail; reload: () => void; onClose: () =>
       {tab === 'path' && (
         <div className="grid grid-cols-1 lg:grid-cols-[3fr_2fr] gap-5 items-start">
           <Card title="مسیر تأیید" note="هر مرحله را مثل یک جمله بخوانید">
-            <PathEditor def={def} roles={roles} problems={problems} onChange={(steps) => set({ steps })} />
+            <PathEditor def={def} roles={stepRoles} problems={problems} onChange={(steps) => set({ steps })} />
           </Card>
           <div className="space-y-5">
             <Card title="این درخواست پیش چه کسانی می‌رود؟" icon={<UserSearch className="w-4 h-4 text-muted" />}>

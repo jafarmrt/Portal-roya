@@ -1,5 +1,6 @@
 import type { CaseFormDef, CaseRoleKey, CaseWho } from './hrCases.js';
 import type { OrgRoleKey } from './hrServices.js';
+import type { OrgRole } from './org.js';
 
 // How the approval paths' words for people (shared/hrCases.ts `CaseWho`) and the older settings' lists name the
 // organisation's roles (shared/org.ts).
@@ -13,6 +14,12 @@ export const CASE_ROLE_IDS: Record<CaseRoleKey, string> = {
   psychologistIds: 'psychologist',
   committeeIds: 'hr-committee',
 };
+
+/** The roles a path calls by a word of their own above; the rest are `role:<id>` there. */
+const NAMED = new Set<string>([...Object.values(STRUCTURE_ROLES), ...Object.values(CASE_ROLE_IDS)]);
+/** The roles of the company a step can go to besides those: every job, and the duties made in the portal or by it. */
+export const pathRoles = <T extends Pick<OrgRole, 'id' | 'name' | 'scope'>>(roles: Iterable<T>): { id: string; label: string }[] =>
+  [...roles].filter((r) => r.scope === 'company' && !NAMED.has(r.id)).map((r) => ({ id: r.id, label: r.name }));
 
 /** The role a step's word names; none for those of the request itself (its unit's head, its sender, a person in it). */
 export function roleOfWho(who: CaseWho): string | null {

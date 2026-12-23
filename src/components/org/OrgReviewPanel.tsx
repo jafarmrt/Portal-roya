@@ -18,6 +18,18 @@ interface Review {
   missing: { role: string; unit: string }[];
 }
 
+/** One line for each role, with every unit that has nobody in it. */
+function emptyRoles(vacant: Review['vacant']) {
+  const out = new Map<string, { roleId: string; role: string; units: string[]; forms: string[] }>();
+  for (const v of vacant) {
+    const row = out.get(v.roleId) ?? { roleId: v.roleId, role: v.role, units: [], forms: [] };
+    if (v.unit) row.units.push(v.unit);
+    row.forms = [...new Set([...row.forms, ...v.forms])];
+    out.set(v.roleId, row);
+  }
+  return [...out.values()];
+}
+
 const Part: React.FC<{ title: string; count: number; hint: string; children: React.ReactNode }> = ({ title, count, hint, children }) => (
   <div className="p-4 rounded-2xl border border-line space-y-3">
     <div>
@@ -71,14 +83,14 @@ export const OrgReviewPanel: React.FC<{ onOpenRole?: (roleId: string) => void }>
       {review && review.vacant.length > 0 && (
         <Part title="نقش‌های بدون دارنده در مسیر تأیید" count={review.vacant.length} hint="درخواستی که به این نقش‌ها برسد منتظر می‌ماند. به ادمین پرتال هم همان روز خبر داده می‌شود.">
           <ul className="space-y-1.5">
-            {review.vacant.map((v) => (
-              <li key={v.key} className="flex flex-wrap items-center gap-2 p-2.5 rounded-xl bg-amber-50 text-amber-900 text-xs">
+            {emptyRoles(review.vacant).map((v) => (
+              <li key={v.roleId} className="flex flex-wrap items-center gap-2 p-2.5 rounded-xl bg-amber-50 text-amber-900 text-xs">
                 <AlertTriangle className="w-4 h-4 shrink-0" />
                 <span className="flex-1 min-w-40">
-                  <span className="font-bold">{v.role}{v.unit && ` «${v.unit}»`}</span>
+                  <span className="font-bold">{v.role}{v.units.length > 0 && `: ${v.units.join('، ')}`}</span>
                   <span className="block">در مسیر: {v.forms.slice(0, 3).join('، ')}{v.forms.length > 3 && ` و ${toPersianDigits(v.forms.length - 3)} فرم دیگر`}</span>
                 </span>
-                {onOpenRole && <button type="button" onClick={() => onOpenRole(v.roleId)} className={secondaryButtonClass}>تعیین همکار</button>}
+                {onOpenRole && <button type="button" onClick={() => onOpenRole(v.roleId)} aria-label={`تعیین همکار برای ${v.role}`} className={secondaryButtonClass}>تعیین همکار</button>}
               </li>
             ))}
           </ul>
