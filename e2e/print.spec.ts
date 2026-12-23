@@ -31,6 +31,7 @@ test.describe('printing', () => {
     await page.emulateMedia({ media: 'print' });
     await expect(page.locator('#root')).toBeHidden();
     await expect(page.locator('.print-sheet')).toContainText('سارا احمدی');
+    await expect(page.locator('.print-sheet .sheet-logo svg')).toBeVisible();
     await page.emulateMedia({ media: 'screen' });
     await dialog.getByRole('button', { name: 'انصراف' }).click();
 

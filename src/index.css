@@ -365,33 +365,25 @@
   padding-bottom: 3mm;
   margin-bottom: 6mm;
 }
-.sheet-wordmark {
-  font-family: Georgia, 'Times New Roman', serif;
-  font-size: 24pt;
-  font-weight: 700;
-  letter-spacing: 0.12em;
-  color: #dc2626;
-  line-height: 1;
+.sheet-brand {
+  display: flex;
+  align-items: flex-end;
+  gap: 4mm;
 }
 .sheet-logo {
-  display: block;
-  height: 14mm;
-  max-width: 60mm;
-  object-fit: contain;
-  object-position: right;
+  width: 33mm;
+  flex-shrink: 0;
 }
-.sheet-wordmark span {
+.sheet-logo svg {
   display: block;
-  font-family: Vazirmatn, sans-serif;
-  font-size: 7pt;
-  letter-spacing: 0.3em;
-  color: #991b1b;
-  margin-top: 1mm;
+  width: 100%;
+  height: auto;
 }
 .sheet-company {
   font-size: 9pt;
+  line-height: 1.4;
   color: #444;
-  margin-top: 1mm;
+  white-space: nowrap;
 }
 .sheet-letterhead-side {
   text-align: left;
