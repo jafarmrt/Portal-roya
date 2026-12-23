@@ -1,7 +1,7 @@
 import { HR_FORMS } from '../../shared/hrServices.js';
 import type { InboxItem, RequestItem } from '../../shared/inbox.js';
 import { toPersianDigits } from '../../shared/jalali.js';
-import { accessOf, openRequestsOf, waitingItems } from '../routes/hr.js';
+import { accessOf, openRequestsOf, tripLine, waitingItems } from '../routes/hr.js';
 import { caseWaitingItems, openCasesOf } from '../routes/hrCases.js';
 import { namesInShort } from './names.js';
 import type { InboxSource } from './types.js';
@@ -61,9 +61,9 @@ export const hrInbox: InboxSource = {
         return {
           key: `hr:request:${r.id}`,
           module: 'hr',
-          kind: HR_FORMS[r.form].label,
+          kind: `درخواست ${toPersianDigits(r.number)}`,
           title: r.subject.id === viewer.id ? HR_FORMS[r.form].title.replace(/^فرم /, '') : `${HR_FORMS[r.form].label} ${r.subject.name}`,
-          detail: `شمارهٔ ${toPersianDigits(r.number)}`,
+          detail: r.form === 'mission' ? tripLine(r) : undefined,
           with: r.status === 'returned' ? 'خودتان' : inFinance ? (r.batch ? 'مالی' : 'منابع انسانی') : r.waitingOnMe ? 'خودتان' : namesInShort(r.waitingOn.map((p) => p?.name ?? '')),
           step: r.status === 'returned' ? 'برگشت برای اصلاح' : inFinance ? (r.batch ? 'در فهرست مساعده' : `منتظر فهرست ${toPersianDigits(r.nextListDate ?? '')}`) : (step?.label ?? ''),
           returned: r.status === 'returned',
@@ -77,9 +77,8 @@ export const hrInbox: InboxSource = {
         (c): RequestItem => ({
           key: `hr:case:${c.id}`,
           module: 'hr',
-          kind: 'فرم مدیران',
+          kind: `فرم مدیران ${toPersianDigits(c.number)}`,
           title: c.title,
-          detail: `شمارهٔ ${toPersianDigits(c.number)}`,
           with: c.waitingOnMe ? 'خودتان' : namesInShort(c.waitingOn.map((p) => p.name)),
           step: c.status === 'returned' ? 'برگشت برای اصلاح' : (c.steps.find((s) => s.step === c.currentStep)?.label ?? ''),
           returned: c.status === 'returned',

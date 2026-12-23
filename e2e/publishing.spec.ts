@@ -69,8 +69,9 @@ test.describe('publisher tools', () => {
 
   test('the publisher answers for everyone and fixes the title', async ({ browser }) => {
     const { context, page } = await asRole(browser, 'admin');
-    await page.goto('/#dashboard');
-    await page.getByRole('region', { name: 'منتظر اقدام شما', exact: true }).getByRole('button', { name: new RegExp(TITLE) }).click();
+    // The administrator has «کار من»: the question waits there until it is answered.
+    await page.goto('/#work');
+    await page.getByRole('main').getByRole('listitem').filter({ hasText: TITLE }).getByRole('button', { name: new RegExp(TITLE) }).first().click();
     const dialog = page.getByRole('dialog', { name: TITLE });
     const question = dialog.getByRole('listitem', { name: 'پرسش سارا احمدی، فروش' });
     await question.getByLabel('پاسخ شما').fill('بله، ایمیل‌ها بعد از وصل شدن دوباره می‌رسند.');

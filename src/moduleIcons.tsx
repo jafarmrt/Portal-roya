@@ -16,6 +16,7 @@ import {
   LifeBuoy,
   ListChecks,
   type LucideIcon,
+  Menu,
   MessageSquareText,
   Network,
   Newspaper,
@@ -60,6 +61,7 @@ export const MODULE_ICONS: Record<ModuleId, LucideIcon> = {
   audit: History,
   systems: LayoutGrid,
   notifications: Bell,
+  menu: Menu,
   search: Search,
 };
 

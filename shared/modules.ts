@@ -30,6 +30,8 @@ export interface ModuleInfo {
   /** The page's address: #id. Never changed, so links that were sent keep working. */
   id: string;
   label: string;
+  /** Its name inside its group of the menu, when the group's name already says part of it. */
+  menuLabel?: string;
   /** One line about it, for the search box and the phone's menu. */
   hint: string;
   /** Its group in the menu; null for a page that is reached another way (the header, a button). */
@@ -44,12 +46,13 @@ export interface ModuleInfo {
 }
 
 export const MODULES = [
-  { id: 'dashboard', label: 'داشبورد', hint: 'صفحهٔ اصلی و برنامهٔ امروز', group: 'home', access: 'everyone', words: 'خانه صفحه اصلی' },
+  { id: 'dashboard', label: 'داشبورد', menuLabel: 'خانه', hint: 'صفحهٔ اصلی و برنامهٔ امروز', group: 'home', access: 'everyone', words: 'خانه صفحه اصلی' },
 
   // کار من
   {
     id: 'work',
     label: 'کار من',
+    menuLabel: 'منتظر من و سپرده‌ها',
     hint: 'هر چیزی که منتظر پاسخ شماست، از همهٔ بخش‌ها',
     group: 'work',
     access: 'signedIn',
@@ -157,6 +160,7 @@ export const MODULES = [
   // بیرون از گروه‌ها
   { id: 'systems', label: 'سامانه‌ها', hint: 'اتوماسیون، حضور و غیاب و سامانه‌های دیگر', group: null, access: 'everyone', words: 'سامانه لینک اتوماسیون' },
   { id: 'notifications', label: 'اعلان‌های من', hint: 'همهٔ اعلان‌ها', group: null, access: 'signedIn', guestNote: 'برای دیدن اعلان‌های خود وارد حساب کاربری شوید.', words: 'زنگوله' },
+  { id: 'menu', label: 'منو', hint: 'همهٔ بخش‌های پرتال', group: null, access: 'everyone', feature: 'myWork' },
   { id: 'search', label: 'جستجو', hint: 'جستجو در همهٔ پرتال', group: null, access: 'everyone' },
 ] as const satisfies readonly ModuleInfo[];
 

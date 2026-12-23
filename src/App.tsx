@@ -5,6 +5,8 @@ import { PortalProvider, usePortal } from './context/PortalContext';
 import { Header } from './components/Header';
 import { Navigation } from './components/Navigation';
 import { MobileBottomBar } from './components/common/MobileBottomBar';
+import { GroupBar } from './components/menu/GroupBar';
+import { PhoneBar } from './components/menu/PhoneBar';
 import { Setup } from './components/Setup';
 import { LoginModal, LoginPage } from './components/LoginPage';
 import { ForcePasswordChangePage } from './components/ChangePasswordModal';
@@ -106,6 +108,8 @@ const GuestBanner: React.FC = () => {
 const MainContent: React.FC = () => {
   const { activeTab, isSetupComplete, authChecked, currentUser, isGuest, appSettings, isLoading, error, notifications, featureOn } = usePortal();
   const [isMobileNavOpen, setIsMobileNavOpen] = useState(false);
+  // «منوی تازه»: fixed groups on a computer and five places at the bottom of a phone, in place of the old bars.
+  const groupedMenu = featureOn('myWork');
   useTabBadge(notifications.filter((n) => !n.isRead).length);
 
   if (!authChecked) return <FullScreenLoader text="در حال اتصال به پرتال..." />;
@@ -131,8 +135,8 @@ const MainContent: React.FC = () => {
         پرش به محتوای اصلی
       </a>
 
-      <Header onToggleMobileNav={() => setIsMobileNavOpen(!isMobileNavOpen)} isMobileNavOpen={isMobileNavOpen} />
-      <Navigation isMobileNavOpen={isMobileNavOpen} onCloseMobileNav={() => setIsMobileNavOpen(false)} />
+      <Header onToggleMobileNav={groupedMenu ? undefined : () => setIsMobileNavOpen(!isMobileNavOpen)} isMobileNavOpen={isMobileNavOpen} />
+      {groupedMenu ? <GroupBar /> : <Navigation isMobileNavOpen={isMobileNavOpen} onCloseMobileNav={() => setIsMobileNavOpen(false)} />}
       {isGuest && <GuestBanner />}
       <SiteBanner />
       <PushPrompt />
@@ -152,7 +156,7 @@ const MainContent: React.FC = () => {
         </ErrorBoundary>
       </main>
 
-      <MobileBottomBar />
+      {groupedMenu ? <PhoneBar /> : <MobileBottomBar />}
       {currentUser && featureOn('onlineColleagues') && <KudosListener emojis={appSettings?.kudosEmojis ?? []} />}
       {currentUser && featureOn('recognition') && <ThanksHost userId={currentUser.id} />}
       {isGuest && <LoginModal />}

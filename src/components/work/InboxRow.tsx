@@ -62,7 +62,7 @@ export const RowFrame: React.FC<{
         </span>
         <div className="flex-1 min-w-0 space-y-1">
           <div className="flex items-center gap-2">
-            <p className="flex-1 min-w-0 truncate text-xs text-muted">
+            <p className="flex-1 lg:flex-none min-w-0 truncate text-xs text-muted">
               {item.kind}
               {about && <> · {about}</>}
             </p>

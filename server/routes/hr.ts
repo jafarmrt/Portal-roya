@@ -848,7 +848,7 @@ export async function waitingItems(access: Access) {
 }
 
 /** «اصفهان، ۱۴۰۵/۱۰/۰۵ تا ۱۴۰۵/۱۰/۰۷: بازدید نمایندگی». */
-function tripLine(r: Pick<RequestRow, 'data'>) {
+export function tripLine(r: { data: unknown }) {
   const { destination, fromDate, toDate, purpose } = r.data as Partial<MissionData>;
   return toPersianDigits(`${destination ?? ''}، ${fromDate ?? ''}${toDate && toDate !== fromDate ? ` تا ${toDate}` : ''}${purpose ? `: ${shorten(purpose, 120)}` : ''}`);
 }

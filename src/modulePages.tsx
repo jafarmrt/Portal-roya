@@ -2,6 +2,7 @@ import React, { lazy } from 'react';
 import type { ModuleId } from '../shared/modules';
 import { loadModule } from './components/common/ErrorBoundary';
 import { DashboardModule } from './components/dashboard/DashboardModule';
+import { MenuPage } from './components/menu/MenuPage';
 
 // Secondary modules load on demand to keep the first download small.
 const named = <T,>(loader: () => Promise<T>, key: keyof T) =>
@@ -64,5 +65,6 @@ export const MODULE_PAGES: Record<ModuleId, React.ComponentType> = {
   audit: AuditLogModule,
   systems: SystemsModule,
   notifications: NotificationsInbox,
+  menu: MenuPage,
   search: GlobalSearchModule,
 };

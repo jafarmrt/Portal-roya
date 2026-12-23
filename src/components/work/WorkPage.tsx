@@ -128,7 +128,7 @@ export const WorkPage: React.FC = () => {
             role="tab"
             aria-selected={view === v.id}
             onClick={() => setActiveTab('work', v.id === 'waiting' ? undefined : v.id)}
-            className={`shrink-0 inline-flex items-center gap-2 px-4 min-h-11 rounded-2xl text-sm font-bold border transition-colors ${
+            className={`flex-1 sm:flex-none shrink-0 inline-flex items-center justify-center gap-1.5 sm:gap-2 px-2.5 sm:px-4 min-h-11 rounded-2xl text-xs sm:text-sm font-bold whitespace-nowrap border transition-colors ${
               view === v.id ? 'bg-action text-white border-action' : 'bg-white text-ink-soft border-line hover:border-line-strong'
             }`}
           >

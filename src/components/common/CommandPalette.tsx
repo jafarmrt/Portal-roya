@@ -183,7 +183,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({ isOpen, onClose 
   }
 
   // Every page this person may open, from the list of pages (shared/modules.ts); a few of them before typing.
-  const navigationResults = MODULES.filter((m) => m.id !== 'search' && offered(m.id))
+  const navigationResults = MODULES.filter((m) => m.id !== 'search' && m.id !== 'menu' && offered(m.id))
     .filter((m) => (cleanQ ? hit(m.label, m.hint, (m as ModuleInfo).words) : FIRST_PAGES.includes(m.id)))
     .slice(0, 4)
     .map((m) => ({
