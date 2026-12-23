@@ -1,6 +1,7 @@
 import moment from 'moment-jalaali';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { cardsShownNow, daysSinceYearly, daysUntilYearly, yearsSince } from '../shared/celebrations';
+import { cardsShownNow, daysSinceYearly, daysUntilYearly, fullYearsSince, yearsSince } from '../shared/celebrations';
+import { toJalali } from '../shared/jalali';
 import { pool } from '../server/db/index';
 import { announceFoundingDay, announceWorkAnniversaries } from '../server/scheduler';
 import { createEmployee, resetDatabase, setupAdmin } from './helpers';
@@ -161,6 +162,11 @@ describe('greeting cards, work anniversaries and the founding day', () => {
     expect(daysSinceYearly('', day)).toBeNull();
     expect(yearsSince('1399/08/10', day)).toBe(6);
     expect(yearsSince('', day)).toBe(0);
+    // The years that have fully passed, whatever the day.
+    expect(fullYearsSince(toJalali(day), day)).toBe(0);
+    expect(fullYearsSince('1399/01/01', day)).toBe(6);
+    expect(fullYearsSince('1399/12/29', day)).toBe(5);
+    expect(fullYearsSince('', day)).toBe(0);
     // Esfand 30 counts from the 29th in common years (1404 is not a leap year).
     expect(daysSinceYearly('12/30', moment('1404/12/29', 'jYYYY/jMM/jDD').toDate())).toBe(0);
   });

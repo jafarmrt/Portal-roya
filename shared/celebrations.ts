@@ -1,5 +1,5 @@
 import moment from 'moment-jalaali';
-import { isValidJalaliDate, toPersianDigits } from './jalali.js';
+import { isValidJalaliDate, toJalali, toPersianDigits } from './jalali.js';
 
 /** What a greeting card is for: a colleague's birthday or their work anniversary. */
 export const WISH_OCCASIONS = ['birthday', 'anniversary'] as const;
@@ -67,6 +67,12 @@ export function cardsShownNow(date: string, now: Date = new Date()): boolean {
 export function yearsSince(date: string, now: Date = new Date()): number {
   if (!isValidJalaliDate(date)) return 0;
   return moment(now).jYear() - Number(date.slice(0, 4));
+}
+
+/** Whole years that have passed since a Jalali date (0 in the first year, and for an invalid or coming date). */
+export function fullYearsSince(date: string, now: Date = new Date()): number {
+  const passed = toJalali(now).slice(5) >= date.slice(5);
+  return Math.max(0, yearsSince(date, now) - (passed ? 0 : 1));
 }
 
 /** "۵ سال" / "یک سال". */

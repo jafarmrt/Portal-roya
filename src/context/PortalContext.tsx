@@ -321,11 +321,13 @@ interface PortalContextType {
   revokeAccess: (id: string, handoverTo?: string | null) => Promise<boolean>;
   updateUserProfile: (id: string, update: ManagedProfileUpdate) => Promise<boolean>;
   resetEmployeePassword: (id: string) => Promise<string | null>;
-  addWorkExperience: (userId: string, exp: Omit<WorkExperience, 'id'>) => Promise<void>;
-  removeWorkExperience: (userId: string, expId: string) => Promise<void>;
-  addSkill: (userId: string, skill: { name: string; category: string }) => Promise<void>;
-  removeSkill: (userId: string, skillId: string) => Promise<void>;
-  endorseSkill: (userId: string, skillId: string) => Promise<void>;
+  /** These say whether it was saved, so a form keeps its text when it was not. */
+  addWorkExperience: (userId: string, exp: Omit<WorkExperience, 'id'>) => Promise<boolean>;
+  updateWorkExperience: (userId: string, expId: string, exp: Omit<WorkExperience, 'id'>) => Promise<boolean>;
+  removeWorkExperience: (userId: string, expId: string) => Promise<boolean>;
+  addSkill: (userId: string, skill: { name: string; category: string }) => Promise<boolean>;
+  removeSkill: (userId: string, skillId: string) => Promise<boolean>;
+  endorseSkill: (userId: string, skillId: string) => Promise<boolean>;
   saveNews: (data: NewsInput, id?: string, message?: string) => Promise<boolean>;
   deleteNews: (id: string) => Promise<void>;
   toggleLikeNews: (newsId: string) => Promise<void>;
@@ -1159,10 +1161,13 @@ export const PortalProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const profileAction = async (fn: () => Promise<UserProfile>) => {
     const updated = await attempt(fn);
     if (updated) replaceEmployee(updated);
+    return Boolean(updated);
   };
 
   const addWorkExperience = (userId: string, exp: Omit<WorkExperience, 'id'>) =>
     profileAction(() => api.post(`/api/employees/${userId}/experiences`, exp));
+  const updateWorkExperience = (userId: string, expId: string, exp: Omit<WorkExperience, 'id'>) =>
+    profileAction(() => api.patch(`/api/employees/${userId}/experiences/${expId}`, exp));
   const removeWorkExperience = (userId: string, expId: string) =>
     profileAction(() => api.delete(`/api/employees/${userId}/experiences/${expId}`));
   const addSkill = (userId: string, skill: { name: string; category: string }) =>
@@ -1582,6 +1587,7 @@ export const PortalProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         updateUserProfile,
         resetEmployeePassword,
         addWorkExperience,
+        updateWorkExperience,
         removeWorkExperience,
         addSkill,
         removeSkill,

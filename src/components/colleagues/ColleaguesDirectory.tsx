@@ -1,11 +1,11 @@
-import React, { useState } from 'react';
+import React, { useLayoutEffect, useRef, useState } from 'react';
 import { Avatar } from '../common/Avatar';
 import { matches } from '../../lib/search';
 import { toPersianDigits } from '../../lib/jalali';
 import { usePortal } from '../../context/PortalContext';
 import { NO_DEPARTMENT, NO_POSITION } from '../../../shared/profile';
 import { UserProfile } from '../../types';
-import { UserProfileModal } from './UserProfileModal';
+import { ProfilePage } from './profile/ProfilePage';
 import { EditProfileModal } from './EditProfileModal';
 import { exportPhoneBook, PhoneListPrintModal } from './PhoneListPrintModal';
 import {
@@ -30,7 +30,10 @@ import { telHref } from '../../lib/phone';
 import { secondaryButtonClass } from '../common/Modal';
 import { TaskFormModal } from '../tasks/TaskFormModal';
 import { useCanHandTask } from '../tasks/canHandTask';
-import { useEventBadges } from '../event/useEventBadges';
+import { EventMedal } from '../event/EventMedal';
+import { type EventBadge, useEventBadges } from '../event/useEventBadges';
+
+const badgeNames = (badges: EventBadge[]) => badges.map((b) => `${b.label}، ${b.event}`).join('؛ ');
 
 export const ColleaguesDirectory: React.FC = () => {
   const { employees, can, appSettings, departmentPages, focusId, setActiveTab, currentUser, featureOn } = usePortal();
@@ -38,7 +41,7 @@ export const ColleaguesDirectory: React.FC = () => {
   // for a viewer who shows themselves too; the server decides).
   const { data: presence } = usePresence(!!currentUser && featureOn('onlineColleagues'));
   const onlineIds = new Set((presence?.online ?? []).map((p) => p.id));
-  // Beside the name only what was won in the past year; the profile keeps them all.
+  // On the photo only what was won in the past year; the profile keeps them all.
   const badges = Object.fromEntries(Object.entries(useEventBadges(featureOn('specialEvents'))).map(([id, list]) => [id, list.filter((b) => b.recent)]));
   const isManager = can('users.manage');
 
@@ -47,7 +50,16 @@ export const ColleaguesDirectory: React.FC = () => {
   const [selectedLocation, setSelectedLocation] = useState('all');
   // The open profile follows the URL (#colleagues/<id>) so profiles can be linked.
   const selectedUserForView = focusId ? employees.find(e => e.id === focusId) ?? null : null;
-  const setSelectedUserForView = (emp: UserProfile | null) => setActiveTab('colleagues', emp?.id ?? null);
+  // Coming back from a profile, the list is where it was left (the search and filters stay as they were too).
+  const listScroll = useRef(0);
+  const openProfile = (emp: UserProfile) => {
+    listScroll.current = window.scrollY;
+    setActiveTab('colleagues', emp.id);
+  };
+  const profileOpen = selectedUserForView !== null;
+  useLayoutEffect(() => {
+    window.scrollTo({ top: profileOpen ? 0 : listScroll.current });
+  }, [profileOpen]);
   const [selectedUserForEdit, setSelectedUserForEdit] = useState<UserProfile | null>(null);
   // «سپردن کار» on a card opens the form here, outside the clickable card.
   const [handTo, setHandTo] = useState<UserProfile | null>(null);
@@ -96,6 +108,23 @@ export const ColleaguesDirectory: React.FC = () => {
       // Clipboard needs HTTPS on most browsers; the number stays visible on the card.
     }
   };
+
+  const editForm = selectedUserForEdit && <EditProfileModal user={selectedUserForEdit} onClose={() => setSelectedUserForEdit(null)} />;
+
+  if (selectedUserForView) {
+    return (
+      <>
+        <ProfilePage
+          key={selectedUserForView.id}
+          user={selectedUserForView}
+          online={onlineIds.has(selectedUserForView.id)}
+          onBack={() => setActiveTab('colleagues')}
+          onEdit={() => setSelectedUserForEdit(selectedUserForView)}
+        />
+        {editForm}
+      </>
+    );
+  }
 
   return (
     <div className="space-y-6">
@@ -189,8 +218,8 @@ export const ColleaguesDirectory: React.FC = () => {
               key={emp.id}
               role="button"
               tabIndex={0}
-              onClick={() => setSelectedUserForView(emp)}
-              onKeyDown={(e) => { if (e.key === 'Enter') setSelectedUserForView(emp); }}
+              onClick={() => openProfile(emp)}
+              onKeyDown={(e) => { if (e.key === 'Enter') openProfile(emp); }}
               className="bg-white rounded-2xl border border-line p-5 hover:border-brand hover:shadow-lg transition-all cursor-pointer flex flex-col justify-between group relative overflow-hidden"
             >
               {/* Top Card Content */}
@@ -199,15 +228,18 @@ export const ColleaguesDirectory: React.FC = () => {
                   <div className="relative shrink-0">
                     <Avatar src={emp.avatar} firstName={emp.firstName} lastName={emp.lastName} className="w-14 h-14 rounded-2xl border border-line text-base" />
                     {onlineIds.has(emp.id) && <OnlineDot />}
+                    {badges[emp.id]?.length > 0 && (
+                      <span className="absolute -bottom-2 -right-2" role="img" title={badgeNames(badges[emp.id])} aria-label={badgeNames(badges[emp.id])}>
+                        <EventMedal {...badges[emp.id][0]} size={30} />
+                        {badges[emp.id].length > 1 && (
+                          <span dir="ltr" className="absolute bottom-0 right-full -mr-1 px-1 rounded-full bg-white border border-gold text-[10px] leading-4 font-black text-ink">+{toPersianDigits(badges[emp.id].length - 1)}</span>
+                        )}
+                      </span>
+                    )}
                   </div>
                   <div className="flex-1 min-w-0">
                     <h3 className="text-sm font-bold text-ink group-hover:text-brand transition-colors truncate">
                       {emp.firstName} {emp.lastName}
-                      {badges[emp.id]?.length ? (
-                        <span className="ms-1" title={badges[emp.id].map((b) => b.label).join('، ')} aria-label={badges[emp.id].map((b) => b.label).join('، ')} role="img">
-                          {badges[emp.id][0].icon}
-                        </span>
-                      ) : null}
                     </h3>
                     <p className="text-xs font-semibold text-muted truncate mt-0.5">
                       {emp.position || NO_POSITION}
@@ -331,19 +363,7 @@ export const ColleaguesDirectory: React.FC = () => {
         )}
       </div>
 
-      {/* Profile Detail View Modal */}
-      {selectedUserForView && <UserProfileModal
-        user={selectedUserForView}
-        online={onlineIds.has(selectedUserForView.id)}
-        onClose={() => setSelectedUserForView(null)}
-        onEdit={(usr) => { setSelectedUserForView(null); setSelectedUserForEdit(usr); }}
-      />}
-
-      {/* Edit Profile Modal */}
-      {selectedUserForEdit && <EditProfileModal
-        user={selectedUserForEdit}
-        onClose={() => setSelectedUserForEdit(null)}
-      />}
+      {editForm}
 
       {printOpen && <PhoneListPrintModal onClose={() => setPrintOpen(false)} />}
 
