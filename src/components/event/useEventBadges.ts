@@ -1,9 +1,15 @@
 import { useEffect, useState } from 'react';
+import type { MedalKind } from '../../../shared/eventHonors';
+import type { EventTheme } from '../../../shared/specialEvents';
 import { api } from '../../lib/api';
 
 export interface EventBadge {
-  icon: string;
+  kind: MedalKind;
+  place: number;
   label: string;
+  /** «شب یلدا ۱۴۰۵» */
+  event: string;
+  theme: EventTheme;
   /** Won within the past year. */
   recent: boolean;
 }

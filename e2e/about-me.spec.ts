@@ -25,8 +25,8 @@ test('a colleague fills in «دربارهٔ من» from the reminder and colleag
   const admin = await browser.newContext({ storageState: 'e2e/.auth/admin.json' });
   const other = await admin.newPage();
   await other.goto(`/#colleagues/${me.id}`);
-  const card = other.getByRole('dialog').getByRole('definition').filter({ hasText: 'کوه‌نوردی' });
+  const card = other.getByRole('article').getByRole('definition').filter({ hasText: 'کوه‌نوردی' });
   await expect(card).toBeVisible();
-  await expect(other.getByRole('dialog')).toContainText('میان‌برهای اکسل');
+  await expect(other.getByRole('article')).toContainText('میان‌برهای اکسل');
   await admin.close();
 });

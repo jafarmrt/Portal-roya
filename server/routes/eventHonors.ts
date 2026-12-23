@@ -1,9 +1,9 @@
 import { and, desc, eq, isNull } from 'drizzle-orm';
 import { Router } from 'express';
 import { z } from 'zod';
-import { type Honor, type HonorStatus, eventNameWithYear, honorsOf, isOverallHonor } from '../../shared/eventHonors.js';
+import { type Honor, type HonorStatus, type MedalKind, eventNameWithYear, honorsOf, isOverallHonor, medalOf } from '../../shared/eventHonors.js';
 import { toJalali, toPersianDigits } from '../../shared/jalali.js';
-import { eventPhase } from '../../shared/specialEvents.js';
+import { type EventTheme, eventPhase } from '../../shared/specialEvents.js';
 import { requireAdmin, requirePermission } from '../auth.js';
 import { db } from '../db/index.js';
 import { employees, eventHonors, specialEvents } from '../db/schema.js';
@@ -55,7 +55,7 @@ async function honorItems(ev: EventRow): Promise<HonorItem[]> {
 async function honorsPage() {
   const events = (await db.select().from(specialEvents).orderBy(desc(specialEvents.programDate))).filter((ev) => settled(ev));
   const list = [];
-  for (const ev of events) list.push({ id: ev.id, title: eventNameWithYear(ev.title, ev.programDate), items: await honorItems(ev) });
+  for (const ev of events) list.push({ id: ev.id, title: eventNameWithYear(ev.title, ev.programDate), theme: ev.theme, items: await honorItems(ev) });
   const shown = list.filter((e) => e.items.length > 0);
   return { events: shown, people: await peopleById(shown.flatMap((e) => e.items.map((i) => i.employeeId))) };
 }
@@ -173,23 +173,32 @@ eventHonorsRouter.get(
 // ─── Badges in the profile and the phone book ────────────────────────────────
 
 export interface EventBadge {
-  icon: string;
+  kind: MedalKind;
+  place: number;
   label: string;
-  /** Won within the past year: these also show beside the name in the phone book. */
+  /** «شب یلدا ۱۴۰۵» */
+  event: string;
+  theme: EventTheme;
+  /** Won within the past year: these also show on the photo in the phone book. */
   recent: boolean;
 }
 
-/** The approved badges by colleague, the newest event first. */
+const KIND_ORDER: MedalKind[] = ['game', 'overall', 'title'];
+
+/** The approved badges by colleague: the newest event first, and the best place of an event first. */
 export async function eventBadges(now = new Date()) {
   const since = toJalali(new Date(now.getTime() - 365 * 86_400_000));
   const rows = await db
-    .select()
+    .select({ honor: eventHonors, theme: specialEvents.theme })
     .from(eventHonors)
+    .innerJoin(specialEvents, eq(specialEvents.id, eventHonors.eventId))
     .where(eq(eventHonors.status, 'approved'))
     .orderBy(desc(eventHonors.eventDate), eventHonors.key);
+  const medals = rows.map(({ honor, theme }) => ({ ...honor, theme, ...medalOf(honor.key) }));
+  medals.sort((a, b) => b.eventDate.localeCompare(a.eventDate) || a.place - b.place || KIND_ORDER.indexOf(a.kind) - KIND_ORDER.indexOf(b.kind));
   const badges: Record<string, EventBadge[]> = {};
-  for (const r of rows) {
-    (badges[r.employeeId] ??= []).push({ icon: r.icon, label: `${r.label} · ${r.eventName}`, recent: r.eventDate >= since });
+  for (const r of medals) {
+    (badges[r.employeeId] ??= []).push({ kind: r.kind, place: r.place, label: r.label, event: r.eventName, theme: r.theme, recent: r.eventDate >= since });
   }
   return badges;
 }
