@@ -25,7 +25,7 @@ const readView = (): View => {
 const toggleClass = (active: boolean) =>
   `px-2.5 py-1 text-xs font-bold rounded-lg transition-colors ${active ? 'bg-white text-ink shadow-xs' : 'text-muted hover:text-ink'}`;
 
-export const DashboardCalendar: React.FC = () => {
+export const DashboardCalendar: React.FC<{ short?: boolean }> = ({ short }) => {
   const { calendarEvents, setActiveTab, customHolidays } = usePortal();
   // Occasions open here; events open on the calendar page, where colleagues can also say whether they attend.
   const [selectedNote, setSelectedNote] = useState<CalendarNote | null>(null);
@@ -101,6 +101,7 @@ export const DashboardCalendar: React.FC = () => {
           <WeekAgenda
             start={moment().startOf('day')}
             compact
+            className={short ? 'lg:max-h-64 lg:overflow-y-auto' : ''}
             label="برنامهٔ روزهای پیش رو"
             onOpenEvent={(id) => setActiveTab('calendar', id)}
             onOpenNote={setSelectedNote}

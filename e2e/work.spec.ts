@@ -45,12 +45,12 @@ test.describe('«کار من»', () => {
         page.evaluate(() => {
           const digits = (s?: string | null) => (s ?? '').replace(/[^۰-۹]/g, '');
           const menu = digits(document.querySelector('nav[aria-label="منوی اصلی"] [aria-label$="منتظر"]')?.textContent);
-          const title = digits(document.querySelector('#inbox-card-title + span')?.textContent);
+          const title = digits(document.querySelector('[data-card="myTasks"] h2 + span')?.textContent);
           return menu !== '' && menu === title;
         }),
       )
       .toBe(true);
-    await card.getByRole('button', { name: 'همه' }).click();
+    await card.getByRole('button', { name: 'همهٔ کارهای من' }).click();
     await expect(page).toHaveURL(/#work$/);
     await expect(page.getByRole('tab', { name: /منتظر من/ })).toHaveAttribute('aria-selected', 'true');
     await page.getByRole('button', { name: `رأی دادن: ${poll.title}` }).or(page.getByRole('listitem').filter({ hasText: poll.title }).getByRole('button').last()).first().click();
@@ -74,7 +74,9 @@ test.describe('«کار من»', () => {
   test('pages are pinned to the top of the dashboard', async ({ page }) => {
     await page.goto('/#dashboard');
     const pins = page.getByRole('navigation', { name: 'صفحه‌های سنجاق‌شده' });
-    await pins.getByRole('button', { name: 'انتخاب صفحه‌های سنجاق‌شده' }).click();
+    // Nothing is pinned yet: the way in is with the arrangement of the home page.
+    await page.getByRole('button', { name: 'چیدمان داشبورد' }).click();
+    await page.getByRole('dialog', { name: 'چیدمان خانهٔ من' }).getByRole('button', { name: /^سنجاق کردن/ }).click();
     const form = page.getByRole('dialog', { name: 'صفحه‌های سنجاق‌شده' });
     await form.getByRole('region', { name: 'دانش' }).getByRole('button', { name: 'اسناد و فرم‌ها' }).click();
     await form.getByRole('region', { name: 'سازمان' }).getByRole('button', { name: 'دفتر تلفن' }).click();

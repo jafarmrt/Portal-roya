@@ -1,8 +1,8 @@
 import React from 'react';
 import { Banknote, ChevronLeft, ClipboardList, FileSignature, Plane } from 'lucide-react';
 import { usePortal } from '../../context/PortalContext';
-import { toPersianDigits } from '../../lib/jalali';
 import { tabOn } from '../../lib/features';
+import { HomeCard } from '../dashboard/home/HomeCard';
 import { useHrSummary } from './hrStore';
 import { requestTitle, whereItIs } from './parts';
 
@@ -19,16 +19,7 @@ export const HrDashboardCard: React.FC = () => {
   const waiting = inboxOn ? [] : summary.items.slice(0, 4);
   const mine = summary.mine.filter((r) => !summary.items.some((i) => i.id === r.id)).slice(0, 3);
   return (
-    <section className="bg-white border border-line/70 shadow-card rounded-3xl p-4 space-y-3" aria-labelledby="hr-card-title">
-      <button type="button" onClick={() => setActiveTab('hr')} className="flex items-center gap-2 w-full text-right group">
-        <span className="p-1.5 bg-surface-strong text-brand-strong rounded-xl">
-          <FileSignature className="w-4 h-4" />
-        </span>
-        <h2 id="hr-card-title" className="text-sm font-black text-ink flex-1 group-hover:underline">
-          اداری و منابع انسانی
-        </h2>
-        {!inboxOn && summary.waiting > 0 && <span className="px-2 py-0.5 rounded-full bg-amber-400 text-amber-950 text-xs font-bold">{toPersianDigits(summary.waiting)} منتظر شما</span>}
-      </button>
+    <HomeCard icon={<FileSignature />} title="اداری و منابع انسانی" count={inboxOn ? 0 : summary.waiting} action={{ label: 'همه', onClick: () => setActiveTab('hr') }}>
 
       {waiting.length > 0 && (
         <ul className="space-y-1" aria-label="منتظر شما">
@@ -88,6 +79,6 @@ export const HrDashboardCard: React.FC = () => {
           <Plane className="w-4 h-4" /> مأموریت
         </button>
       </div>
-    </section>
+    </HomeCard>
   );
 };

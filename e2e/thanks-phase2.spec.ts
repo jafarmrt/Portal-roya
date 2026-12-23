@@ -1,6 +1,7 @@
 import moment from 'moment-jalaali';
 import { expect, test, type Browser, type Page } from '@playwright/test';
 import pg from 'pg';
+import { withAllCards } from './menu';
 
 // «سپاس», phase 2, 2.1 and 2.2: how a colleague would rather be thanked sets the form's default, and
 // «قدردانی کن» shows beside the work itself: a referral task done, a course held, an online colleague.
@@ -58,6 +59,7 @@ test.describe('«سپاس», phase 2: preference and entry points', () => {
 
     // Online, Parsa picks Yasaman's photo: beside the emoji, a recognition with coins.
     await yasi.page.goto('/#dashboard');
+    await withAllCards(parsa.page);
     await parsa.page.goto('/#dashboard');
     const card = parsa.page.getByRole('region', { name: /همکار آنلاین/ });
     await card.getByRole('button', { name: /^یاسمن خصوصی،/ }).click();

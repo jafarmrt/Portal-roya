@@ -1,5 +1,5 @@
 {
-  "id": "3e8a0d2f-c987-40b9-b636-6d15d938e5a6",
+  "id": "ec9a688a-1972-4a51-a8b9-53805e7de9f2",
   "prevId": "9406e71e-2ea8-4125-9d34-98a3d8315e4f",
   "version": "7",
   "dialect": "postgresql",
@@ -1776,160 +1776,6 @@
       "checkConstraints": {},
       "isRLSEnabled": false
     },
-    "public.crm_items": {
-      "name": "crm_items",
-      "schema": "",
-      "columns": {
-        "module": {
-          "name": "module",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "record_id": {
-          "name": "record_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "subject": {
-          "name": "subject",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "customer": {
-          "name": "customer",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "''"
-        },
-        "owner_id": {
-          "name": "owner_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "owner_name": {
-          "name": "owner_name",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "''"
-        },
-        "day": {
-          "name": "day",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "time": {
-          "name": "time",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "''"
-        }
-      },
-      "indexes": {
-        "crm_items_owner_idx": {
-          "name": "crm_items_owner_idx",
-          "columns": [
-            {
-              "expression": "owner_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {},
-      "compositePrimaryKeys": {
-        "crm_items_module_record_id_pk": {
-          "name": "crm_items_module_record_id_pk",
-          "columns": [
-            "module",
-            "record_id"
-          ]
-        }
-      },
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {},
-      "isRLSEnabled": false
-    },
-    "public.crm_syncs": {
-      "name": "crm_syncs",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "serial",
-          "primaryKey": true,
-          "notNull": true
-        },
-        "started_at": {
-          "name": "started_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        },
-        "actor_id": {
-          "name": "actor_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "ok": {
-          "name": "ok",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "error": {
-          "name": "error",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "''"
-        },
-        "counts": {
-          "name": "counts",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'{}'::jsonb"
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {
-        "crm_syncs_actor_id_employees_id_fk": {
-          "name": "crm_syncs_actor_id_employees_id_fk",
-          "tableFrom": "crm_syncs",
-          "tableTo": "employees",
-          "columnsFrom": [
-            "actor_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "set null",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {},
-      "isRLSEnabled": false
-    },
     "public.custom_holidays": {
       "name": "custom_holidays",
       "schema": "",
@@ -2908,6 +2754,12 @@
           "primaryKey": false,
           "notNull": true,
           "default": "'{}'"
+        },
+        "home": {
+          "name": "home",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
         },
         "show_online": {
           "name": "show_online",
@@ -14549,6 +14401,24 @@
           "primaryKey": false,
           "notNull": false
         },
+        "home_layouts": {
+          "name": "home_layouts",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "home_fixed": {
+          "name": "home_fixed",
+          "type": "text[]",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "home_rows": {
+          "name": "home_rows",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
         "suggestion_box_names": {
           "name": "suggestion_box_names",
           "type": "jsonb",
@@ -14634,13 +14504,6 @@
         },
         "sales": {
           "name": "sales",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'{}'::jsonb"
-        },
-        "crm": {
-          "name": "crm",
           "type": "jsonb",
           "primaryKey": false,
           "notNull": true,

@@ -1,19 +1,17 @@
 import { createElement, useMemo, type ReactNode } from 'react';
-import { BookOpen, Building, FileSignature, House, ListChecks, ShieldCheck, Store, UsersRound } from 'lucide-react';
-import { deskLabel, deskLinks, desksOf, parseDeskLink } from '../../shared/desks';
+import { BookOpen, Building, FileSignature, House, ListChecks, ShieldCheck, Store } from 'lucide-react';
+import { deskLabel, desksOf } from '../../shared/desks';
 import { MENU_GROUPS, type MenuGroupId, moduleInfo, MODULES, type ModuleId } from '../../shared/modules';
-import { useHrSection } from '../components/hr/hrSection';
 import { useMeetingsSummary } from '../components/meetings/meetingsStore';
-import { iconMap } from '../components/systems/SystemIcon';
 import { useOpenReports } from '../components/thanks/ownerStore';
 import { useThanks } from '../components/thanks/thanksStore';
 import { usePortal } from '../context/PortalContext';
 import { ModuleIcon } from '../moduleIcons';
-import type { ExternalSystem } from '../types';
 import { tabLabelBadge } from './features';
 import { useInbox } from './inboxStore';
 import { todayJalali } from './jalali';
 import { unreadTotal, useSuggestionSummary } from './suggestionSummary';
+import { useDeskLinks } from './useDeskLinks';
 import { useModules } from './useModules';
 
 // The menu with fixed groups («منوی تازه»): the bar on a computer, the bottom bar and the «منو» page on a
@@ -40,11 +38,6 @@ export interface MenuItem {
   /** «جدید», «پیش‌نمایش», «زنده»: what the page is, not something that waits. */
   mark?: { text: string; tone: 'new' | 'preview' | 'live' };
 }
-
-/** The faces of a desk's links, here and where the administrator arranges them. */
-export const systemIcon = (system: ExternalSystem) => createElement(iconMap[system.iconName] ?? iconMap.ExternalLink, { className: 'w-4 h-4' });
-export const placeIcon = ({ module, focus }: { module: ModuleId; focus: string }) =>
-  focus === 'unit' ? createElement(UsersRound, { className: 'w-4 h-4' }) : createElement(ModuleIcon, { id: module });
 
 export interface MenuGroup {
   id: MenuGroupId;
@@ -81,14 +74,11 @@ export function partsOf(group: MenuGroup): { label: string | null; items: MenuIt
 }
 
 export function useMenu(): { groups: MenuGroup[]; count: number; open: (item: MenuItem) => void } {
-  const { isGuest, currentUser, can, appSettings, news, todos, specialEvent, setActiveTab, systemHref } = usePortal();
+  const { isGuest, currentUser, can, appSettings, news, todos, specialEvent, setActiveTab } = usePortal();
   const offered = useModules();
   const inbox = useInbox();
   const count = inbox?.count ?? 0;
-  const headsUnit = (inbox?.units.length ?? 0) > 0;
-  const { hr } = useHrSection();
-  const hrInbox = Boolean(hr && (hr.approver || hr.waiting > 0));
-  const hrLists = Boolean(hr?.seesLists);
+  const links = useDeskLinks();
   const roles = currentUser?.orgRoles;
   const { wallet } = useThanks();
   const suggestions = unreadTotal(useSuggestionSummary());
@@ -137,29 +127,11 @@ export function useMenu(): { groups: MenuGroup[]; count: number; open: (item: Me
     const pages = (group: MenuGroupId) => MODULES.filter((m) => m.group === group && offered(m.id)).map((m) => itemOf(m.id));
     /** What this person's desks hold and they may open, each link once. */
     const desks = desksOf(roles ?? []);
-    const deskItems = () => {
-      const seen = new Set<string>();
-      return desks.flatMap((desk) =>
-        deskLinks(appSettings?.desks, desk).flatMap((link): MenuItem[] => {
-          const to = parseDeskLink(link);
-          if (!to || seen.has(link)) return [];
-          const at = desks.length > 1 ? { desk: `میز ${deskLabel(desk)}` } : {};
-          let item: MenuItem | null = null;
-          if (to.kind === 'system') {
-            const system = appSettings?.systems.find((s) => s.id === to.id);
-            const href = system && systemHref(system);
-            if (system && href && href !== '#') item = { key: link, id: 'systems', label: system.name, hint: system.description, icon: systemIcon(system), href };
-          } else if (offered(to.module)) {
-            const open = to.focus === 'unit' ? headsUnit : to.focus === 'inbox' ? hrInbox : to.focus === 'list' ? hrLists : true;
-            if (open && to.focus) item = { key: link, id: to.module, focus: to.focus, label: to.label, hint: to.label, icon: placeIcon(to) };
-            else if (open) item = { ...itemOf(to.module), label: to.label, count: undefined };
-          }
-          if (!item) return [];
-          seen.add(link);
-          return [{ ...item, ...at }];
-        }),
-      );
-    };
+    const deskItems = () =>
+      links.map(({ link, desk, ...item }): MenuItem => ({
+        ...(item.focus || item.href ? { key: link, ...item } : { ...itemOf(item.id), label: item.label, count: undefined }),
+        ...(desks.length > 1 ? { desk: `میز ${deskLabel(desk)}` } : {}),
+      }));
     return MENU_GROUPS.map((g): MenuGroup => {
       let items = pages(g.id);
       let label: string = g.label;
@@ -176,7 +148,7 @@ export function useMenu(): { groups: MenuGroup[]; count: number; open: (item: Me
       const only = g.id === 'desk' && items.length === 1 ? items[0] : null;
       return { id: g.id, label: only?.label ?? label, icon: only?.icon ?? createElement(GROUP_ICONS[g.id], { className: 'w-4 h-4' }), items };
     }).filter((g) => g.items.length > 0);
-  }, [appSettings, offered, isGuest, count, event, unreadNews, dueNotes, lateMeetings, sealed, suggestions, reports, roles, headsUnit, hrInbox, hrLists, systemHref]);
+  }, [appSettings, offered, isGuest, count, event, unreadNews, dueNotes, lateMeetings, sealed, suggestions, reports, roles, links]);
   const open = (item: MenuItem) => {
     if (item.href) window.open(item.href, '_blank', 'noopener,noreferrer');
     else setActiveTab(item.id, item.focus);

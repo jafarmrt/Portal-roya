@@ -2,8 +2,10 @@ import React from 'react';
 import { Briefcase, ChevronLeft } from 'lucide-react';
 import { usePortal } from '../../context/PortalContext';
 import { api } from '../../lib/api';
+import { sharedRequest } from '../../lib/sharedRequest';
 import { toPersianDigits } from '../../lib/jalali';
 import type { RequestStatus } from '../../../shared/recruitment';
+import { HomeCard } from '../dashboard/home/HomeCard';
 import { useLive, useRecruitmentSummary, type NamedPerson } from './recruitmentStore';
 
 interface MyPost {
@@ -39,25 +41,29 @@ function whereItIs(p: MyPost): { text: string; mine: boolean } {
   return { text: parts.join(' · '), mine: false };
 }
 
+const loadPosts = sharedRequest(() => api.get<MyPost[]>('/api/recruitment/my-posts'));
+
+/** The person's open staffing requests; none for someone who may not ask for staff, undefined while they are being read. */
+export function useMyPosts(): MyPost[] | undefined {
+  const { currentUser, featureOn } = usePortal();
+  const summary = useRecruitmentSummary();
+  const enabled = Boolean(summary?.canCreate);
+  const { data, error } = useLive(enabled, () => loadPosts('mine'), currentUser?.id);
+  if (featureOn('recruitment') && (!summary || (enabled && !data && !error))) return undefined;
+  return data ?? [];
+}
+
 /**
  * «درخواست‌های نیروی من» on the dashboard: only for those who can ask for staff (unit heads, deputies), and
  * only while a request of theirs is open. One line per request; a tap opens it.
  */
 export const MyPostsCard: React.FC = () => {
-  const { setActiveTab, currentUser } = usePortal();
-  const summary = useRecruitmentSummary();
-  const enabled = Boolean(summary?.canCreate);
-  const { data } = useLive(enabled, () => api.get<MyPost[]>('/api/recruitment/my-posts'), currentUser?.id);
-  if (!enabled || !data || data.length === 0) return null;
+  const { setActiveTab } = usePortal();
+  const data = useMyPosts();
+  if (!data?.length) return null;
   const posts = [...data].sort((a, b) => Number(whereItIs(b).mine) - Number(whereItIs(a).mine));
   return (
-    <section className="bg-white border border-line/70 shadow-card rounded-3xl p-4 space-y-2.5" aria-labelledby="my-posts-title">
-      <div className="flex items-center gap-2">
-        <span className="p-1.5 bg-surface-strong text-brand-strong rounded-xl">
-          <Briefcase className="w-4 h-4" />
-        </span>
-        <h2 id="my-posts-title" className="text-sm font-black text-ink">درخواست‌های نیروی من</h2>
-      </div>
+    <HomeCard icon={<Briefcase />} title="درخواست‌های نیروی من" action={{ label: 'همه', onClick: () => setActiveTab('recruitment') }}>
       <ul className="space-y-1">
         {posts.map((p) => {
           const where = whereItIs(p);
@@ -86,6 +92,6 @@ export const MyPostsCard: React.FC = () => {
           );
         })}
       </ul>
-    </section>
+    </HomeCard>
   );
 };

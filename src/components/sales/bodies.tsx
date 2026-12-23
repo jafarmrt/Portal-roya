@@ -1,6 +1,6 @@
 import React from 'react';
 import { PartyPopper } from 'lucide-react';
-import { monthName, perMonth, percentText, salesAmount, type SalesSummary } from '../../../shared/sales';
+import { monthName, perMonth, percentText, salesAmount, type SalesSummary, type UnitLine } from '../../../shared/sales';
 import { toPersianDigits } from '../../lib/jalali';
 import { LeftText, MonthBars, PaceChip, TargetBar } from './parts';
 
@@ -60,6 +60,43 @@ export const MyTargetBody: React.FC<{ sales: SalesSummary }> = ({ sales }) => {
       </p>
       <p className="text-xs text-faint">فقط شما و مدیرانتان این را می‌بینید.</p>
     </div>
+  );
+};
+
+const UnitRow: React.FC<{ unit: UnitLine; sales: SalesSummary; single: boolean }> = ({ unit, sales, single }) => (
+  <li className="space-y-1">
+    {single ? (
+      <Big percent={unit.month.percent} chip={<PaceChip of={unit.month} />}>از تارگت {monthName(sales.month)}، {unit.name}</Big>
+    ) : (
+      <div className="flex items-center gap-2 text-xs">
+        <span className="flex-1 min-w-0 truncate font-bold text-ink">{unit.name}</span>
+        <span className="font-black text-ink">{percentText(unit.month.percent)}</span>
+        <PaceChip of={unit.month} />
+      </div>
+    )}
+    <TargetBar of={unit.month} label={`تارگت ${monthName(sales.month)}، ${unit.name}`} thin={!single} />
+    {unit.amounts && (
+      <p className="text-xs text-muted leading-relaxed">
+        <LeftText of={unit.amounts} days={sales.days} currency={sales.currency} />
+        {unit.today !== null && unit.today > 0 && <>؛ امروز تا الان <b className="text-ink">{salesAmount(unit.today, sales.currency)}</b></>}
+      </p>
+    )}
+  </li>
+);
+
+/** The units on someone's card: their own, or every unit for whoever sees them all and has none. */
+export const cardUnits = (sales: SalesSummary) => {
+  const own = sales.units.filter((u) => u.mine);
+  return own.length ? own : sales.units.filter((u) => u.open);
+};
+
+/** «تارگت واحد»: what is left of the month for the unit, and for each working day. */
+export const UnitTargetBody: React.FC<{ sales: SalesSummary }> = ({ sales }) => {
+  const units = cardUnits(sales);
+  return (
+    <ul className="space-y-3">
+      {units.slice(0, 4).map((u) => <UnitRow key={u.code} unit={u} sales={sales} single={units.length === 1} />)}
+    </ul>
   );
 };
 

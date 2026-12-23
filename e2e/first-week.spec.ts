@@ -41,7 +41,7 @@ test('a new colleague works through «هفتهٔ اول من»', async ({ browse
   await expect(card).toBeHidden();
   await page.waitForTimeout(5500);
   await page.reload();
-  await expect(page.getByRole('heading', { name: 'آخرین اخبار و اطلاعیه‌ها' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'خبرهای سازمان' })).toBeVisible();
   await expect(page.getByRole('region', { name: 'هفتهٔ اول من' })).toHaveCount(0);
   await context.close();
 

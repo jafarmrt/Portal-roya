@@ -66,7 +66,7 @@ const LIVE_MS = 2000;
 /** The parts whose live signal can change the list. */
 const PARTS = new Set(['tasks', 'meetings', 'hr', 'recruitment', 'news', 'documents', 'guides', 'polls', 'trainings', 'calendar', 'settings', 'roles', 'notifications']);
 /** What is saved often and never changes the list. */
-const APART = /^\/api\/(inbox|todos|moods|notifications|presence|kudos|push|auth|search|recognitions|settings\/dashboard)/;
+const APART = /^\/api\/(inbox|todos|moods|notifications|presence|kudos|push|auth|search|recognitions|settings\/(dashboard|home))/;
 
 let users = 0;
 const onSaved = (e: Event) => {

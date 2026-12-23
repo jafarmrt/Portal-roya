@@ -10,12 +10,13 @@ import { LinkChooser } from '../common/LinkChooser';
 import { Modal, primaryButtonClass, secondaryButtonClass } from '../common/Modal';
 
 /** The pages this person keeps at the top of the dashboard, up to five, and the button that chooses them. */
-export const PinnedPages: React.FC = () => {
+export const PinnedPages: React.FC<{ /** Nothing at all until the person pins a page. */ quiet?: boolean }> = ({ quiet }) => {
   const { appSettings, setActiveTab } = usePortal();
   const offered = useModules();
   const [choosing, setChoosing] = useState(false);
   // One that was switched off since stays chosen, but is not shown.
   const pinned = (appSettings?.pinnedPages ?? []).filter(mayPin).filter(offered);
+  if (quiet && pinned.length === 0) return null;
   return (
     <nav aria-label="صفحه‌های سنجاق‌شده" className="flex flex-wrap items-center gap-2">
       {pinned.map((id) => (
@@ -46,7 +47,8 @@ export const PinnedPages: React.FC = () => {
   );
 };
 
-const PinnedModal: React.FC<{ chosen: ModuleId[]; onClose: () => void }> = ({ chosen, onClose }) => {
+/** Chooses the pinned pages; also opened from «چیدمان خانهٔ من», where nothing is pinned yet. */
+export const PinnedModal: React.FC<{ chosen: ModuleId[]; onClose: () => void }> = ({ chosen, onClose }) => {
   const { setPinnedPages } = usePortal();
   const { groups } = useMenu();
   const [pages, setPages] = useState(chosen);
