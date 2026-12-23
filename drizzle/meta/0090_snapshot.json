@@ -1,5 +1,5 @@
 {
-  "id": "c2b959dc-7ba5-47be-b139-76a23426befb",
+  "id": "1652e6da-cb89-43d1-9d7a-9009344f9ba6",
   "prevId": "747b9a45-bfda-4dc5-a208-c989be32c367",
   "version": "7",
   "dialect": "postgresql",
@@ -492,30 +492,6 @@
           "notNull": true,
           "default": "''"
         },
-        "setting_key": {
-          "name": "setting_key",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "before": {
-          "name": "before",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "after": {
-          "name": "after",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "undo_of": {
-          "name": "undo_of",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": false
-        },
         "created_at": {
           "name": "created_at",
           "type": "timestamp with time zone",
@@ -551,27 +527,6 @@
             },
             {
               "expression": "entity_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "audit_log_setting_idx": {
-          "name": "audit_log_setting_idx",
-          "columns": [
-            {
-              "expression": "setting_key",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "id",
               "isExpression": false,
               "asc": true,
               "nulls": "last"
@@ -1738,44 +1693,6 @@
       "checkConstraints": {},
       "isRLSEnabled": false
     },
-    "public.connection_checks": {
-      "name": "connection_checks",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "text",
-          "primaryKey": true,
-          "notNull": true
-        },
-        "last_ok_at": {
-          "name": "last_ok_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "last_error_at": {
-          "name": "last_error_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "last_error": {
-          "name": "last_error",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "''"
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {},
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {},
-      "isRLSEnabled": false
-    },
     "public.custom_holidays": {
       "name": "custom_holidays",
       "schema": "",
@@ -2743,6 +2660,13 @@
         },
         "dashboard_order": {
           "name": "dashboard_order",
+          "type": "text[]",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'{}'"
+        },
+        "pinned_pages": {
+          "name": "pinned_pages",
           "type": "text[]",
           "primaryKey": false,
           "notNull": true,
@@ -6959,6 +6883,59 @@
             "id"
           ],
           "onDelete": "set null",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.inbox_state": {
+      "name": "inbox_state",
+      "schema": "",
+      "columns": {
+        "user_id": {
+          "name": "user_id",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "waiting": {
+          "name": "waiting",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'{}'::jsonb"
+        },
+        "seen_at": {
+          "name": "seen_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "digest_day": {
+          "name": "digest_day",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "inbox_state_user_id_employees_id_fk": {
+          "name": "inbox_state_user_id_employees_id_fk",
+          "tableFrom": "inbox_state",
+          "tableTo": "employees",
+          "columnsFrom": [
+            "user_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
           "onUpdate": "no action"
         }
       },
@@ -13974,6 +13951,12 @@
           "notNull": true,
           "default": "'{}'"
         },
+        "my_work": {
+          "name": "my_work",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
+        },
         "suggestion_box_names": {
           "name": "suggestion_box_names",
           "type": "jsonb",
@@ -14084,12 +14067,6 @@
           "primaryKey": false,
           "notNull": true,
           "default": "'{}'::jsonb"
-        },
-        "session_days": {
-          "name": "session_days",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": false
         },
         "org_adoption": {
           "name": "org_adoption",

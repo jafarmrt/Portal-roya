@@ -1,5 +1,5 @@
 import React, { useEffect, useId, useState } from 'react';
-import { RotateCcw, Undo2, X } from 'lucide-react';
+import { ArrowLeft, RotateCcw, Undo2, X } from 'lucide-react';
 import { fieldsOf, sameSetting, settingField, settingText, type SettingField, type SettingsPageId } from '../../../../shared/settingsCentre';
 import { toLatinDigits, toPersianDigits } from '../../../lib/jalali';
 import { inputClass } from '../../common/Modal';
@@ -258,3 +258,20 @@ export const FieldCards: React.FC<{ page: SettingsPageId; title?: string; hints?
     </>
   );
 };
+
+/** Settings that are kept on a page of their own, next to what they are about. */
+export const PageLinks: React.FC<{ pages: { title: string; hint: string; open: () => void }[] }> = ({ pages }) => (
+  <ul className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+    {pages.map((p) => (
+      <li key={p.title}>
+        <button type="button" onClick={p.open} className="w-full h-full flex items-center gap-3 p-4 rounded-2xl border border-line-strong text-right hover:bg-surface">
+          <span className="flex-1">
+            <span className="block text-sm font-black text-ink">{p.title}</span>
+            <span className="block text-xs text-muted mt-0.5">{p.hint}</span>
+          </span>
+          <ArrowLeft className="w-4 h-4 text-muted" />
+        </button>
+      </li>
+    ))}
+  </ul>
+);

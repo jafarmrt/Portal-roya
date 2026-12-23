@@ -9,6 +9,8 @@ export function greetingFor(hour: number): string {
 }
 
 export interface TodayFacts {
+  /** The number of «کار من», which then stands for the circulars and the work handed over; left out while it is off. */
+  waiting?: number;
   /** Open notes due today or earlier. */
   dueNotes: number;
   /** Circulars waiting for the person's confirmation. */
@@ -32,10 +34,12 @@ const first = (names: string[]) => (names.length === 1 ? names[0] : `${names[0]}
  */
 export function todaySummary(f: TodayFacts): string[] {
   const parts: string[] = [];
-  if (f.pendingAcks) parts.push(`${toPersianDigits(f.pendingAcks)} بخشنامه منتظر تأیید شما`);
+  const inboxOn = f.waiting !== undefined;
+  if (f.waiting) parts.push(`${toPersianDigits(f.waiting)} مورد منتظر شما`);
+  if (!inboxOn && f.pendingAcks) parts.push(`${toPersianDigits(f.pendingAcks)} بخشنامه منتظر تأیید شما`);
   // Work handed over is one part, so it never pushes the rest of the day out of the line.
-  const waiting = f.tasksWaiting ?? 0;
-  const due = f.tasksDue ?? 0;
+  const waiting = inboxOn ? 0 : (f.tasksWaiting ?? 0);
+  const due = inboxOn ? 0 : (f.tasksDue ?? 0);
   if (waiting && due) parts.push(`${toPersianDigits(waiting)} کار ارجاعی منتظر پاسخ و ${toPersianDigits(due)} کار برای امروز`);
   else if (waiting) parts.push(`${toPersianDigits(waiting)} کار ارجاعی منتظر پاسخ شما`);
   else if (due) parts.push(`${toPersianDigits(due)} کار ارجاعی برای امروز`);

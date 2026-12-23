@@ -18,6 +18,7 @@ import {
   ServerCog,
   Heart,
   ClipboardList,
+  ListChecks,
   NotebookPen,
   Megaphone,
   Sparkles,
@@ -71,6 +72,8 @@ export const NotificationsInbox: React.FC = () => {
         return <HandHeart className="w-4 h-4 text-amber-600" />;
       case 'system':
         return <ServerCog className="w-4 h-4 text-amber-700" />;
+      case 'work':
+        return <ListChecks className="w-4 h-4 text-brand-strong" />;
       case 'task':
         return <ClipboardList className="w-4 h-4 text-violet-700" />;
       case 'recruitment':

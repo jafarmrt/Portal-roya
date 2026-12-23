@@ -1,8 +1,10 @@
+import type { DeskSettings } from '../shared/desks';
 import type { OffsiteStatus } from '../shared/offsite';
 import type { AboutMe } from '../shared/aboutMe';
 import type { ReactionCount } from '../shared/reactions';
 import type { WishDesign, WishOccasion } from '../shared/celebrations';
 import type { FeatureKey } from '../shared/features';
+import type { ModuleId } from '../shared/modules';
 import type { SuggestionBoxNames } from '../shared/suggestions';
 import type { HeldRole } from '../shared/org';
 import type { Permission } from '../shared/permissions';
@@ -531,7 +533,7 @@ export interface CalendarRsvpRow {
   respondedAt: string | null;
 }
 
-export type NotificationType = 'birthday' | 'poll' | 'announcement' | 'training' | 'calendar' | 'profile' | 'welcome' | 'document' | 'system' | 'suggestion' | 'todo' | 'kudos' | 'notice' | 'task' | 'event' | 'recognition' | 'dayStart' | 'recruitment' | 'hr' | 'meeting';
+export type NotificationType = 'birthday' | 'poll' | 'announcement' | 'training' | 'calendar' | 'profile' | 'welcome' | 'document' | 'system' | 'suggestion' | 'todo' | 'kudos' | 'notice' | 'task' | 'event' | 'recognition' | 'dayStart' | 'recruitment' | 'hr' | 'meeting' | 'work';
 
 export interface NotificationItem {
   id: string;
@@ -677,34 +679,8 @@ export interface DepartmentPage {
   updatedAt: string;
 }
 
-export type ActiveTab =
-  | 'dashboard'
-  | 'polls'
-  | 'colleagues'
-  | 'orgchart'
-  | 'departments'
-  | 'search'
-  | 'news'
-  | 'documents'
-  | 'guides'
-  | 'training'
-  | 'calendar'
-  | 'notifications'
-  | 'systems'
-  | 'reports'
-  | 'people'
-  | 'admin'
-  | 'audit'
-  | 'suggestions'
-  | 'todos'
-  | 'tasks'
-  | 'thanks'
-  | 'thanks-admin'
-  | 'day-admin'
-  | 'event'
-  | 'recruitment'
-  | 'hr'
-  | 'meetings';
+/** A page of the portal (shared/modules.ts). */
+export type ActiveTab = ModuleId;
 
 export interface SearchResultItem {
   id: string;
@@ -831,6 +807,8 @@ export interface AppSettings {
   trainingCategories: string[];
   documentCategories: string[];
   systems: ExternalSystem[];
+  /** The head of a unit sees, in «واحد من», the title and state of the tasks handed to its colleagues. */
+  unitSeesTasks?: boolean;
   /** Visitors who are not signed in may read news, polls, documents, trainings and the calendar. */
   guestAccess: boolean;
   /** Also show the staff directory (phone book, org chart, birthdays) to guests. */
@@ -855,6 +833,10 @@ export interface AppSettings {
   occasionEffects: boolean;
   /** This person's own order of the dashboard cards ([] = the default order; see shared/dashboard.ts). */
   dashboardOrder: string[];
+  /** Up to five pages the person keeps at the top of the dashboard. */
+  pinnedPages: string[];
+  /** The links of each role's desk in the menu; empty for visitors and without the new menu. */
+  desks: DeskSettings;
   /** The names the administrator gave the suggestion boxes (see boxNames in shared/suggestions.ts). */
   suggestionBoxNames: SuggestionBoxNames;
   /** The administrator's order of the cards for everyone who has not arranged their own ([] = the built-in order). */

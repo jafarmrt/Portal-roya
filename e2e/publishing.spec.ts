@@ -1,4 +1,5 @@
 import { expect, test, type Browser } from '@playwright/test';
+import { openFromWork } from './menu';
 
 const TITLE = 'قطعی اتوماسیون اداری در پنجشنبه ۸ آبان';
 
@@ -69,8 +70,8 @@ test.describe('publisher tools', () => {
 
   test('the publisher answers for everyone and fixes the title', async ({ browser }) => {
     const { context, page } = await asRole(browser, 'admin');
-    await page.goto('/#dashboard');
-    await page.getByRole('region', { name: 'منتظر اقدام شما', exact: true }).getByRole('button', { name: new RegExp(TITLE) }).click();
+    // The question waits in «کار من» until it is answered.
+    await openFromWork(page, TITLE);
     const dialog = page.getByRole('dialog', { name: TITLE });
     const question = dialog.getByRole('listitem', { name: 'پرسش سارا احمدی، فروش' });
     await question.getByLabel('پاسخ شما').fill('بله، ایمیل‌ها بعد از وصل شدن دوباره می‌رسند.');

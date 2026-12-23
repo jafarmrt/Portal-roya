@@ -4,7 +4,7 @@ import { RoyaLogo } from './common/RoyaLogo';
 import { UpdateMark } from './common/UpdateNotice';
 import { CommandPalette } from './common/CommandPalette';
 import { Avatar } from './common/Avatar';
-import { settingsVisible } from '../../shared/settingsCentre';
+import { settingsVisible } from '../../shared/settingsPages';
 import { ChangePasswordModal } from './ChangePasswordModal';
 import { EditProfileModal } from './colleagues/EditProfileModal';
 import { SystemTile } from './dashboard/QuickSystemsWidget';
@@ -38,7 +38,8 @@ const popoverClass =
   'fixed inset-x-3 top-16 sm:absolute sm:inset-x-auto sm:top-auto sm:left-0 sm:mt-2 bg-white rounded-2xl shadow-xl border border-line py-3 z-50 text-right';
 
 interface HeaderProps {
-  onToggleMobileNav: () => void;
+  /** Opens the drawer of the old menu; the new one has «منو» in its bottom bar, so the header has no button. */
+  onToggleMobileNav?: () => void;
   isMobileNavOpen: boolean;
 }
 
@@ -115,14 +116,16 @@ export const Header: React.FC<HeaderProps> = ({ onToggleMobileNav, isMobileNavOp
             
             {/* Right Section: Mobile Toggle & Brand Logo */}
             <div className="flex items-center gap-1.5 sm:gap-3 min-w-0">
-              <button
-                type="button"
-                onClick={onToggleMobileNav}
-                className="lg:hidden p-2 rounded-xl text-ink hover:bg-surface transition-colors cursor-pointer"
-                aria-label="تغییر منوی همراه"
-              >
-                {isMobileNavOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
-              </button>
+              {onToggleMobileNav && (
+                <button
+                  type="button"
+                  onClick={onToggleMobileNav}
+                  className="lg:hidden p-2 rounded-xl text-ink hover:bg-surface transition-colors cursor-pointer"
+                  aria-label="تغییر منوی همراه"
+                >
+                  {isMobileNavOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
+                </button>
+              )}
 
               <button 
                 onClick={() => setActiveTab('dashboard')}

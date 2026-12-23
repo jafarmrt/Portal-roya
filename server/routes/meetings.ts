@@ -1065,7 +1065,7 @@ meetingsRouter.get(
  * What waits for a secretary (or chair): minutes with attendees' comments to fix, minutes ready to be made final,
  * new dates to decide, open actions nobody can answer any more, late actions and old drafts.
  */
-async function deskOf(viewer: SessionUser, today: string) {
+export async function deskOf(viewer: SessionUser, today: string) {
   const ownMeetings = await db
     .select({ id: meetings.id, number: meetings.number, title: meetings.title, date: meetings.date, status: meetings.status, secretaryId: meetings.secretaryId, chairId: meetings.chairId, createdById: meetings.createdById, approvalDeadline: meetings.approvalDeadline, confidential: meetings.confidential })
     .from(meetings)

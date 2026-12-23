@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { withOldMenu } from './menu';
 
 // Phones: every page fits the screen, forms do not pop the keyboard up by themselves, and the
 // small buttons are big enough for a finger. Runs in the "mobile" project (a touch-screen phone).
@@ -7,9 +8,9 @@ const COMMON_TABS = [
   'dashboard', 'news', 'polls', 'colleagues', 'orgchart', 'departments', 'departments/فروش', 'search', 'documents', 'guides', 'training', 'calendar', 'systems', 'notifications',
 ];
 const TABS = {
-  admin: [...COMMON_TABS, 'event', 'suggestions', 'suggestions/management', 'suggestions/hr', 'reports', 'people', 'admin', 'audit'],
-  employee: [...COMMON_TABS, 'suggestions', 'suggestions/mine', 'suggestions/track'],
-  guest: COMMON_TABS,
+  admin: [...COMMON_TABS, 'work', 'work/given', 'work/requests', 'menu', 'menu/org', 'event', 'suggestions', 'suggestions/management', 'suggestions/hr', 'reports', 'people', 'admin', 'audit'],
+  employee: [...COMMON_TABS, 'work', 'menu', 'suggestions', 'suggestions/mine', 'suggestions/track'],
+  guest: [...COMMON_TABS, 'menu'],
 };
 
 /** How many pixels the page can be scrolled sideways; 0 when it fits the screen. */
@@ -42,7 +43,9 @@ test.describe('on a phone', () => {
     await page.setViewportSize({ width: 320, height: 640 });
     await page.goto('/#dashboard');
     await expect(page.getByRole('button', { name: 'منوی حساب کاربری' })).toBeInViewport({ ratio: 1 });
-    await expect(page.getByRole('button', { name: 'تغییر منوی همراه' })).toBeInViewport({ ratio: 1 });
+    await expect(page.getByRole('button', { name: /^اعلان‌ها/ })).toBeInViewport({ ratio: 1 });
+    // «منو» is in the bottom bar, so the header has no button for it.
+    await expect(page.getByRole('button', { name: 'تغییر منوی همراه' })).toHaveCount(0);
     expect(await sideways(page)).toBeLessThanOrEqual(1);
   });
 
@@ -67,9 +70,40 @@ test.describe('on a phone', () => {
   test('the bottom bar shows the current page @mobile', async ({ page }) => {
     await page.goto('/#news');
     const bar = page.locator('#mobile-bottom-nav');
+    await expect(bar.getByRole('button')).toHaveText([/خانه/, /کار من/, /درخواست/, /سازمان/, /منو/]);
+    await expect(bar.getByRole('button', { name: /سازمان/ })).toHaveAttribute('aria-current', 'page');
+    await bar.getByRole('button', { name: 'خانه' }).click();
+    await expect(bar.getByRole('button', { name: 'خانه' })).toHaveAttribute('aria-current', 'page');
+    await bar.getByRole('button', { name: 'درخواست' }).click();
+    await expect(page).toHaveURL(/#hr\/new$/);
+  });
+
+  test('«منو» shows the groups under their titles, and «سازمان» one of them @mobile', async ({ page }) => {
+    await page.goto('/#dashboard');
+    const bar = page.locator('#mobile-bottom-nav');
+    await bar.getByRole('button', { name: 'منو' }).click();
+    await expect(page).toHaveURL(/#menu$/);
+    for (const title of ['کار من', 'درخواست‌ها و فرم‌ها', 'سازمان', 'دانش', 'مدیریت']) await expect(page.locator('#main').getByRole('region', { name: title, exact: true })).toBeVisible();
+    await page.getByRole('region', { name: 'دانش' }).getByRole('button', { name: /اسناد و فرم‌ها/ }).click();
+    await expect(page).toHaveURL(/#documents/);
+    await expect(bar.getByRole('button', { name: 'منو' })).toHaveAttribute('aria-current', 'page');
+    await bar.getByRole('button', { name: /سازمان/ }).click();
+    await expect(page).toHaveURL(/#menu\/org$/);
+    await page.locator('#main').getByRole('button', { name: /اخبار و اطلاعیه‌ها/ }).click();
+    await expect(page).toHaveURL(/#news/);
+  });
+
+  test('a colleague without the new menu keeps the bottom bar and the drawer they know @mobile', async ({ browser }) => {
+    const context = await browser.newContext({ storageState: 'e2e/.auth/employee.json' });
+    const page = await context.newPage();
+    await withOldMenu(page);
+    await page.goto('/#news');
+    const bar = page.locator('#mobile-bottom-nav');
     await expect(bar.getByRole('button', { name: 'اخبار' })).toHaveAttribute('aria-current', 'page');
-    await bar.getByRole('button', { name: 'داشبورد' }).click();
-    await expect(bar.getByRole('button', { name: 'داشبورد' })).toHaveAttribute('aria-current', 'page');
+    await page.getByRole('button', { name: 'تغییر منوی همراه' }).click();
+    await page.getByRole('dialog', { name: 'منوی پرتال' }).getByRole('button', { name: /تقویم/ }).click();
+    await expect(page).toHaveURL(/#calendar/);
+    await context.close();
   });
 
   test('settings open a page from the drop-down @mobile', async ({ page }) => {

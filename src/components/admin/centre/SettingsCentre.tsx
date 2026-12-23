@@ -11,7 +11,7 @@ import { AccessTable } from './AccessTable';
 import { ConnectionsPage, RahkaranPage, SystemsPage } from './ConnectionPages';
 import { BoxesPage, CategoriesPage, EmojisPage, OccasionsPage, ThanksSettingsPage } from './CulturePages';
 import { HistoryPage } from './HistoryPage';
-import { DashboardPage, FeaturesPage, LookPage, PilotPage } from './MenuPages';
+import { DashboardPage, FeaturesPage, LookPage, PilotPage, WorkLinksPage } from './MenuPages';
 import { CommitteesPage, DeputiesPage, ManagedListPage, RolesPage, SubstitutesPage } from './OrgPages';
 import { FieldCards } from './parts';
 import { SaveBar } from './SaveBar';
@@ -75,6 +75,8 @@ function pageBody(id: SettingsPageId, target: Target | null, onChecked: () => vo
       return <PilotPage />;
     case 'dashboard':
       return <DashboardPage key={target?.at} first={target?.key === 'portal.dashboardDefaultOrder' ? 'order' : 'cards'} />;
+    case 'work':
+      return <WorkLinksPage />;
     case 'look':
       return <LookPage />;
     case 'forms':

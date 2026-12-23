@@ -72,6 +72,7 @@ const PORTAL_KEYS = [
   'kudosEmojis',
   'firstWeekSteps',
   'sessionDays',
+  'desks',
 ] as const;
 
 const SCOPES: Record<SettingsScopeId, Scope> = {

@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { ArrowDown, ArrowLeft, ArrowUp, Plus, Trash2, X } from 'lucide-react';
+import { ArrowDown, ArrowUp, Plus, Trash2, X } from 'lucide-react';
 import { defaultFoundingMessage, yearsSince } from '../../../../shared/celebrations';
 import { KUDOS_EMOJI_MAX, type KudosEmoji } from '../../../../shared/kudos';
 import { fieldsOf, settingField } from '../../../../shared/settingsCentre';
@@ -9,7 +9,7 @@ import { toPersianDigits } from '../../../lib/jalali';
 import { JalaliDateInput } from '../../common/JalaliDateInput';
 import { inputClass, secondaryButtonClass } from '../../common/Modal';
 import { FeatureSwitch } from './MenuPages';
-import { Card, Setting, SettingFrame, SettingNote } from './parts';
+import { Card, PageLinks, Setting, SettingFrame, SettingNote } from './parts';
 import { useSetting } from './store';
 
 /** A list of names the pages filter by; removing one leaves what already carries it as it is. */
@@ -158,19 +158,7 @@ export const ThanksSettingsPage: React.FC = () => {
   ];
   return (
     <Card title="سپاس و شروع روز">
-      <ul className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-        {pages.filter((p) => p.show).map((p) => (
-          <li key={p.tab}>
-            <button type="button" onClick={() => setActiveTab(p.tab)} className="w-full h-full flex items-center gap-3 p-4 rounded-2xl border border-line-strong text-right hover:bg-surface">
-              <span className="flex-1">
-                <span className="block text-sm font-black text-ink">{p.title}</span>
-                <span className="block text-xs text-muted mt-0.5">{p.hint}</span>
-              </span>
-              <ArrowLeft className="w-4 h-4 text-muted" />
-            </button>
-          </li>
-        ))}
-      </ul>
+      <PageLinks pages={pages.filter((p) => p.show).map((p) => ({ ...p, open: () => setActiveTab(p.tab) }))} />
     </Card>
   );
 };

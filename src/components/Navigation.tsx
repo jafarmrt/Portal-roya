@@ -41,7 +41,7 @@ import { useOpenReports } from './thanks/ownerStore';
 import { useThanks } from './thanks/thanksStore';
 import { unreadTotal, useSuggestionSummary } from '../lib/suggestionSummary';
 import { tabLabelBadge, tabOn } from '../lib/features';
-import { settingsVisible } from '../../shared/settingsCentre';
+import { settingsVisible } from '../../shared/settingsPages';
 import { useHrSection } from './hr/hrSection';
 
 interface NavigationProps {

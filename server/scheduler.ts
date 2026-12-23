@@ -13,6 +13,7 @@ import { processPollDeadlines } from './routes/polls.js';
 import { processEventReminders } from './routes/calendar.js';
 import { processTrainingReminders } from './routes/trainings.js';
 import { processTodoReminders } from './routes/todos.js';
+import { processInboxDigest } from './routes/inbox.js';
 import { processTaskOverdue, processTaskReminders } from './routes/tasks.js';
 import { processMeetingInviteReminders, processMeetingReminders, processMeetingReviews } from './meetings.js';
 import { processMeetingDigest } from './meetingsReports.js';
@@ -174,6 +175,7 @@ const JOBS: Job[] = [
   { id: 'todos', label: 'یادآوری کارهای شخصی', when: 'هر دقیقه', run: () => processTodoReminders() },
   { id: 'tasks', label: 'یادآوری موعد کارهای ارجاعی', when: 'هر روز', run: () => processTaskReminders() },
   { id: 'tasksOverdue', label: 'خبر کارهای ارجاعی عقب‌افتاده', when: 'هر روز', run: () => processTaskOverdue() },
+  { id: 'inboxDigest', label: 'خلاصهٔ صبح «کار من»', when: 'هر روز کاری صبح', run: () => processInboxDigest() },
   { id: 'meetings', label: 'یادآوری اقدام‌های جلسه‌ها', when: 'هر روز', run: () => processMeetingReminders() },
   { id: 'meetingReviews', label: 'پیگیری تأیید صورت‌جلسه‌ها', when: 'هر روز', run: () => processMeetingReviews() },
   { id: 'meetingDigest', label: 'خلاصهٔ اقدام‌های جلسه‌ها', when: 'روز تعیین‌شده در تنظیمات', run: () => processMeetingDigest() },

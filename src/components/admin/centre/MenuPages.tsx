@@ -6,13 +6,14 @@ import { ADMIN_ROLE_ID } from '../../../../shared/permissions';
 import { fieldsOf } from '../../../../shared/settingsCentre';
 import { usePortal } from '../../../context/PortalContext';
 import { api } from '../../../lib/api';
+import { tabOn } from '../../../lib/features';
 import { formatDate } from '../../../lib/jalali';
 import { FileUpload, IMAGE_ACCEPT } from '../../common/FileUpload';
 import { Modal, primaryButtonClass, secondaryButtonClass } from '../../common/Modal';
 import { DASHBOARD_CARDS } from '../../dashboard/dashboardCards';
 import { DashboardOrderList } from '../../dashboard/DashboardLayoutModal';
 import { DayThemePreview } from '../DayThemePreview';
-import { Card, chipClass, Setting, SettingFrame, SettingNote } from './parts';
+import { Card, chipClass, PageLinks, Setting, SettingFrame, SettingNote } from './parts';
 import { type LaunchChoices, useCentre, useSetting } from './store';
 
 const STATE_HINTS: Record<FeatureState, string> = {
@@ -271,6 +272,32 @@ export const LookPage: React.FC = () => {
           <FileUpload accept={IMAGE_ACCEPT} label={logo ? 'تغییر لوگو' : 'بارگذاری لوگو'} onUploaded={(file) => set(file.url)} />
         </div>
       </SettingFrame>
+    </Card>
+  );
+};
+
+/** «کار من» and the desks of the menu are arranged in windows of «کار من» itself, over what they change. */
+export const WorkLinksPage: React.FC = () => {
+  const { appSettings, setActiveTab } = usePortal();
+  return (
+    <Card title="«کار من» و میزها">
+      {tabOn(appSettings, 'work') ? (
+        <SettingFrame settingKey="portal.desks" hideLabel>
+          <PageLinks
+            pages={[
+              { title: 'تنظیم «کار من»', hint: 'خلاصهٔ صبح و ساعت آن، و اینکه مدیر هر واحد چه می‌بیند', open: () => setActiveTab('work', 'settings') },
+              { title: 'میزهای نقش در منو', hint: 'صفحه‌ها و سامانه‌های میز فروش، مالی، انبار و بقیه', open: () => setActiveTab('work', 'desks') },
+            ]}
+          />
+        </SettingFrame>
+      ) : (
+        <div id="settings-portal.desks" className="flex flex-wrap items-center gap-3 text-sm text-muted">
+          «منوی تازه و «کار من»» خاموش است.
+          <button type="button" onClick={() => setActiveTab('admin', 'features')} className={secondaryButtonClass}>
+            رفتن به «بخش‌های پرتال»
+          </button>
+        </div>
+      )}
     </Card>
   );
 };

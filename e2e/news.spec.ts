@@ -1,5 +1,6 @@
 import { expect, test, type Browser } from '@playwright/test';
 import moment from 'moment-jalaali';
+import { openFromWork } from './menu';
 
 const TITLE = 'دستورالعمل جدید فروش';
 
@@ -62,9 +63,7 @@ test.describe('targeted circulars', () => {
 
   test('the employee finds it under “my tasks” and acknowledges it', async ({ browser }) => {
     const { context, page } = await asRole(browser, 'employee');
-    await page.goto('/#dashboard');
-    const tasks = page.getByRole('region', { name: 'منتظر اقدام شما', exact: true });
-    await tasks.getByRole('button', { name: new RegExp(TITLE) }).click();
+    await openFromWork(page, TITLE);
     const dialog = page.getByRole('dialog');
     await expect(dialog.getByRole('heading', { name: 'مراحل کار' })).toBeVisible();
     await expect(dialog).toContainText('لطفاً تا پایان');

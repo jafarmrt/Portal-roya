@@ -15,6 +15,10 @@ import {
   switchable,
 } from '../../shared/features.js';
 import { allBoxNames, boxNames, SUGGESTION_BOXES } from '../../shared/suggestions.js';
+import { unitSeesTasks, workSettings } from '../../shared/inbox.js';
+import { allDesks, DESK_LINKS_MAX, deskLabel, parseDeskLink, type DeskId } from '../../shared/desks.js';
+import { DESKS } from '../../shared/org.js';
+import { mayPin, PINNED_MAX } from '../../shared/modules.js';
 import { dashboardOrder } from '../../shared/dashboard.js';
 import { DEFAULT_KUDOS_EMOJIS, KUDOS_EMOJI_MAX, kudosEmojis } from '../../shared/kudos.js';
 import { toPersianDigits } from '../../shared/jalali.js';
@@ -101,6 +105,12 @@ export function publicSettings(row: typeof settings.$inferSelect, viewer: Sessio
     occasionEffects: viewer?.occasionEffects ?? true,
     // The colleague's own card order, only while the switch for it is on; otherwise the default order.
     dashboardOrder: viewer && features.dashboardLayout ? viewer.dashboardOrder : [],
+    // The pages they keep at the top of the dashboard, with «منوی تازه و «کار من»».
+    pinnedPages: viewer && features.myWork ? viewer.pinnedPages.filter(mayPin) : [],
+    // The links of every desk; which desks are this person's comes with their roles.
+    desks: viewer && features.myWork ? allDesks(row.desks) : {},
+    // Whether a unit's head sees the tasks handed to their colleagues («واحد من»): written where tasks are handed out.
+    unitSeesTasks: Boolean(viewer) && featureState(config, 'myWork') !== 'off' && unitSeesTasks(workSettings(row.myWork)),
     // The morning reminder of «شروع روز», for those who see it and asked for it.
     dayStartReminder: Boolean(viewer?.dayStartReminder && features.dayStart && features.mood),
     // The steps of «هفتهٔ اول من» this colleague ticked.
@@ -178,6 +188,14 @@ const updateSchema = z
       .array(z.object({ id: requiredText(50), emoji: requiredText(16), label: requiredText(40) }))
       .max(KUDOS_EMOJI_MAX, `حداکثر ${KUDOS_EMOJI_MAX} ایموجی`)
       .refine((list) => new Set(list.map((e) => e.id)).size === list.length, 'ایموجی تکراری در فهرست است'),
+    // The links of each role's desk in the menu; a desk left out keeps its own.
+    desks: z.partialRecord(
+      z.enum(DESKS.map((d) => d.id) as [DeskId, ...DeskId[]]),
+      z
+        .array(z.string().max(120).refine((link) => parseDeskLink(link) !== null, 'این صفحه در پرتال نیست.'))
+        .max(DESK_LINKS_MAX, `هر میز حداکثر ${toPersianDigits(DESK_LINKS_MAX)} پیوند دارد.`)
+        .transform((links) => [...new Set(links)]),
+    ),
     // The administrator's own steps in every new colleague's «هفتهٔ اول من».
     firstWeekSteps: z
       .array(z.string().trim().min(1).max(FIRST_WEEK_EXTRA_LENGTH, `هر مرحله حداکثر ${FIRST_WEEK_EXTRA_LENGTH} حرف است`))
@@ -204,6 +222,7 @@ const SETTING_LABELS: Record<keyof z.infer<typeof updateSchema>, string> = {
   suggestionBoxNames: 'نام صندوق‌های انتقادات و پیشنهادات',
   dashboardDefaultOrder: 'ترتیب پیش‌فرض کارت‌های داشبورد',
   kudosEmojis: 'ایموجی‌های همکاران آنلاین',
+  desks: 'میزهای نقش',
   firstWeekSteps: 'مرحله‌های «هفتهٔ اول من»',
   sessionDays: 'مدت ورود بدون استفاده',
 };
@@ -217,6 +236,8 @@ export function portalValue(row: SettingsRow, key: keyof typeof SETTING_LABELS):
       return row.sessionDays ?? config.sessionDays;
     case 'kudosEmojis':
       return kudosEmojis(row.kudosEmojis);
+    case 'desks':
+      return allDesks(row.desks);
     case 'suggestionBoxNames':
       return allBoxNames(row.suggestionBoxNames);
     case 'dashboardCards':
@@ -242,6 +263,10 @@ function settingChanges(before: SettingsRow, after: SettingsRow, keys: (keyof ty
       detail = [added.length ? `اضافه: ${added.join('، ')}` : '', removed.length ? `حذف: ${removed.join('، ')}` : ''].filter(Boolean).join('؛ ') || 'ویرایش';
     } else if (key === 'dashboardDefaultOrder') {
       detail = after.dashboardDefaultOrder.length ? 'ترتیب تازه' : 'برگشت به ترتیب اولیه';
+    } else if (key === 'desks') {
+      const [old, fresh] = [allDesks(before.desks), allDesks(after.desks)];
+      detail = DESKS.filter((d) => JSON.stringify(old[d.id]) !== JSON.stringify(fresh[d.id])).map((d) => deskLabel(d.id)).join('، ');
+      if (!detail) continue;
     } else if (key === 'kudosEmojis') {
       const shown = (list: SettingsRow['kudosEmojis']) => (list.length ? list.map((e) => `${e.emoji} ${e.label}`).join('، ') : 'فهرست پیش‌فرض');
       detail = shown(after.kudosEmojis);
@@ -285,6 +310,7 @@ export async function savePortalSettings(viewer: SessionUser, input: unknown) {
   for (const system of systems ?? []) if (system.department) system.department = await requireDepartment(system.department);
   // A box left out keeps its names.
   if (body.suggestionBoxNames) body.suggestionBoxNames = { ...before.suggestionBoxNames, ...body.suggestionBoxNames };
+  if (body.desks) body.desks = { ...before.desks, ...body.desks };
   // The built-in list is saved as empty, so a later change to it reaches this portal too.
   if (body.kudosEmojis && sameSetting(body.kudosEmojis, DEFAULT_KUDOS_EMOJIS)) body.kudosEmojis = [];
   if (Object.keys(body).length === 0) return before;
@@ -468,6 +494,7 @@ const FEATURE_RESOURCES: Record<FeatureKey, ResourceName[]> = {
   mood: ['moods'],
   dayStart: [],
   todos: ['todos', 'notifications'],
+  myWork: ['notifications'],
   tasks: ['tasks', 'notifications'],
   specialEvents: ['special_event', 'notifications'],
   occasionThemes: [],
@@ -662,6 +689,19 @@ settingsRouter.put(
     const saved = [...new Set(done)];
     await db.update(employees).set({ firstWeekDone: saved }).where(eq(employees.id, viewer.id));
     res.json(publicSettings(await ensureSettings(), { ...viewer, firstWeekDone: saved }));
+  }),
+);
+
+/** The pages a colleague keeps at the top of the dashboard, in their order. */
+settingsRouter.put(
+  '/settings/pinned-pages',
+  route(async (req, res) => {
+    const viewer = currentUser(req);
+    if (!featureVisible(await featureConfig(), 'myWork', viewer)) throw new HttpError(404, 'مسیر یافت نشد.');
+    const { pages } = parse(z.object({ pages: z.array(z.string().max(50)).max(PINNED_MAX, `تا ${toPersianDigits(PINNED_MAX)} صفحه را می‌شود سنجاق کرد.`) }), req.body);
+    const saved = [...new Set(pages.filter(mayPin))];
+    await db.update(employees).set({ pinnedPages: saved }).where(eq(employees.id, viewer.id));
+    res.json(publicSettings(await ensureSettings(), { ...viewer, pinnedPages: saved }));
   }),
 );
 

@@ -783,10 +783,24 @@ async function nextNumber(form: HrFormId, year: string) {
   return hrNumber(year, count + 1);
 }
 
-/** Requests that wait on this person, and lists of advances that do; for the menu badge and the dashboard. */
-async function waitingItems(access: Access) {
+export interface WaitingItem {
+  id: string;
+  kind: 'request' | 'batch';
+  title: string;
+  detail: string;
+  since: string;
+  returned: boolean;
+  /** Whose place the viewer takes, when it is with them only as a substitute. */
+  standingFor: string;
+  /** An approval with no amount and no personal papers: «کار من» may take it without opening the request. */
+  plain: { about: string } | null;
+}
+
+/** Requests that wait on this person, and lists of advances that do; for the menu badge, the dashboard and «کار من». */
+export async function waitingItems(access: Access) {
   const open = await db.select().from(hrRequests).where(inArray(hrRequests.status, ['pending', 'returned']));
-  const items: { id: string; kind: 'request' | 'batch'; title: string; detail: string; since: string; returned: boolean }[] = [];
+  const items: WaitingItem[] = [];
+  const names = (ids: string[]) => ids.map((id) => person(access.people, id)?.name ?? '').join('، ');
   for (const r of open) {
     if (!waitingOn(access, r).includes(access.viewer.id)) continue;
     const step = currentStep(access, r);
@@ -812,6 +826,8 @@ async function waitingItems(access: Access) {
                     : 'منتظر تأیید شما',
       since: r.stepSince.toISOString(),
       returned: r.status === 'returned',
+      standingFor: step ? names(standsForWhom(access, access.viewer.id, pathOf(r), whoOf(step))) : '',
+      plain: step && !step.task && !inSettlement(access, r, step) && r.form === 'mission' && r.amount === 0 && step.decisions.includes('approve') ? { about: tripLine(r) } : null,
     });
   }
   if (access.financeManager || access.payer) {
@@ -825,16 +841,55 @@ async function waitingItems(access: Access) {
         detail: b.status === 'finance' ? 'منتظر تأیید شما' : 'منتظر واریز',
         since: b.stepSince.toISOString(),
         returned: false,
+        standingFor: batchHolders(access, b).includes(access.viewer.id) ? '' : names(batchHolders(access, b).filter((id) => access.substitutes.get(id) === access.viewer.id)),
+        plain: null,
       });
     }
   }
   return items.sort((a, b) => a.since.localeCompare(b.since));
 }
 
+/** «اصفهان، ۱۴۰۵/۱۰/۰۵ تا ۱۴۰۵/۱۰/۰۷: بازدید نمایندگی». */
+export function tripLine(r: { data: unknown }) {
+  const { destination, fromDate, toDate, purpose } = r.data as Partial<MissionData>;
+  return toPersianDigits(`${destination ?? ''}، ${fromDate ?? ''}${toDate && toDate !== fromDate ? ` تا ${toDate}` : ''}${purpose ? `: ${shorten(purpose, 120)}` : ''}`);
+}
+
 /** Who a list waits on: the finance manager to approve it, then finance to pay it. */
-function batchWaitingOn(access: Pick<Access, 'org' | 'people' | 'substitutes'>, b: Pick<BatchRow, 'status'>) {
-  const ids = b.status === 'finance' ? access.org.financeManagerIds : b.status === 'payment' ? access.org.paymentIds : [];
-  return withSubstitutes(access, ids.filter((id) => access.people.has(id)));
+const batchHolders = (access: Pick<Access, 'org' | 'people'>, b: Pick<BatchRow, 'status'>) =>
+  (b.status === 'finance' ? access.org.financeManagerIds : b.status === 'payment' ? access.org.paymentIds : []).filter((id) => access.people.has(id));
+const batchWaitingOn = (access: Pick<Access, 'org' | 'people' | 'substitutes'>, b: Pick<BatchRow, 'status'>) => withSubstitutes(access, batchHolders(access, b));
+
+/** This person's own requests still on their way, for «درخواست‌های من» in «کار من». */
+export async function openRequestsOf(access: Access) {
+  const me = access.viewer.id;
+  const rows = await db
+    .select()
+    .from(hrRequests)
+    .where(and(or(eq(hrRequests.requesterId, me), eq(hrRequests.subjectId, me)), inArray(hrRequests.status, ['pending', 'returned', 'approved'])));
+  const batches = await batchMap(rows.map((r) => r.batchId));
+  // An approved advance is still on its way until finance pays it; any other approved request is through.
+  return rows.filter((r) => r.status !== 'approved' || (r.form === 'advance' && !r.paidAt)).map((r) => serialize(r, access, batches));
+}
+
+/**
+ * For «واحد من»: the open requests of a unit its head reads (and no others), and its colleagues' missions of
+ * today. The head's own are left out; they are in «درخواست‌های من».
+ */
+export async function unitRequestsOf(access: Access, department: string, today: string) {
+  const [rows, acted] = await Promise.all([
+    db.select().from(hrRequests).where(and(eq(hrRequests.department, department), inArray(hrRequests.status, ['pending', 'returned', 'approved', 'done']))),
+    actedOn(access.viewer.id),
+  ]);
+  const seen = rows.filter((r) => r.subjectId !== access.viewer.id && sees(access, r, acted));
+  const open = seen.filter((r) => r.status === 'pending' || r.status === 'returned');
+  const away = seen.filter((r) => {
+    const { fromDate, toDate } = r.data as Partial<MissionData>;
+    // Past the approvals: what is left of its path (paying, the report) does not say whether they travel.
+    const settled = r.status === 'approved' || r.status === 'done' || (r.status === 'pending' && Boolean(currentStep(access, r)?.task));
+    return r.form === 'mission' && settled && Boolean(fromDate && fromDate <= today && (toDate ?? fromDate) >= today);
+  });
+  return { open: open.map((r) => serialize(r, access, new Map())), away: away.map((r) => ({ id: r.id, name: r.subjectName, data: r.data as Partial<MissionData>, since: r.createdAt.toISOString() })) };
 }
 
 /** Approved advances not in a list yet, for HR to close the next one. */

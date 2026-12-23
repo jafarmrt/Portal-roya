@@ -46,6 +46,7 @@ import {
   type Shape,
   signParts,
   standingFor,
+  standsFor,
   stepSigners,
   waitingOn,
   withStanding,
@@ -402,7 +403,35 @@ export async function caseWaitingItems(viewer: SessionUser) {
       detail: c.status === 'returned' ? 'برگشت برای اصلاح' : (currentDef(access, c)?.label ?? ''),
       since: c.stepSince.toISOString(),
       returned: c.status === 'returned',
+      requester: c.requesterName,
+      standingFor: standingNames(access, c),
     }));
+}
+
+/** Whose place the viewer takes on a case that is with them only as a substitute. */
+function standingNames(access: Access, c: CaseRow) {
+  const step = currentDef(access, c);
+  if (!step) return '';
+  const who = step.parts ? step.parts.filter((p) => !c.signatures[p.key]).flatMap((p) => p.who) : step.who;
+  return standsFor(access, access.viewer.id, c, who).map((id) => person(access.people, id)?.name ?? '').join('، ');
+}
+
+/** The cases this person sent that are still on their way, for «درخواست‌های من» in «کار من». */
+export async function openCasesOf(viewer: SessionUser) {
+  const rows = await db.select().from(hrCases).where(and(eq(hrCases.requesterId, viewer.id), inArray(hrCases.status, ['pending', 'returned'])));
+  if (rows.length === 0) return [];
+  const access = await accessOf(viewer);
+  return rows.map((c) => ({ ...serialize(access, c), title: nameOf(access, c) }));
+}
+
+/** The open forms of a unit its head reads, for «واحد من». */
+export async function unitCasesOf(viewer: SessionUser, department: string) {
+  const [access, acted, rows] = await Promise.all([
+    accessOf(viewer),
+    actedOn(viewer.id),
+    db.select().from(hrCases).where(and(eq(hrCases.department, department), inArray(hrCases.status, ['pending', 'returned']))),
+  ]);
+  return rows.filter((c) => c.subjectId !== viewer.id && !isMine(access, c) && sees(access, c, acted)).map((c) => ({ ...serialize(access, c), title: nameOf(access, c) }));
 }
 
 /** What this person may start, and the units they start it for. */

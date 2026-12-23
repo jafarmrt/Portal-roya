@@ -108,7 +108,7 @@ export const TasksPage: React.FC = () => {
         descriptionOnPhone
         description={
           <span className="flex flex-wrap items-center gap-x-1">
-            <span className="flex items-center gap-1"><Lock className="w-3.5 h-3.5" /> هر کار را فقط سپارنده و گیرنده‌اش می‌بینند.</span>
+            <span className="flex items-center gap-1"><Lock className="w-3.5 h-3.5" /> {appSettings?.unitSeesTasks ? 'هر کار را سپارنده و گیرنده‌اش می‌بینند؛ مدیر واحدِ گیرنده فقط عنوان، موعد و وضعیتش را.' : 'هر کار را فقط سپارنده و گیرنده‌اش می‌بینند.'}</span>
             {featureInPreview(appSettings, 'tasks') && <span className="px-2 py-0.5 text-xs font-bold bg-violet-100 text-violet-800 rounded-full">پیش‌نمایش</span>}
           </span>
         }

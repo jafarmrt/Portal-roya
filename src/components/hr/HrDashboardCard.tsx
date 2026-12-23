@@ -11,10 +11,12 @@ import { requestTitle, whereItIs } from './parts';
  * the two forms one tap away.
  */
 export const HrDashboardCard: React.FC = () => {
-  const { setActiveTab, appSettings } = usePortal();
+  const { setActiveTab, appSettings, featureOn } = usePortal();
   const summary = useHrSummary();
   if (!summary || !tabOn(appSettings, 'hr')) return null;
-  const waiting = summary.items.slice(0, 4);
+  // With «کار من» on, what waits on this person is in its card.
+  const inboxOn = featureOn('myWork');
+  const waiting = inboxOn ? [] : summary.items.slice(0, 4);
   const mine = summary.mine.filter((r) => !summary.items.some((i) => i.id === r.id)).slice(0, 3);
   return (
     <section className="bg-white border border-line/70 shadow-card rounded-3xl p-4 space-y-3" aria-labelledby="hr-card-title">
@@ -25,7 +27,7 @@ export const HrDashboardCard: React.FC = () => {
         <h2 id="hr-card-title" className="text-sm font-black text-ink flex-1 group-hover:underline">
           اداری و منابع انسانی
         </h2>
-        {summary.waiting > 0 && <span className="px-2 py-0.5 rounded-full bg-amber-400 text-amber-950 text-xs font-bold">{toPersianDigits(summary.waiting)} منتظر شما</span>}
+        {!inboxOn && summary.waiting > 0 && <span className="px-2 py-0.5 rounded-full bg-amber-400 text-amber-950 text-xs font-bold">{toPersianDigits(summary.waiting)} منتظر شما</span>}
       </button>
 
       {waiting.length > 0 && (
