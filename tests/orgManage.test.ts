@@ -235,8 +235,8 @@ describe('empty roles in an approval path', () => {
     await give(admin, { personIds: [id('omid')], roleId: 'hr-manager' }).expect(201);
     expect((await vacancies(await loadOrg())).some((v) => v.roleId === 'hr-manager')).toBe(false);
     await tellVacancies(at(10));
-    // The holder leaves: the role is empty although it is still theirs.
-    await admin.patch(`/api/employees/${id('omid')}`).send({ isActive: false }).expect(200);
+    // The holder leaves with no successor: the role is empty although it is still theirs.
+    await admin.patch(`/api/employees/${id('omid')}`).send({ isActive: false, handoverTo: null }).expect(200);
     expect((await tellVacancies(at(11))).map((v) => v.key)).toEqual(['hr-manager']);
     expect(await count()).toBe(before + 2);
     const [row] = await db.select({ told: settings.orgVacantTold }).from(settings);
