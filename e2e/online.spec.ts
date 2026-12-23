@@ -54,6 +54,60 @@ test.describe('online colleagues and ready-made emoji', () => {
     await sara.context.close();
   });
 
+  test('a list asked for before sending does not bring the emoji back', async ({ browser }) => {
+    // Someone who has not been sent anything yet.
+    const admin = await asRole(browser, 'admin');
+    const account = { username: 'online.mina', firstName: 'مینا', lastName: 'حاضر' };
+    const added = await admin.page.request.post('/api/employees', { data: { ...account, position: 'کارشناس', department: 'تولید', role: 'employee' } });
+    expect(added.ok(), await added.text()).toBe(true);
+    const mina = await browser.newContext();
+    const { temporaryPassword } = await added.json();
+    await mina.request.post('/api/auth/login', { data: { username: account.username, password: temporaryPassword } });
+    await mina.request.post('/api/auth/change-password', { data: { currentPassword: temporaryPassword, newPassword: 'online.mina-Pass-123' } });
+    const minaPage = await mina.newPage();
+    await minaPage.goto('/#dashboard');
+
+    const page = admin.page;
+    await page.goto('/#dashboard');
+    const card = page.getByRole('region', { name: /همکار آنلاین/ });
+    const photo = card.getByRole('button', { name: /^مینا حاضر،/ });
+    await photo.click();
+
+    // From here only this test asks for the list, not someone else who comes or goes.
+    await page.evaluate(() => window.addEventListener('portal:presence', (e) => !(e instanceof CustomEvent) && e.stopImmediatePropagation(), { capture: true }));
+    await page.waitForTimeout(1200);
+
+    // The next answer of the list is held until the emoji has gone.
+    let release = () => {};
+    const sent = new Promise<void>((resolve) => (release = resolve));
+    const held = new Promise<void>((resolve) => {
+      void page.route(
+        '**/api/presence',
+        async (route) => {
+          const response = await route.fetch();
+          resolve();
+          await sent;
+          await route.fulfill({ response });
+        },
+        { times: 1 },
+      );
+    });
+    await page.evaluate(() => window.dispatchEvent(new CustomEvent('portal:presence')));
+    await held;
+    await card.getByRole('button', { name: 'فرستادن تقدیم با گل' }).click();
+    await expect(page.getByText('🌹 برای مینا حاضر فرستاده شد.')).toBeVisible();
+    const late = page.waitForResponse('**/api/presence');
+    release();
+    await (await late).finished();
+    // Long enough for the page to take the answer in.
+    await page.waitForTimeout(300);
+    await photo.click();
+    await expect(card).toContainText('دقیقهٔ دیگر می‌توانید دوباره بفرستید');
+
+    await admin.context.close();
+    await mina.close();
+  });
+
   test('on a phone it is a thin bar that opens on tap @mobile', async ({ browser }) => {
     const admin = await asRole(browser, 'admin');
     const sara = await browser.newContext({ storageState: 'e2e/.auth/employee.json', ...test.info().project.use });
