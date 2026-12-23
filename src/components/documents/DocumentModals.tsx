@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { SearchableSelect } from '../common/SearchableSelect';
 import { CalendarCheck2, Download, FilePlus2, History, Pencil, Trash2, Upload } from 'lucide-react';
 import type { Audience } from '../../../shared/audience';
+import { shelfNames } from '../../../shared/desks';
 import { usePortal } from '../../context/PortalContext';
 import { api, errorMessage, type UploadedFile } from '../../lib/api';
 import { formatDate, formatFileSize, toJalali, toPersianDigits } from '../../lib/jalali';
@@ -69,10 +70,11 @@ const detailsOf = (doc: PortalDocument | undefined, category: string): DocumentD
 });
 
 /** Adds a document, or (with `doc`) changes its details without uploading it again. */
-export const DocumentFormModal: React.FC<{ doc?: PortalDocument; onClose: () => void }> = ({ doc, onClose }) => {
+export const DocumentFormModal: React.FC<{ doc?: PortalDocument; /** The shelf it starts on. */ category?: string; onClose: () => void }> = ({ doc, category, onClose }) => {
   const { addDocument, updateDocument, appSettings } = usePortal();
-  const categories = [...new Set([...(appSettings?.documentCategories ?? []), ...(doc ? [doc.category] : [])])];
-  const [form, setForm] = useState<DocumentDetails>(() => detailsOf(doc, categories[0] ?? 'عمومی'));
+  // The shelves of the desks («لیست قیمت») are categories too.
+  const categories = [...new Set([...(appSettings?.documentCategories ?? []), ...shelfNames(appSettings?.desks, appSettings?.deskExtras), ...[doc?.category, category].filter((c) => c !== undefined)])];
+  const [form, setForm] = useState<DocumentDetails>(() => detailsOf(doc, category ?? categories[0] ?? 'عمومی'));
   const [file, setFile] = useState<UploadedFile | null>(null);
   const [notify, setNotify] = useState(true);
   const [busy, setBusy] = useState(false);

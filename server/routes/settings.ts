@@ -16,10 +16,11 @@ import {
 } from '../../shared/features.js';
 import { allBoxNames, boxNames, SUGGESTION_BOXES } from '../../shared/suggestions.js';
 import { unitSeesTasks, workSettings } from '../../shared/inbox.js';
-import { allDesks, DESK_LINKS_MAX, deskLabel, parseDeskLink, type DeskId } from '../../shared/desks.js';
-import { DESKS } from '../../shared/org.js';
+import { allDesks, allExtras, changedExtras, DESK_EXTRAS_MAX, DESK_LINKS_MAX, deskLabel, parseDeskLink, type DeskId } from '../../shared/desks.js';
+import { BUILT_IN_ORG_ROLES, DESKS } from '../../shared/org.js';
 import { mayPin, PINNED_MAX } from '../../shared/modules.js';
 import { dashboardOrder } from '../../shared/dashboard.js';
+import { allLayouts, changedLayouts, cleanCards, DEFAULT_FIXED, EMPTY_HOME, HOME_ROWS, isEmptyHome, isLayoutKey, LAYOUT_OWNERS } from '../../shared/homeCards.js';
 import { DEFAULT_KUDOS_EMOJIS, KUDOS_EMOJI_MAX, kudosEmojis } from '../../shared/kudos.js';
 import { toPersianDigits } from '../../shared/jalali.js';
 import { markRecognitionStarts } from '../recognition.js';
@@ -108,7 +109,10 @@ export function publicSettings(row: typeof settings.$inferSelect, viewer: Sessio
     // The pages they keep at the top of the dashboard, with «منوی تازه و «کار من»».
     pinnedPages: viewer && features.myWork ? viewer.pinnedPages.filter(mayPin) : [],
     // The links of every desk; which desks are this person's comes with their roles.
-    desks: viewer && features.myWork ? allDesks(row.desks) : {},
+    desks: viewer && (features.myWork || features.roleHome) ? allDesks(row.desks) : {},
+    deskExtras: viewer && (features.myWork || features.roleHome) ? allExtras(row.deskExtras) : {},
+    // The home page of the person's roles, and their own changes to it.
+    home: viewer && features.roleHome ? { layouts: row.homeLayouts ?? {}, fixed: row.homeFixed ?? DEFAULT_FIXED, rows: row.homeRows ?? HOME_ROWS.default, mine: viewer.home ?? EMPTY_HOME } : null,
     // Whether a unit's head sees the tasks handed to their colleagues («واحد من»): written where tasks are handed out.
     unitSeesTasks: Boolean(viewer) && featureState(config, 'myWork') !== 'off' && unitSeesTasks(workSettings(row.myWork)),
     // The morning reminder of «شروع روز», for those who see it and asked for it.
@@ -157,6 +161,12 @@ const systemSchema = z.object({
   department: z.string().trim().max(100).optional().default(''),
 });
 
+const deskLinkList = (max: number, full: string) =>
+  z
+    .array(z.string().max(120).refine((link) => parseDeskLink(link) !== null, 'این صفحه در پرتال نیست.'))
+    .max(max, full)
+    .transform((links) => [...new Set(links)]);
+
 const updateSchema = z
   .object({
     departments: list,
@@ -191,11 +201,19 @@ const updateSchema = z
     // The links of each role's desk in the menu; a desk left out keeps its own.
     desks: z.partialRecord(
       z.enum(DESKS.map((d) => d.id) as [DeskId, ...DeskId[]]),
-      z
-        .array(z.string().max(120).refine((link) => parseDeskLink(link) !== null, 'این صفحه در پرتال نیست.'))
-        .max(DESK_LINKS_MAX, `هر میز حداکثر ${toPersianDigits(DESK_LINKS_MAX)} پیوند دارد.`)
-        .transform((links) => [...new Set(links)]),
+      deskLinkList(DESK_LINKS_MAX, `هر میز حداکثر ${toPersianDigits(DESK_LINKS_MAX)} پیوند دارد.`),
     ),
+    // What single roles have besides their desk, by role id; the whole list of roles at once.
+    deskExtras: z
+      .record(z.string().min(1).max(60), deskLinkList(DESK_EXTRAS_MAX, `هر نقش حداکثر ${toPersianDigits(DESK_EXTRAS_MAX)} پیوند جدا دارد.`))
+      .refine((extras) => Object.keys(extras).length <= 200, 'تعداد نقش‌ها زیاد است.')
+      .transform(changedExtras),
+    // The home page of each desk, of everyone else and of single roles; what is left out goes back to its start.
+    homeLayouts: z
+      .record(z.string().refine(isLayoutKey, 'این چیدمان برای میز یا نقشی نیست.'), z.array(z.string().max(50)).max(100).transform(cleanCards))
+      .transform(changedLayouts),
+    homeFixed: z.array(z.string().max(50)).max(100).transform(cleanCards),
+    homeRows: z.number().int().min(HOME_ROWS.min).max(HOME_ROWS.max),
     // The administrator's own steps in every new colleague's «هفتهٔ اول من».
     firstWeekSteps: z
       .array(z.string().trim().min(1).max(FIRST_WEEK_EXTRA_LENGTH, `هر مرحله حداکثر ${FIRST_WEEK_EXTRA_LENGTH} حرف است`))
@@ -223,6 +241,10 @@ const SETTING_LABELS: Record<keyof z.infer<typeof updateSchema>, string> = {
   dashboardDefaultOrder: 'ترتیب پیش‌فرض کارت‌های داشبورد',
   kudosEmojis: 'ایموجی‌های همکاران آنلاین',
   desks: 'میزهای نقش',
+  deskExtras: 'پیوندهای جدای هر نقش',
+  homeLayouts: 'خانهٔ هر نقش',
+  homeFixed: 'کارت‌های ثابت خانه',
+  homeRows: 'ردیف‌های خانه',
   firstWeekSteps: 'مرحله‌های «هفتهٔ اول من»',
   sessionDays: 'مدت ورود بدون استفاده',
 };
@@ -238,6 +260,14 @@ export function portalValue(row: SettingsRow, key: keyof typeof SETTING_LABELS):
       return kudosEmojis(row.kudosEmojis);
     case 'desks':
       return allDesks(row.desks);
+    case 'deskExtras':
+      return allExtras(row.deskExtras);
+    case 'homeLayouts':
+      return allLayouts(row.homeLayouts);
+    case 'homeFixed':
+      return row.homeFixed ?? DEFAULT_FIXED;
+    case 'homeRows':
+      return row.homeRows ?? HOME_ROWS.default;
     case 'suggestionBoxNames':
       return allBoxNames(row.suggestionBoxNames);
     case 'dashboardCards':
@@ -267,6 +297,19 @@ function settingChanges(before: SettingsRow, after: SettingsRow, keys: (keyof ty
       const [old, fresh] = [allDesks(before.desks), allDesks(after.desks)];
       detail = DESKS.filter((d) => JSON.stringify(old[d.id]) !== JSON.stringify(fresh[d.id])).map((d) => deskLabel(d.id)).join('، ');
       if (!detail) continue;
+    } else if (key === 'deskExtras') {
+      const [old, fresh] = [allExtras(before.deskExtras), allExtras(after.deskExtras)];
+      const changed = [...new Set([...Object.keys(old), ...Object.keys(fresh)])].filter((id) => JSON.stringify(old[id]) !== JSON.stringify(fresh[id]));
+      if (changed.length === 0) continue;
+      detail = changed.map((id) => BUILT_IN_ORG_ROLES.find((r) => r.id === id)?.name ?? 'یک نقش').join('، ');
+    } else if (key === 'homeLayouts') {
+      const [old, fresh] = [allLayouts(before.homeLayouts), allLayouts(after.homeLayouts)];
+      detail = [...new Set([...Object.keys(old), ...Object.keys(fresh)])]
+        .filter((k) => JSON.stringify(old[k]) !== JSON.stringify(fresh[k]))
+        .map((k) => LAYOUT_OWNERS.find((o) => o.id === k)?.label ?? 'چیدمان یک نقش')
+        .join('، ');
+    } else if (key === 'homeRows') {
+      detail = fromTo(String(before.homeRows ?? HOME_ROWS.default), String(after.homeRows ?? HOME_ROWS.default));
     } else if (key === 'kudosEmojis') {
       const shown = (list: SettingsRow['kudosEmojis']) => (list.length ? list.map((e) => `${e.emoji} ${e.label}`).join('، ') : 'فهرست پیش‌فرض');
       detail = shown(after.kudosEmojis);
@@ -495,6 +538,7 @@ const FEATURE_RESOURCES: Record<FeatureKey, ResourceName[]> = {
   dayStart: [],
   todos: ['todos', 'notifications'],
   myWork: ['notifications'],
+  roleHome: [],
   salesTarget: ['notifications'],
   tasks: ['tasks', 'notifications'],
   specialEvents: ['special_event', 'notifications'],
@@ -703,6 +747,20 @@ settingsRouter.put(
     const saved = [...new Set(pages.filter(mayPin))];
     await db.update(employees).set({ pinnedPages: saved }).where(eq(employees.id, viewer.id));
     res.json(publicSettings(await ensureSettings(), { ...viewer, pinnedPages: saved }));
+  }),
+);
+
+const cardIds = z.array(z.string().max(50)).max(100).transform(cleanCards);
+/** What a colleague changed in the home page of their role; with nothing in it, they are back to the role's own. */
+settingsRouter.put(
+  '/settings/home',
+  route(async (req, res) => {
+    const viewer = currentUser(req);
+    if (!featureVisible(await featureConfig(), 'roleHome', viewer)) throw new HttpError(404, 'مسیر یافت نشد.');
+    const input = parse(z.object({ order: cardIds, hidden: cardIds, added: cardIds }), req.body);
+    const home = isEmptyHome(input) ? null : input;
+    await db.update(employees).set({ home }).where(eq(employees.id, viewer.id));
+    res.json(publicSettings(await ensureSettings(), { ...viewer, home }));
   }),
 );
 

@@ -1,9 +1,12 @@
 import { expect, test, type Browser } from '@playwright/test';
 import pg from 'pg';
+import { withAllCards } from './menu';
 
 const asRole = async (browser: Browser, role: 'admin' | 'employee', options: Parameters<Browser['newContext']>[0] = {}) => {
   const context = await browser.newContext({ storageState: `e2e/.auth/${role}.json`, ...options });
-  return { context, page: await context.newPage() };
+  const page = await context.newPage();
+  await withAllCards(page);
+  return { context, page };
 };
 
 async function sql(text: string, values: unknown[]) {

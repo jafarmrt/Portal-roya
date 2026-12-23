@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { ChevronLeft, UserRoundCheck } from 'lucide-react';
-import { usePortal } from '../../context/PortalContext';
 import { formatDate, toPersianDigits } from '../../lib/jalali';
+import { HomeCard } from '../dashboard/home/HomeCard';
 import { useMyOnboarding } from './onboardingStore';
 import { OnboardingModal } from './OnboardingModal';
 
@@ -11,24 +11,13 @@ import { OnboardingModal } from './OnboardingModal';
  * while there is something.
  */
 export const MyOnboardingCard: React.FC = () => {
-  const { currentUser, featureOn, notifications } = usePortal();
-  const latest = notifications.find((n) => n.type === 'recruitment')?.id;
-  const enabled = Boolean(currentUser) && featureOn('recruitment');
-  const { data } = useMyOnboarding(enabled, `${currentUser?.id}:${latest}`);
+  const data = useMyOnboarding();
   const [open, setOpen] = useState<string | null>(null);
-  if (!enabled || !data || (!data.plan && data.tasks.length === 0)) return null;
+  if (!data) return null;
   const { plan, tasks } = data;
   const percent = plan && plan.progress.total > 0 ? Math.round((plan.progress.done / plan.progress.total) * 100) : 0;
   return (
-    <section className="bg-white border border-line/70 shadow-card rounded-3xl p-4 space-y-3" aria-labelledby="my-onboarding-title">
-      <div className="flex items-center gap-2">
-        <span className="p-1.5 bg-surface-strong text-brand-strong rounded-xl">
-          <UserRoundCheck className="w-4 h-4" />
-        </span>
-        <h2 id="my-onboarding-title" className="text-sm font-black text-ink">
-          {plan ? 'جامعه‌پذیری من' : 'کارهای جامعه‌پذیری همکاران'}
-        </h2>
-      </div>
+    <HomeCard icon={<UserRoundCheck />} title={plan ? 'جامعه‌پذیری من' : 'کارهای جامعه‌پذیری همکاران'}>
       {plan && (
         <button type="button" onClick={() => setOpen(plan.id)} className="w-full text-right space-y-2 rounded-2xl p-2 hover:bg-surface">
           <div className="flex items-center gap-2 text-xs text-muted">
@@ -73,6 +62,6 @@ export const MyOnboardingCard: React.FC = () => {
         </ul>
       )}
       {open && <OnboardingModal id={open} onClose={() => setOpen(null)} />}
-    </section>
+    </HomeCard>
   );
 };

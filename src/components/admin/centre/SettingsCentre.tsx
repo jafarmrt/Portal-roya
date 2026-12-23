@@ -77,7 +77,7 @@ function pageBody(id: SettingsPageId, target: Target | null, onChecked: () => vo
     case 'pilot':
       return <PilotPage />;
     case 'dashboard':
-      return <DashboardPage key={target?.at} first={target?.key === 'portal.dashboardDefaultOrder' ? 'order' : 'cards'} />;
+      return <DashboardPage key={target?.at} first={target?.key === 'portal.dashboardDefaultOrder' ? 'order' : target?.key === 'portal.dashboardCards' ? 'cards' : 'roles'} />;
     case 'work':
       return <WorkLinksPage />;
     case 'look':

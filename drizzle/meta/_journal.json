@@ -666,6 +666,20 @@
       "when": 1798032951283,
       "tag": "0094_sales_target",
       "breakpoints": true
+    },
+    {
+      "idx": 95,
+      "version": "7",
+      "when": 1798035687118,
+      "tag": "0095_role_home",
+      "breakpoints": true
+    },
+    {
+      "idx": 96,
+      "version": "7",
+      "when": 1798036026068,
+      "tag": "0096_desk_extras",
+      "breakpoints": true
     }
   ]
 }

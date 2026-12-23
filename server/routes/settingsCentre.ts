@@ -75,6 +75,10 @@ const PORTAL_KEYS = [
   'firstWeekSteps',
   'sessionDays',
   'desks',
+  'deskExtras',
+  'homeLayouts',
+  'homeFixed',
+  'homeRows',
 ] as const;
 
 const SCOPES: Record<SettingsScopeId, Scope> = {

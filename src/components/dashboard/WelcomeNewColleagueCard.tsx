@@ -164,14 +164,19 @@ const ColleagueSpotlight: React.FC<{ nc: NewColleagueWelcome; colleague: UserPro
   );
 };
 
+/** Colleagues introduced in the last 60 days, the newest three. */
+export function useRecentColleagues(): NewColleagueWelcome[] {
+  const { newColleagues } = usePortal();
+  return newColleagues.filter((nc) => Date.now() - new Date(nc.createdAt).getTime() < 60 * 864e5).slice(0, 3);
+}
+
 export const WelcomeNewColleagueCard: React.FC = () => {
   const { newColleagues, employees, deleteIntroduction, can, isGuest, currentUser, isLoaded } = usePortal();
   const [editing, setEditing] = useState<NewColleagueWelcome | null>(null);
   const [openId, setOpenId] = useState<string | null>(null);
   const canManage = can('users.manage');
 
-  // Only colleagues introduced in the last 60 days are shown on the dashboard.
-  const recent = newColleagues.filter(nc => Date.now() - new Date(nc.createdAt).getTime() < 60 * 864e5).slice(0, 3);
+  const recent = useRecentColleagues();
   const editingColleague = editing ? employees.find((e) => e.id === editing.userId) : undefined;
   const opened = recent.find((nc) => nc.id === openId);
   const openedColleague = opened ? employees.find((e) => e.id === opened.userId) : undefined;

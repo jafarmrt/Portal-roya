@@ -1,5 +1,6 @@
 import { expect, test, type Browser } from '@playwright/test';
 import moment from 'moment-jalaali';
+import { withAllCards, withOldHome } from './menu';
 
 const asRole = async (browser: Browser, role: 'admin' | 'employee') => {
   const context = await browser.newContext({ storageState: `e2e/.auth/${role}.json` });
@@ -14,6 +15,7 @@ test.describe('personal to-do notes', () => {
 
   test('a colleague writes notes, adds a circular and ticks a note off', async ({ browser }) => {
     const { context, page } = await asRole(browser, 'employee');
+    await withOldHome(page);
     await page.goto('/#dashboard');
     const card = page.getByRole('region', { name: 'یادداشت‌های من' });
     await expect(card).toContainText('فقط خودتان می‌بینید');
@@ -83,6 +85,8 @@ test.describe('personal to-do notes', () => {
   test('the «یادداشت‌های من» page shows one card per day, with search, steps and the archive', async ({ browser }) => {
     const { context, page } = await asRole(browser, 'employee');
     const dueDate = moment().format('jYYYY/jMM/jDD');
+    // Other tests give Sara roles, whose cards may come before this one.
+    await withAllCards(page);
     await page.goto('/#dashboard');
     for (let i = 1; i <= 7; i++) {
       const res = await page.request.post('/api/todos', {

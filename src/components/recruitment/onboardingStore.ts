@@ -1,5 +1,7 @@
 import { useCallback } from 'react';
+import { usePortal } from '../../context/PortalContext';
 import { api } from '../../lib/api';
+import { sharedRequest } from '../../lib/sharedRequest';
 import type { OnboardingAction, Phase, PlanStatus, Responsible } from '../../../shared/onboarding';
 import type { ContractType, Outcome, ReviewerRole, ReviewStatus, Score } from '../../../shared/probation';
 import type { Grade } from '../../../shared/recruitment';
@@ -83,8 +85,16 @@ export function useOnboardingPlan(id: string | null) {
   return useLive(Boolean(id), load, id);
 }
 
-export function useMyOnboarding(enabled: boolean, userId: string | undefined) {
-  return useLive(enabled, () => api.get<MyOnboarding>('/api/recruitment/onboarding/mine'), userId);
+const loadMine = sharedRequest(() => api.get<MyOnboarding>('/api/recruitment/onboarding/mine'));
+
+/** The person's own plan and their items in others' plans; null while there is nothing of either, undefined while it is being read. */
+export function useMyOnboarding(): MyOnboarding | null | undefined {
+  const { currentUser, featureOn, notifications } = usePortal();
+  const latest = notifications.find((n) => n.type === 'recruitment')?.id;
+  const enabled = Boolean(currentUser) && featureOn('recruitment');
+  const { data, error } = useLive(enabled, () => loadMine('mine'), `${currentUser?.id}:${latest}`);
+  if (enabled && !data && !error) return undefined;
+  return data && (data.plan || data.tasks.length > 0) ? data : null;
 }
 
 // Phase 4: the probation review (F-HR-005) and the CEO's decision.

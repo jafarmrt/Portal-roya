@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { withOldHome } from './menu';
 
 // Yalda 1405 (30 Azar = 21 December 2026): the dashboard gets its banner everywhere, and the
 // effect plays only on a computer, once a day. The part is in preview, so only the admin sees it.
@@ -14,6 +15,7 @@ async function preview(page: Page) {
 }
 
 test('Yalda brings its banner and a one-minute effect on a computer, once a day', async ({ page }) => {
+  await withOldHome(page);
   await preview(page);
   await page.clock.setFixedTime(YALDA);
   await page.goto('/#dashboard');
@@ -36,6 +38,16 @@ test('Yalda brings its banner and a one-minute effect on a computer, once a day'
   await expect(page.getByTestId('theme-effect')).toHaveCount(0);
 });
 
+test('on the home page of a role the occasion is one line of the welcome that opens the banner', async ({ page }) => {
+  await preview(page);
+  await page.clock.setFixedTime(YALDA);
+  await page.goto('/#dashboard');
+  await expect(page.getByTestId('theme-effect')).toBeVisible();
+  await expect(page.getByTestId('day-theme-banner')).toHaveCount(0);
+  await page.getByRole('button', { name: /یلدا مبارک/ }).click();
+  await expect(page.getByRole('dialog', { name: 'مناسبت امروز' }).getByTestId('day-theme-banner')).toContainText('یلدا مبارک');
+});
+
 test('an ordinary day has no banner', async ({ page }) => {
   await preview(page);
   await page.clock.setFixedTime(ORDINARY_DAY);
@@ -45,6 +57,7 @@ test('an ordinary day has no banner', async ({ page }) => {
 });
 
 test('a phone gets the banner without any effect @mobile', async ({ page }) => {
+  await withOldHome(page);
   await preview(page);
   await page.clock.setFixedTime(YALDA);
   await page.goto('/#dashboard');

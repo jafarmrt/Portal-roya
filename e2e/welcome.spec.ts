@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { withAllCards } from './menu';
 
 // A new colleague introduced by the administrator: a big photo on the dashboard card, and a click
 // opens the introduction large with their details.
@@ -21,6 +22,7 @@ test('a new colleague’s introduction opens large from the dashboard', async ({
 
   const context = await browser.newContext({ storageState: 'e2e/.auth/employee.json' });
   const page = await context.newPage();
+  await withAllCards(page);
   await page.goto('/#dashboard');
   await expect(page.getByRole('heading', { name: 'معرفی همکاران جدید', exact: true })).toBeVisible();
   await expect(page.getByText('با تصویر')).toHaveCount(0);

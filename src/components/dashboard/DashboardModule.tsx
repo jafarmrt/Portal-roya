@@ -27,6 +27,7 @@ import { ThanksCard } from '../thanks/ThanksCard';
 import { ProfileNudge } from './ProfileNudge';
 import { FirstWeekCard } from './FirstWeekCard';
 import { NoticeBoard } from '../notices/NoticeBoard';
+import { RoleHome } from './home/RoleHome';
 import { WelcomeHero } from './WelcomeHero';
 import { EmptyState, SkeletonTiles } from '../common/Placeholder';
 import { formatDate, toPersianDigits, todayJalali } from '../../lib/jalali';
@@ -41,7 +42,13 @@ import {
   CalendarDays
 } from 'lucide-react';
 
+/** The home page: that of the person's role with «داشبورد نقش‌ها», otherwise (and for visitors) the one for everyone. */
 export const DashboardModule: React.FC = () => {
+  const { currentUser, featureOn } = usePortal();
+  return currentUser && featureOn('roleHome') ? <RoleHome /> : <CommonHome />;
+};
+
+const CommonHome: React.FC = () => {
   const {
     currentUser,
     isGuest,

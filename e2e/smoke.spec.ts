@@ -44,7 +44,8 @@ async function expectPageWorks(page: Page, hash: string) {
   await page.waitForLoadState('networkidle');
   await expect(page.locator('#main .animate-spin')).toHaveCount(0);
   await expect(page.getByText(CRASH_TEXT)).toHaveCount(0);
-  expect((await main.innerText()).trim().length, 'page content is empty').toBeGreaterThan(20);
+  // The page's own code may still be on its way after the network has gone quiet for a moment.
+  await expect.poll(async () => (await main.innerText()).trim().length, { message: 'page content is empty' }).toBeGreaterThan(20);
   expect(errors).toEqual([]);
 }
 

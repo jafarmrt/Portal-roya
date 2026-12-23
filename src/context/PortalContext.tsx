@@ -9,6 +9,7 @@ import { buildSearchResults } from '../lib/search';
 import { systemLink } from '../../shared/systemLinks';
 import { type FeatureKey, featureOfTab } from '../../shared/features';
 import { isModuleId } from '../../shared/modules';
+import type { MyHome } from '../../shared/homeCards';
 import type { TodoStep } from '../../shared/todos';
 import type { TaskAnswer } from '../../shared/tasks';
 import { hasEvent, type SpecialEventPayload } from '../components/event/types';
@@ -280,6 +281,8 @@ interface PortalContextType {
   setDashboardOrder: (order: string[]) => Promise<boolean>;
   /** The pages kept at the top of the dashboard. */
   setPinnedPages: (pages: string[]) => Promise<boolean>;
+  /** What the person changed in the home page of their role. */
+  setMyHome: (home: MyHome) => Promise<boolean>;
   /** Saves the ticked steps of «هفتهٔ اول من» (shown at once; put back if saving fails). */
   setFirstWeekDone: (done: string[]) => Promise<boolean>;
 
@@ -907,6 +910,12 @@ export const PortalProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
   const setPinnedPages = async (pages: string[]) => {
     const updated = await attempt(() => api.put<AppSettings>('/api/settings/pinned-pages', { pages }), 'صفحه‌های سنجاق‌شده ذخیره شد.');
+    if (updated) setAppSettings(updated);
+    return Boolean(updated);
+  };
+
+  const setMyHome = async (home: MyHome) => {
+    const updated = await attempt(() => api.put<AppSettings>('/api/settings/home', home), 'چیدمان خانه ذخیره شد.');
     if (updated) setAppSettings(updated);
     return Boolean(updated);
   };
@@ -1564,6 +1573,7 @@ export const PortalProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         setDayStartReminder,
         setDashboardOrder,
         setPinnedPages,
+        setMyHome,
         setFirstWeekDone,
         updateSettings,
         setBanner,

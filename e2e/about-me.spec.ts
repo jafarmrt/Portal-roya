@@ -1,10 +1,12 @@
 import { expect, test } from '@playwright/test';
+import { withAllCards } from './menu';
 
 // The private reminder on one's dashboard opens the profile form; the colleague answers two of the
 // «دربارهٔ من» questions, and colleagues see the answers on their card in the phone book.
 test('a colleague fills in «دربارهٔ من» from the reminder and colleagues see it', async ({ browser }) => {
   const context = await browser.newContext({ storageState: 'e2e/.auth/employee.json' });
   const page = await context.newPage();
+  await withAllCards(page);
   await page.goto('/#dashboard');
   const nudge = page.getByRole('region', { name: /کارت/ });
   await expect(nudge).toContainText('فقط خودتان این را می‌بینید');

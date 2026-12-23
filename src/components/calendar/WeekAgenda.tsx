@@ -35,7 +35,8 @@ export const WeekAgenda: React.FC<{
   onOpenTodo: (todo: PersonalTodo) => void;
   compact?: boolean;
   label?: string;
-}> = ({ start, onOpenEvent, onOpenNote, onOpenTodo, compact, label = 'برنامهٔ هفته' }) => {
+  className?: string;
+}> = ({ start, onOpenEvent, onOpenNote, onOpenTodo, compact, label = 'برنامهٔ هفته', className = '' }) => {
   const { calendarEvents, employees, customHolidays, myDueTodos } = usePortal();
   const today = todayJalali();
 
@@ -62,7 +63,7 @@ export const WeekAgenda: React.FC<{
   const restEmpty = compact && shown.every((d) => d.key === today);
 
   return (
-    <ol className={compact ? 'space-y-2' : 'space-y-3'} aria-label={label}>
+    <ol className={`${compact ? 'space-y-2' : 'space-y-3'} ${className}`} aria-label={label}>
       {shown.map((day) => {
         const isToday = day.key === today;
         const past = day.key < today;

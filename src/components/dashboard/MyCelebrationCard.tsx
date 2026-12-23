@@ -4,6 +4,7 @@ import { Award, Cake, Sparkles } from 'lucide-react';
 import { CELEBRATION_DAYS, daysSinceYearly, type WishOccasion, yearsLabel, yearsSince } from '../../../shared/celebrations';
 import { usePortal } from '../../context/PortalContext';
 import { toPersianDigits } from '../../lib/jalali';
+import type { UserProfile } from '../../types';
 import { GreetingCard } from '../common/GreetingCard';
 
 interface Celebration {
@@ -12,14 +13,8 @@ interface Celebration {
   years: number;
 }
 
-/**
- * The portal's own greeting to the colleague on their birthday or work anniversary, with the
- * cards colleagues sent them. It stays for a week so a birthday on the weekend is not missed.
- */
-export const MyCelebrationCard: React.FC = () => {
-  const { currentUser, birthdayWishes, reactToWish } = usePortal();
-  if (!currentUser) return null;
-
+/** The person's birthday and work anniversary while they are being celebrated. */
+export function celebrationsOf(currentUser: Pick<UserProfile, 'birthDay' | 'hireDate'>): Celebration[] {
   const celebrations: Celebration[] = [];
   const birthdayDays = daysSinceYearly(currentUser.birthDay);
   if (birthdayDays !== null && birthdayDays < CELEBRATION_DAYS) {
@@ -30,6 +25,18 @@ export const MyCelebrationCard: React.FC = () => {
   if (anniversaryDays !== null && anniversaryDays < CELEBRATION_DAYS && years >= 1) {
     celebrations.push({ occasion: 'anniversary', daysAgo: anniversaryDays, years });
   }
+  return celebrations;
+}
+
+/**
+ * The portal's own greeting to the colleague on their birthday or work anniversary, with the
+ * cards colleagues sent them. It stays for a week so a birthday on the weekend is not missed.
+ */
+export const MyCelebrationCard: React.FC = () => {
+  const { currentUser, birthdayWishes, reactToWish } = usePortal();
+  if (!currentUser) return null;
+
+  const celebrations = celebrationsOf(currentUser);
   if (celebrations.length === 0) return null;
 
   const received = birthdayWishes[currentUser.id] ?? [];
