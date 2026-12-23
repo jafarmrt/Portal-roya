@@ -442,7 +442,7 @@ export const CaseModal: React.FC<{ id: string; onClose: () => void; onEdit: (det
         {detail.stuck && (
           <p role="alert" className="flex items-center gap-2 p-3 rounded-xl bg-danger-50 text-danger-800 text-xs font-bold">
             <AlertTriangle className="w-4 h-4 shrink-0" />
-            برای این مرحله کسی تعیین نشده است. مدیر اداری و منابع انسانی باید آن را در تنظیمات این بخش تعیین کند.
+            برای این مرحله کسی تعیین نشده است. مدیر اداری و منابع انسانی باید آن را در «نقش‌ها»ی «مرکز تنظیمات» تعیین کند.
           </p>
         )}
         {current?.parts && (

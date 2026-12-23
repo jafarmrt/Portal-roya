@@ -6,69 +6,17 @@ import { Modal, primaryButtonClass, secondaryButtonClass } from '../common/Modal
 
 const cardInfo = (id: DashboardCardKey) => DASHBOARD_LAYOUT.find((c) => c.id === id)!;
 
-interface DashboardLayoutModalProps {
-  /** 'mine': the person's own order. 'everyone': the administrator's order for all who have not arranged their own. */
-  mode?: 'mine' | 'everyone';
-  /** The cards to list; the others keep their place in the saved order. */
-  shown: DashboardCardKey[];
-  onClose: () => void;
-}
-
-/**
- * «چیدمان داشبورد»: cards move up and down; none can be hidden. Cards not listed (switched off, or
- * with nothing to show) keep their place in the saved order. A small picture shows how a computer
- * screen will look.
- */
-export const DashboardLayoutModal: React.FC<DashboardLayoutModalProps> = ({ mode = 'mine', shown, onClose }) => {
-  const { appSettings, setDashboardOrder, updateSettings } = usePortal();
-  const everyone = mode === 'everyone';
-  const adminOrder = appSettings?.dashboardDefaultOrder ?? [];
-  const saved = everyone ? dashboardOrder(adminOrder) : dashboardOrder(appSettings?.dashboardOrder ?? [], adminOrder);
-  const fallback = everyone ? dashboardOrder([]) : dashboardOrder([], adminOrder);
-  const [order, setOrder] = useState(saved);
-  const [busy, setBusy] = useState(false);
+/** The cards in their order, each with buttons that move it, and a small picture of how a computer screen will look. */
+export const DashboardOrderList: React.FC<{ order: DashboardCardKey[]; shown: DashboardCardKey[]; onChange: (order: DashboardCardKey[]) => void }> = ({ order, shown, onChange }) => {
   const visible = order.filter((id) => shown.includes(id));
-  const changed = JSON.stringify(order) !== JSON.stringify(saved);
-  const isDefault = JSON.stringify(order) === JSON.stringify(fallback);
-
   // Swaps the card with its visible neighbour; hidden cards in between stay where they are.
   const move = (id: DashboardCardKey, delta: -1 | 1) => {
     const neighbour = visible[visible.indexOf(id) + delta];
     if (!neighbour) return;
-    setOrder(order.map((c) => (c === id ? neighbour : c === neighbour ? id : c)));
+    onChange(order.map((c) => (c === id ? neighbour : c === neighbour ? id : c)));
   };
-
-  const save = async () => {
-    setBusy(true);
-    const next = isDefault ? [] : order;
-    const ok = everyone ? await updateSettings({ dashboardDefaultOrder: next }) : await setDashboardOrder(next);
-    setBusy(false);
-    if (ok) onClose();
-  };
-
   return (
-    <Modal
-      title={everyone ? 'ترتیب پیش‌فرض داشبورد برای همه' : 'چیدمان داشبورد من'}
-      subtitle={everyone ? 'برای همکارانی که ترتیب خودشان را نچیده‌اند' : 'این ترتیب فقط برای خودتان است'}
-      icon={<LayoutDashboard className="w-5 h-5" />}
-      onClose={onClose}
-      size="md"
-      footer={
-        <>
-          <button type="button" disabled={busy || isDefault} onClick={() => setOrder(fallback)} className={`${secondaryButtonClass} ml-auto`}>
-            {everyone ? 'بازگشت به ترتیب اولیه' : 'بازگشت به چیدمان پیش‌فرض'}
-          </button>
-          <button type="button" onClick={onClose} className={secondaryButtonClass}>انصراف</button>
-          <button type="button" disabled={busy || !changed} onClick={() => void save()} className={primaryButtonClass}>
-            {busy ? 'در حال ذخیره...' : 'ذخیره'}
-          </button>
-        </>
-      }
-    >
-      <p className="text-xs text-muted leading-relaxed mb-3">
-        روی گوشی کارت‌ها دقیقاً به همین ترتیب زیر هم می‌آیند. روی کامپیوتر هر کارت در بخش خودش از صفحه می‌ماند و در همان بخش به همین ترتیب چیده می‌شود.
-        {everyone && ' کسانی که ترتیب خودشان را چیده‌اند، همان ترتیب خودشان را می‌بینند.'}
-      </p>
+    <>
       <ol className="space-y-1.5">
         {visible.map((id, i) => {
           const info = cardInfo(id);
@@ -90,6 +38,62 @@ export const DashboardLayoutModal: React.FC<DashboardLayoutModalProps> = ({ mode
         })}
       </ol>
       <LayoutPreview order={visible} />
+    </>
+  );
+};
+
+interface DashboardLayoutModalProps {
+  /** The cards to list; the others keep their place in the saved order. */
+  shown: DashboardCardKey[];
+  onClose: () => void;
+}
+
+/**
+ * «چیدمان داشبورد»: cards move up and down; none can be hidden. Cards not listed (switched off, or
+ * with nothing to show) keep their place in the saved order. A small picture shows how a computer
+ * screen will look.
+ */
+export const DashboardLayoutModal: React.FC<DashboardLayoutModalProps> = ({ shown, onClose }) => {
+  const { appSettings, setDashboardOrder } = usePortal();
+  const adminOrder = appSettings?.dashboardDefaultOrder ?? [];
+  const saved = dashboardOrder(appSettings?.dashboardOrder ?? [], adminOrder);
+  const fallback = dashboardOrder([], adminOrder);
+  const [order, setOrder] = useState(saved);
+  const [busy, setBusy] = useState(false);
+  const changed = JSON.stringify(order) !== JSON.stringify(saved);
+  const isDefault = JSON.stringify(order) === JSON.stringify(fallback);
+
+  const save = async () => {
+    setBusy(true);
+    const next = isDefault ? [] : order;
+    const ok = await setDashboardOrder(next);
+    setBusy(false);
+    if (ok) onClose();
+  };
+
+  return (
+    <Modal
+      title="چیدمان داشبورد من"
+      subtitle="این ترتیب فقط برای خودتان است"
+      icon={<LayoutDashboard className="w-5 h-5" />}
+      onClose={onClose}
+      size="md"
+      footer={
+        <>
+          <button type="button" disabled={busy || isDefault} onClick={() => setOrder(fallback)} className={`${secondaryButtonClass} ml-auto`}>
+            بازگشت به چیدمان پیش‌فرض
+          </button>
+          <button type="button" onClick={onClose} className={secondaryButtonClass}>انصراف</button>
+          <button type="button" disabled={busy || !changed} onClick={() => void save()} className={primaryButtonClass}>
+            {busy ? 'در حال ذخیره...' : 'ذخیره'}
+          </button>
+        </>
+      }
+    >
+      <p className="text-xs text-muted leading-relaxed mb-3">
+        روی گوشی کارت‌ها دقیقاً به همین ترتیب زیر هم می‌آیند. روی کامپیوتر هر کارت در بخش خودش از صفحه می‌ماند و در همان بخش به همین ترتیب چیده می‌شود.
+      </p>
+      <DashboardOrderList order={order} shown={shown} onChange={setOrder} />
     </Modal>
   );
 };

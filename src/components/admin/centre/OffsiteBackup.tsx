@@ -1,10 +1,10 @@
 import React, { useEffect, useState } from 'react';
 import toast from 'react-hot-toast';
 import { CloudUpload, RotateCcw } from 'lucide-react';
-import { api, errorMessage } from '../../lib/api';
-import { formatDateTime, formatFileSize, toPersianDigits } from '../../lib/jalali';
-import type { ServerStatus } from '../../types';
-import { secondaryButtonClass } from '../common/Modal';
+import { api, errorMessage } from '../../../lib/api';
+import { formatDateTime, formatFileSize, toPersianDigits } from '../../../lib/jalali';
+import type { ServerStatus } from '../../../types';
+import { secondaryButtonClass } from '../../common/Modal';
 
 const POLL_MS = 5000;
 

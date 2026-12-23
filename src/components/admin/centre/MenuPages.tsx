@@ -1,0 +1,303 @@
+import React, { useEffect, useState } from 'react';
+import { Megaphone } from 'lucide-react';
+import { DASHBOARD_LAYOUT, dashboardOrder } from '../../../../shared/dashboard';
+import { type FeatureKey, FEATURE_STATES, type FeatureState, introCardsAllowed } from '../../../../shared/features';
+import { ADMIN_ROLE_ID } from '../../../../shared/permissions';
+import { fieldsOf } from '../../../../shared/settingsCentre';
+import { usePortal } from '../../../context/PortalContext';
+import { api } from '../../../lib/api';
+import { tabOn } from '../../../lib/features';
+import { formatDate } from '../../../lib/jalali';
+import { FileUpload, IMAGE_ACCEPT } from '../../common/FileUpload';
+import { Modal, primaryButtonClass, secondaryButtonClass } from '../../common/Modal';
+import { DASHBOARD_CARDS } from '../../dashboard/dashboardCards';
+import { DashboardOrderList } from '../../dashboard/DashboardLayoutModal';
+import { DayThemePreview } from '../DayThemePreview';
+import { Card, chipClass, PageLinks, Setting, SettingFrame, SettingNote } from './parts';
+import { type LaunchChoices, useCentre, useSetting } from './store';
+
+const STATE_HINTS: Record<FeatureState, string> = {
+  off: 'برای هیچ‌کس، حتی ادمین، دیده نمی‌شود.',
+  preview: 'فقط ادمین و گروه آزمایشی با برچسب «پیش‌نمایش» می‌بینند.',
+  on: 'همه می‌بینند.',
+};
+
+/** How to introduce a part that is switched on for everyone. */
+const LaunchModal: React.FC<{ label: string; onClose: () => void; onLaunch: (choices: LaunchChoices) => void }> = ({
+  label,
+  onClose,
+  onLaunch,
+}) => {
+  const { can } = usePortal();
+  const [badge, setBadge] = useState(true);
+  // No introduction cards before the portal's full launch on 10 Aban 1405.
+  const cardsAllowed = introCardsAllowed();
+  const [card, setCard] = useState(cardsAllowed);
+  const [draft, setDraft] = useState(can('news.manage'));
+  const options: { id: string; checked: boolean; set: (v: boolean) => void; label: string; hint: string; hidden?: boolean; disabled?: boolean }[] = [
+    { id: 'badge', checked: badge, set: setBadge, label: 'برچسب «جدید» در منو', hint: 'تا دو هفته، یا تا وقتی هر نفر یک بار آن را باز کند.' },
+    {
+      id: 'card',
+      checked: card,
+      set: setCard,
+      label: 'کارت معرفی روی داشبورد',
+      hint: cardsAllowed ? 'یک بار برای هر نفر، با دکمهٔ «ببینم»؛ تا دو هفته.' : 'تا ۱۰ آبان ۱۴۰۵ (راه‌اندازی کامل پرتال) کارت معرفی روی داشبورد نمی‌آید.',
+      disabled: !cardsAllowed,
+    },
+    { id: 'draft', checked: draft, set: setDraft, label: 'پیش‌نویس خبر معرفی', hint: 'در «پیش‌نویس‌ها»ی اخبار ساخته می‌شود؛ خودکار منتشر نمی‌شود.', hidden: !can('news.manage') },
+  ];
+
+  return (
+    <Modal
+      title={`روشن کردن «${label}» برای همه`}
+      subtitle="همهٔ گزینه‌ها اختیاری‌اند"
+      icon={<Megaphone className="w-5 h-5" />}
+      onClose={onClose}
+      size="md"
+      footer={
+        <>
+          <button type="button" onClick={onClose} className={secondaryButtonClass}>انصراف</button>
+          <button
+            type="button"
+            onClick={() => onLaunch({ badge, card, draft })}
+            className={primaryButtonClass}
+          >
+            تأیید
+          </button>
+        </>
+      }
+    >
+      <div className="space-y-2">
+        {options.filter((o) => !o.hidden).map((o) => (
+          <label key={o.id} className={`flex items-start gap-3 p-3 rounded-xl bg-surface ${o.disabled ? 'opacity-60' : 'cursor-pointer'}`}>
+            <input type="checkbox" checked={o.checked} disabled={o.disabled} onChange={(e) => o.set(e.target.checked)} className="mt-0.5 w-4 h-4 accent-red-700" />
+            <span>
+              <span className="block text-xs font-bold text-ink">{o.label}</span>
+              <span className="block text-xs text-muted mt-0.5 leading-relaxed">{o.hint}</span>
+            </span>
+          </label>
+        ))}
+      </div>
+    </Modal>
+  );
+};
+
+/** When each part was switched on for everyone. */
+function useLaunchDates() {
+  const [dates, setDates] = useState<Partial<Record<string, string>>>({});
+  const { appSettings } = usePortal();
+  useEffect(() => {
+    let live = true;
+    api
+      .get<{ features: { key: string; launchedAt: string | null }[] }>('/api/settings/features')
+      .then((res) => live && setDates(Object.fromEntries(res.features.flatMap((f) => (f.launchedAt ? [[f.key, f.launchedAt]] : [])))))
+      .catch(() => undefined);
+    return () => {
+      live = false;
+    };
+  }, [appSettings]);
+  return dates;
+}
+
+/** The three states of one part; «روشن برای همه» asks how to introduce it first. */
+export const FeatureSwitch: React.FC<{ feature: FeatureKey; label: string; launchedAt?: string }> = ({ feature, label, launchedAt }) => {
+  const centre = useCentre();
+  const key = `feature.${feature}`;
+  const state = centre.value<FeatureState>(key);
+  const [asking, setAsking] = useState(false);
+  return (
+    <>
+      <div role="radiogroup" aria-label={`وضعیت ${label}`} className="flex flex-wrap gap-1.5">
+        {FEATURE_STATES.map((s) => (
+          <button
+            key={s.id}
+            type="button"
+            role="radio"
+            aria-checked={state === s.id}
+            onClick={() => {
+              if (state === s.id) return;
+              if (s.id === 'on' && centre.saved(key) !== 'on') setAsking(true);
+              else centre.set(key, s.id);
+            }}
+            className={chipClass(state === s.id)}
+          >
+            {s.label}
+          </button>
+        ))}
+      </div>
+      {state === 'on' && launchedAt && !centre.changed(key) && <p className="text-xs text-faint">روشن‌شده در {formatDate(launchedAt)}</p>}
+      {asking && (
+        <LaunchModal
+          label={label}
+          onClose={() => setAsking(false)}
+          onLaunch={(choices) => {
+            centre.set(key, 'on', choices);
+            setAsking(false);
+          }}
+        />
+      )}
+    </>
+  );
+};
+
+/** «بخش‌های پرتال»: each part off, in preview for the pilot group, or on for everyone. */
+export const FeaturesPage: React.FC = () => {
+  const dates = useLaunchDates();
+  const centre = useCentre();
+  const [only, setOnly] = useState<FeatureState | null>(null);
+  const fields = fieldsOf('features');
+  const stateOf = (key: string) => centre.value<FeatureState>(key);
+  return (
+    <Card
+      title="بخش‌های پرتال"
+      hint="هر بخش را تا روز معرفی پنهان نگه دارید یا اول با گروه آزمایشی امتحان کنید. بخش پنهان از منو، داشبورد، جست‌وجو و اعلان‌ها برداشته می‌شود؛ داده‌هایش پاک نمی‌شود و با روشن کردن دوباره برمی‌گردد."
+    >
+      <div className="flex flex-wrap gap-1.5" role="group" aria-label="نمایش">
+        <button type="button" aria-pressed={only === null} onClick={() => setOnly(null)} className={chipClass(only === null)}>همه</button>
+        {FEATURE_STATES.map((s) => (
+          <button key={s.id} type="button" aria-pressed={only === s.id} onClick={() => setOnly(s.id)} className={chipClass(only === s.id)}>{s.label}</button>
+        ))}
+      </div>
+      <p className="text-xs text-muted">{FEATURE_STATES.map((s) => `${s.label}: ${STATE_HINTS[s.id]}`).join(' ')}</p>
+      <ul className="divide-y divide-line/70">
+        {fields
+          .filter((f) => only === null || stateOf(f.key) === only || centre.changed(f.key))
+          .map((f) => {
+            const feature = f.key.slice('feature.'.length) as FeatureKey;
+            return (
+              <li key={f.key} id={`settings-${f.key}`} className="py-2.5 grid sm:grid-cols-[minmax(0,1fr)_auto] gap-x-6 gap-y-2 scroll-mt-28">
+                <div className="min-w-0 space-y-1.5">
+                  <details className="group text-xs">
+                    <summary className="cursor-pointer list-none">
+                      <span className="block font-bold text-ink">{f.label}</span>
+                      <span className="text-muted mt-0.5 leading-relaxed line-clamp-1 group-open:line-clamp-none">{f.hint}</span>
+                    </summary>
+                    {feature === 'occasionThemes' && <div className="mt-2"><DayThemePreview /></div>}
+                  </details>
+                  <SettingNote settingKey={f.key} />
+                </div>
+                <div className="space-y-1">
+                  <FeatureSwitch feature={feature} label={f.label} launchedAt={dates[feature]} />
+                </div>
+              </li>
+            );
+          })}
+      </ul>
+    </Card>
+  );
+};
+
+/** Who tries the parts in preview besides the administrator: whole access levels and colleagues by name. */
+export const PilotPage: React.FC = () => {
+  const { roles } = usePortal();
+  const { value: chosen, set } = useSetting<string[]>('pilot.roles');
+  return (
+    <Card title="گروه آزمایشی" hint="بخش‌های «پیش‌نمایش» را ادمین و این افراد می‌بینند. ادمین همیشه در این گروه است.">
+      <SettingFrame settingKey="pilot.roles" label="همهٔ همکارانِ این سطح‌های دسترسی">
+        <div className="flex flex-wrap gap-1.5">
+          {roles.filter((r) => r.id !== ADMIN_ROLE_ID).map((r) => (
+            <button key={r.id} type="button" aria-pressed={chosen.includes(r.id)} onClick={() => set(chosen.includes(r.id) ? chosen.filter((x) => x !== r.id) : [...chosen, r.id])} className={chipClass(chosen.includes(r.id))}>
+              {r.name}
+            </button>
+          ))}
+        </div>
+      </SettingFrame>
+      <Setting settingKey="pilot.people" />
+    </Card>
+  );
+};
+
+/** Which cards everyone sees on the dashboard, and their order for those who have not arranged their own. */
+export const DashboardPage: React.FC<{ first?: 'cards' | 'order' }> = ({ first = 'cards' }) => {
+  const { value: cards, set: setCards } = useSetting<Record<string, boolean>>('portal.dashboardCards');
+  const { value: order, set: setOrder } = useSetting<string[]>('portal.dashboardDefaultOrder');
+  const [tab, setTab] = useState<'cards' | 'order'>(first);
+  const builtIn = dashboardOrder([]).join('|');
+  return (
+    <>
+      <div className="flex gap-1.5" role="group" aria-label="کارت‌های داشبورد">
+        <button type="button" aria-pressed={tab === 'cards'} onClick={() => setTab('cards')} className={chipClass(tab === 'cards')}>کدام کارت‌ها</button>
+        <button type="button" aria-pressed={tab === 'order'} onClick={() => setTab('order')} className={chipClass(tab === 'order')}>به چه ترتیبی</button>
+      </div>
+      {tab === 'cards' && (
+        <Card id="settings-portal.dashboardCards" title="کارت‌های داشبورد" hint="کارت‌های خاموش برای هیچ‌کس نمایش داده نمی‌شوند. «آخرین اخبار» همیشه روشن است.">
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
+            {DASHBOARD_CARDS.map((card) => (
+              <label key={card.id} className="flex items-start gap-3 p-3 rounded-xl bg-surface cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={cards[card.id] !== false}
+                  onChange={(e) => {
+                    const { [card.id]: _was, ...rest } = cards;
+                    setCards(e.target.checked ? rest : { ...rest, [card.id]: false });
+                  }}
+                  className="mt-0.5 w-4 h-4 accent-red-700"
+                />
+                <span>
+                  <span className="block text-xs font-bold text-ink">{card.label}</span>
+                  <span className="block text-xs text-muted mt-0.5 leading-relaxed">{card.hint}</span>
+                </span>
+              </label>
+            ))}
+          </div>
+          <SettingNote settingKey="portal.dashboardCards" />
+        </Card>
+      )}
+      {tab === 'order' && (
+        <Card
+          id="settings-portal.dashboardDefaultOrder"
+          title="ترتیب پیش‌فرض برای همه"
+          hint="برای همکارانی که ترتیب خودشان را نچیده‌اند. روی گوشی کارت‌ها به همین ترتیب زیر هم می‌آیند؛ روی کامپیوتر هر کارت در بخش خودش از صفحه می‌ماند."
+        >
+          <DashboardOrderList order={dashboardOrder(order)} shown={DASHBOARD_LAYOUT.map((c) => c.id)} onChange={(next) => setOrder(next.join('|') === builtIn ? [] : next)} />
+          <SettingNote settingKey="portal.dashboardDefaultOrder" />
+        </Card>
+      )}
+    </>
+  );
+};
+
+export const LookPage: React.FC = () => {
+  const { value: logo, set } = useSetting<string>('portal.logoUrl');
+  return (
+    <Card
+      title="لوگوی شرکت"
+      hint="بالای همهٔ صفحه‌ها، صفحهٔ ورود و سربرگ برگه‌های چاپی می‌آید. بهتر است تصویر PNG با پس‌زمینهٔ شفاف و افقی باشد (مثلاً ۴۰۰ در ۱۲۰ پیکسل)؛ در هدر حداکثر ۴۰ پیکسل ارتفاع دارد."
+    >
+      <SettingFrame settingKey="portal.logoUrl" hideLabel>
+        <div className="flex flex-wrap items-center gap-4">
+          <div className="px-4 py-3 rounded-2xl border border-line bg-white shadow-2xs min-h-16 flex items-center" role="img" aria-label="پیش‌نمایش لوگو">
+            {logo ? <img src={logo} alt="" className="h-10 w-auto max-w-[200px] object-contain" /> : <span dir="ltr" className="font-serif font-bold text-2xl tracking-widest text-roya">ROYA</span>}
+          </div>
+          <FileUpload accept={IMAGE_ACCEPT} label={logo ? 'تغییر لوگو' : 'بارگذاری لوگو'} onUploaded={(file) => set(file.url)} />
+        </div>
+      </SettingFrame>
+    </Card>
+  );
+};
+
+/** «کار من» and the desks of the menu are arranged in windows of «کار من» itself, over what they change. */
+export const WorkLinksPage: React.FC = () => {
+  const { appSettings, setActiveTab } = usePortal();
+  return (
+    <Card title="«کار من» و میزها">
+      {tabOn(appSettings, 'work') ? (
+        <SettingFrame settingKey="portal.desks" hideLabel>
+          <PageLinks
+            pages={[
+              { title: 'تنظیم «کار من»', hint: 'خلاصهٔ صبح و ساعت آن، و اینکه مدیر هر واحد چه می‌بیند', open: () => setActiveTab('work', 'settings') },
+              { title: 'میزهای نقش در منو', hint: 'صفحه‌ها و سامانه‌های میز فروش، مالی، انبار و بقیه', open: () => setActiveTab('work', 'desks') },
+            ]}
+          />
+        </SettingFrame>
+      ) : (
+        <div id="settings-portal.desks" className="flex flex-wrap items-center gap-3 text-sm text-muted">
+          «منوی تازه و «کار من»» خاموش است.
+          <button type="button" onClick={() => setActiveTab('admin', 'features')} className={secondaryButtonClass}>
+            رفتن به «بخش‌های پرتال»
+          </button>
+        </div>
+      )}
+    </Card>
+  );
+};

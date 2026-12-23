@@ -41,6 +41,7 @@ import { useOpenReports } from './thanks/ownerStore';
 import { useThanks } from './thanks/thanksStore';
 import { unreadTotal, useSuggestionSummary } from '../lib/suggestionSummary';
 import { tabLabelBadge, tabOn } from '../lib/features';
+import { settingsVisible } from '../../shared/settingsPages';
 import { useHrSection } from './hr/hrSection';
 
 interface NavigationProps {
@@ -408,7 +409,7 @@ export const Navigation: React.FC<NavigationProps> = ({ isMobileNavOpen, onClose
   const adminItems: NavItem[] = [...shown(recruitmentItem)];
   if (can('users.manage')) adminItems.push({ id: 'people', label: 'مدیریت کارکنان', icon: <UserCog className="w-4 h-4" /> });
   if (can('reports.view')) adminItems.push({ id: 'reports', label: 'گزارش‌ها', icon: <BarChart2 className="w-4 h-4" /> });
-  if (isAdmin || can('settings.manage')) adminItems.push({ id: 'admin', label: 'تنظیمات', icon: <Settings className="w-4 h-4" /> });
+  if (settingsVisible({ isAdmin, can })) adminItems.push({ id: 'admin', label: 'تنظیمات', icon: <Settings className="w-4 h-4" /> });
   // Whoever looks after «سپاس» reaches its page even while «سپاس» itself is switched off.
   if (can('recognition.manage')) {
     adminItems.push({

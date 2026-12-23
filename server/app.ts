@@ -17,6 +17,7 @@ import { newsRouter } from './routes/news.js';
 import { notificationsRouter } from './routes/notifications.js';
 import { pollsRouter } from './routes/polls.js';
 import { rolesRouter } from './routes/roles.js';
+import { settingsCentreRouter } from './routes/settingsCentre.js';
 import { settingsRouter } from './routes/settings.js';
 import { trainingsRouter } from './routes/trainings.js';
 import { uploadsRouter } from './routes/uploads.js';
@@ -119,6 +120,7 @@ export function createApp() {
   api.use(calendarRouter);
   api.use(moodsRouter);
   api.use(notificationsRouter);
+  api.use(settingsCentreRouter);
   api.use(settingsRouter);
   api.use(rolesRouter);
   api.use(documentsRouter);

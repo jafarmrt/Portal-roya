@@ -15,9 +15,8 @@ import { loadRecruitmentSettings } from './routes/recruitment.js';
 
 const YEAR_MS = 365.25 * 24 * 3600 * 1000;
 
-/** Removes the details of candidates whose retention period has ended; returns how many. */
-export async function purgeExpiredCandidates(now = new Date()) {
-  const { retentionYears } = await loadRecruitmentSettings();
+/** The candidates whose period has ended, were it `retentionYears` long. */
+export async function expiredCandidates(retentionYears: number, now = new Date()) {
   const cutoff = new Date(now.getTime() - retentionYears * YEAR_MS);
   const rows = await db
     .select({ id: candidates.id, status: applications.status, closedAt: applications.closedAt, updatedAt: applications.updatedAt })
@@ -31,7 +30,13 @@ export async function purgeExpiredCandidates(now = new Date()) {
     entry.at = Math.max(entry.at, (row.closedAt ?? row.updatedAt).getTime());
     last.set(row.id, entry);
   }
-  const expired = [...last.entries()].filter(([, e]) => !e.keep && e.at < cutoff.getTime()).map(([id]) => id);
+  return [...last.entries()].filter(([, e]) => !e.keep && e.at < cutoff.getTime()).map(([id]) => id);
+}
+
+/** Removes the details of candidates whose retention period has ended; returns how many. */
+export async function purgeExpiredCandidates(now = new Date()) {
+  const { retentionYears } = await loadRecruitmentSettings();
+  const expired = await expiredCandidates(retentionYears, now);
   for (const id of expired) {
     const files = await db.delete(candidateFiles).where(eq(candidateFiles.candidateId, id)).returning({ storedName: candidateFiles.storedName });
     for (const f of files) await fsp.unlink(path.join(config.privateDir, f.storedName)).catch(() => undefined);

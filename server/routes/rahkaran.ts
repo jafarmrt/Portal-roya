@@ -1,10 +1,11 @@
 import { Router } from 'express';
 import { z } from 'zod';
-import { RAHKARAN_LIMITS } from '../../shared/rahkaran.js';
-import { requirePermission } from '../auth.js';
+import { RAHKARAN_LIMITS, rahkaranSettings } from '../../shared/rahkaran.js';
+import { requirePermission, type SessionUser } from '../auth.js';
 import { currentUser, HttpError, parse, route } from '../http.js';
 import { keepActive, linkEmployee, RahkaranUnavailableError, rahkaranStatus, saveRahkaranSettings, syncRahkaran } from '../rahkaran.js';
 import { serializeEmployee } from '../serializers.js';
+import { ensureSettings } from '../settings.js';
 
 // The link between the portal's staff and Rahkaran (server/rahkaran.ts), for whoever manages staff.
 export const rahkaranRouter = Router();
@@ -41,6 +42,12 @@ const settingsSchema = z.object({
   maxPeople: whole(RAHKARAN_LIMITS.maxPeople),
   maxDropPercent: whole(RAHKARAN_LIMITS.maxDropPercent),
 });
+
+/** Saves some of the rules (or all of them), the rest staying as they are. */
+export async function saveRahkaranInput(viewer: SessionUser, input: Record<string, unknown>) {
+  const current = rahkaranSettings((await ensureSettings()).rahkaran);
+  await saveRahkaranSettings(viewer, parse(settingsSchema, { ...current, ...input }));
+}
 
 /** What happens to the accounts of colleagues Rahkaran no longer lists. */
 rahkaranRouter.put(

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { RECRUITMENT_EVENT, usePortal } from '../../context/PortalContext';
 import { api, ApiError } from '../../lib/api';
-import type { Decision, EventAction, FinalRule, Grade, RecruitmentSettings, RequestOrigin, RequestStatus } from '../../../shared/recruitment';
+import type { Decision, EventAction, FinalRule, Grade, RequestOrigin, RequestStatus } from '../../../shared/recruitment';
 
 export interface RecruitmentSummary {
   canSee: boolean;
@@ -101,12 +101,6 @@ export interface RequestList {
   canManage: boolean;
 }
 
-export interface SettingsView {
-  settings: RecruitmentSettings;
-  departments: string[];
-  canManage: boolean;
-}
-
 /** Tells the menu badge and the open lists that something changed here (the server also signals other pages). */
 export const recruitmentChanged = () => window.dispatchEvent(new Event(RECRUITMENT_EVENT));
 
@@ -188,10 +182,6 @@ export function useRecruitmentSummary(): RecruitmentSummary | null {
 
 export function useRequestList(enabled: boolean) {
   return useLive(enabled, () => api.get<RequestList>('/api/recruitment/requests'));
-}
-
-export function useRecruitmentSettings(enabled: boolean) {
-  return useLive(enabled, () => api.get<SettingsView>('/api/recruitment/settings'));
 }
 
 /** One request with its history and what this person may do with it. */

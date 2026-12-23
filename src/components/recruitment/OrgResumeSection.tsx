@@ -91,7 +91,7 @@ const SendLink: React.FC<{ detail: ApplicationDetail; onDone: () => void }> = ({
       <div className="rounded-xl bg-surface-soft p-3 space-y-2 text-sm">
         <p className="font-bold text-ink">لینک ساخته شد{made.emailed ? ' و به ایمیل متقاضی فرستاده شد' : ''}.</p>
         <p className="text-xs text-muted">این لینک فقط همین یک بار نشان داده می‌شود. آن را با پیامک یا پیام‌رسان برای متقاضی بفرستید. تا {formatDateTime(made.expiresAt)} اعتبار دارد.</p>
-        {!made.publicUrlSet && <p className="text-xs text-amber-800">آدرس اینترنتی پرتال در «تنظیمات جذب» تعیین نشده است؛ این لینک فقط از شبکهٔ داخلی شرکت باز می‌شود.</p>}
+        {!made.publicUrlSet && <p className="text-xs text-amber-800">آدرس اینترنتی پرتال در «مرکز تنظیمات» تعیین نشده است؛ این لینک فقط از شبکهٔ داخلی شرکت باز می‌شود.</p>}
         <div className="flex gap-2">
           <input readOnly value={made.url} dir="ltr" onFocus={(e) => e.target.select()} aria-label="لینک متقاضی" className={`${inputClass} flex-1`} />
           <button type="button" onClick={copy} className={secondaryButtonClass}>

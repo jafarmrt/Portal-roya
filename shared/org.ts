@@ -12,6 +12,12 @@ export const UNIT_KINDS: { id: UnitKind; label: string }[] = [
   { id: 'branch', label: 'شعبه' },
 ];
 
+/** «واحد فروش», but not «معاونت معاونت فروش» for a name that starts with its kind already. */
+export function unitTitle({ name, kind }: { name: string; kind: UnitKind }): string {
+  const label = UNIT_KINDS.find((k) => k.id === kind)!.label;
+  return name.startsWith(`${label} `) ? name : `${label} ${name}`;
+}
+
 export interface OrgUnit {
   id: string;
   name: string;

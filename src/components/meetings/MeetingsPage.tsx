@@ -1,10 +1,10 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Plus, ScrollText } from 'lucide-react';
+import { Plus, ScrollText, Settings2 } from 'lucide-react';
 import { usePortal } from '../../context/PortalContext';
 import { featureInPreview } from '../../lib/features';
 import { isValidJalaliDate, toPersianDigits } from '../../lib/jalali';
 import { PageHeader } from '../common/PageHeader';
-import { primaryButtonClass } from '../common/Modal';
+import { primaryButtonClass, secondaryButtonClass } from '../common/Modal';
 import { DeskView } from './DeskView';
 import { FollowUpView, MyActionsView, type FollowFilter } from './ActionViews';
 import { ImportView } from './ImportView';
@@ -13,17 +13,16 @@ import { MeetingEditor } from './MeetingEditor';
 import { MeetingsList, NO_FILTERS, type MeetingFilters } from './MeetingsList';
 import { ReportsView } from './ReportsView';
 import { SeriesListView } from './SeriesView';
-import { SettingsView } from './SettingsView';
 import { api, errorMessage } from '../../lib/api';
 import toast from 'react-hot-toast';
 import { Tabs, pill } from './parts';
 import { useMeetingsSummary, type MeetingDetail, type SeriesView } from './meetingsStore';
 
-type View = 'desk' | 'mine' | 'meetings' | 'series' | 'followup' | 'reports' | 'import' | 'settings';
+type View = 'desk' | 'mine' | 'meetings' | 'series' | 'followup' | 'reports' | 'import';
 
 /**
  * «صورت‌جلسات»: the actions this person answers, every meeting they may read (searchable), the follow-up
- * of the decisions for secretaries, and for the person in charge the import of old files and the settings.
+ * of the decisions for secretaries, and for the person in charge the import of old files.
  * A notification opens it on #meetings/<meeting>, #meetings/action:<id>, #meetings/mine, #meetings/followup or #meetings/reports.
  */
 export const MeetingsPage: React.FC = () => {
@@ -114,7 +113,7 @@ export const MeetingsPage: React.FC = () => {
     { id: 'series', label: 'سری جلسات' },
     { id: 'followup', label: 'پیگیری مصوبات', badge: summary?.extensionsToDecide },
     { id: 'reports', label: 'گزارش‌ها' },
-    ...(summary?.canManage ? [{ id: 'import' as const, label: 'ورود سوابق' }, { id: 'settings' as const, label: 'تنظیمات' }] : []),
+    ...(summary?.canManage ? [{ id: 'import' as const, label: 'ورود سوابق' }] : []),
   ];
   const onFilters = useCallback((f: MeetingFilters) => setFilters(f), []);
 
@@ -132,6 +131,11 @@ export const MeetingsPage: React.FC = () => {
           </span>
         }
       >
+        {summary?.canManage && (
+          <button type="button" onClick={() => setActiveTab('admin', 'meet-reminders')} className={secondaryButtonClass}>
+            <Settings2 className="w-4 h-4" /> تنظیمات
+          </button>
+        )}
         <button
           type="button"
           onClick={() => {
@@ -165,7 +169,6 @@ export const MeetingsPage: React.FC = () => {
       {view === 'followup' && <FollowUpView key={followFilter ?? 'default'} summary={summary} focusAction={focusAction} initialFilter={followFilter} onOpenMeeting={openMeeting} />}
       {view === 'reports' && <ReportsView onOpenMeeting={openMeeting} />}
       {view === 'import' && summary?.canManage && <ImportView />}
-      {view === 'settings' && summary?.canManage && <SettingsView />}
 
       {openId && !editing && (
         <MeetingDetailModal

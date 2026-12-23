@@ -10,7 +10,6 @@ import {
   type CaseFormDef,
   caseNumber,
   type CaseRoles,
-  caseRoles,
   type CaseStatus,
   type CaseValues,
   checkValues,
@@ -23,14 +22,15 @@ import {
 } from '../../shared/hrCases.js';
 import { isCodedForm } from '../../shared/codedForms.js';
 import { inPilotGroup } from '../../shared/features.js';
-import { audit } from '../audit.js';
 import { can, type SessionUser } from '../auth.js';
 import { checkRoom, fileName, receiveFiles } from '../candidateFiles.js';
 import { isDayOff } from '../dayWeek.js';
 import { db } from '../db/index.js';
 import { employees, hrCases, hrEvents } from '../db/schema.js';
 import { CASE_ROLE_IDS } from '../../shared/orgPaths.js';
-import { saveHolders } from '../org.js';
+import { loadOrg, saveHolders } from '../org.js';
+import { recordOrg } from '../orgHistory.js';
+import { caseRolesOf } from '../orgStructure.js';
 import { broadcastChange } from '../events.js';
 import { featureConfig } from '../features.js';
 import { HttpError, currentUser, newId, parse, route } from '../http.js';
@@ -526,28 +526,28 @@ hrCasesRouter.get(
 
 const rolesSchema = z.object(Object.fromEntries(CASE_ROLES.map((r) => [r.key, z.array(z.string().min(1).max(100)).max(CASE_ROLE_MAX)])) as Record<keyof CaseRoles, z.ZodArray<z.ZodString>>);
 
+/** Checks and saves the given roles of the managers' forms; a role left out keeps its people. */
+export async function saveCaseRoles(viewer: SessionUser, body: unknown) {
+  if (!can(viewer, 'hr.manage')) throw new HttpError(403, 'فقط مدیر اداری و منابع انسانی تنظیمات این بخش را تغییر می‌دهد.');
+  const input = parse(rolesSchema.partial(), body);
+  const people = await activePeople();
+  for (const role of CASE_ROLES) {
+    for (const id of input[role.key] ?? []) if (!people.has(id)) throw new HttpError(400, `«${role.label}» باید همکار فعال با حساب پرتال باشد.`);
+  }
+  const before = await loadOrg();
+  await saveHolders(viewer, Object.fromEntries(CASE_ROLES.map((r) => [CASE_ROLE_IDS[r.key], input[r.key]])));
+  const after = await loadOrg();
+  await recordOrg(viewer, before, after);
+  const roles = caseRolesOf(after);
+  broadcastChange('org');
+  broadcastChange('hr');
+  return { roles, canManage: true };
+}
+
 hrCasesRouter.put(
   '/hr/cases/settings',
   route(async (req, res) => {
-    const viewer = currentUser(req);
-    if (!can(viewer, 'hr.manage')) throw new HttpError(403, 'فقط مدیر اداری و منابع انسانی تنظیمات این بخش را تغییر می‌دهد.');
-    const input = parse(rolesSchema, req.body);
-    const people = await activePeople();
-    for (const role of CASE_ROLES) {
-      for (const id of input[role.key]) if (!people.has(id)) throw new HttpError(400, `«${role.label}» باید همکار فعال با حساب پرتال باشد.`);
-    }
-    const roles = caseRoles(input);
-    await saveHolders(viewer, Object.fromEntries(Object.entries(CASE_ROLE_IDS).map(([key, roleId]) => [roleId, roles[key as keyof CaseRoles]])));
-    broadcastChange('org');
-    const names = (ids: string[]) => ids.map((id) => fullName(people.get(id)!)).join('، ') || 'هیچ‌کس';
-    await audit(viewer, {
-      action: 'update',
-      entity: 'settings',
-      title: 'نقش‌های فرم‌های مدیران',
-      detail: CASE_ROLES.map((r) => `${r.label}: ${names(roles[r.key])}`).join(' | '),
-    });
-    broadcastChange('hr');
-    res.json({ roles, canManage: true });
+    res.json(await saveCaseRoles(currentUser(req), req.body));
   }),
 );
 

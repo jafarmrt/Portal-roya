@@ -10,10 +10,10 @@ import { BULK_FORMS, formatRial, type HrFormId, type MissionData } from '../../.
 import { currentOf, hrChanged, type HrRequestView, type HrSummary, useHrRequests, useHrSummary, useMyRatings } from './hrStore';
 
 import { requestTitle, whereItIs } from './parts';
+import { MovedToSettings } from '../admin/centre/MovedToSettings';
 import { HrFormModal } from './HrFormModal';
 import { HrRequestModal } from './HrRequestModal';
 import { AdvanceListsView, BatchModal } from './AdvanceListsView';
-import { HrSettingsView } from './HrSettingsView';
 import type { CaseFormDef } from '../../../shared/hrCases';
 import type { CaseView } from './cases/caseStore';
 import { CaseFormModal } from './cases/CaseFormModal';
@@ -435,5 +435,5 @@ export const HrPage: React.FC = () => {
   if (isGuest) return null;
   if (summary === null) return <p className="text-sm text-muted text-center py-10" role="status">در حال دریافت…</p>;
   if (summary.canBuildForms && (focusId === 'forms' || focusId?.startsWith('forms-'))) return <FormsPage formId={focusId === 'forms' ? null : focusId.slice(6)} />;
-  return focusId === 'settings' ? <HrSettingsView /> : <HrHome summary={summary} />;
+  return focusId === 'settings' && summary.canManage ? <MovedToSettings page="roles" /> : <HrHome summary={summary} />;
 };

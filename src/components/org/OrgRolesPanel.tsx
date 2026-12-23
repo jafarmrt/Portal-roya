@@ -287,7 +287,7 @@ const GROUPS: { kind: OrgRole['kind']; title: string; hint: string }[] = [
 ];
 
 /** The roles in the organisation, who holds each, and giving and taking them. */
-export const OrgRolesPanel: React.FC<{ openRoleId?: string | null; onClosed?: () => void }> = ({ openRoleId = null, onClosed }) => {
+export const OrgRolesPanel: React.FC<{ openRoleId?: string | null; onClosed?: () => void; /** The forms whose approval path goes to a role. */ pathsOf?: (roleId: string) => string[] }> = ({ openRoleId = null, onClosed, pathsOf }) => {
   const { org } = usePortal();
   const nameOf = usePersonName();
   const [open, setOpen] = useState<string | null>(openRoleId);
@@ -313,6 +313,7 @@ export const OrgRolesPanel: React.FC<{ openRoleId?: string | null; onClosed?: ()
                 .filter((r) => r.kind === g.kind)
                 .map((r) => {
                   const people = [...new Set(org.assignments.filter((a) => a.current && a.roleId === r.id).map((a) => a.personId))];
+                  const paths = pathsOf?.(r.id) ?? [];
                   return (
                     <li key={r.id}>
                       <button type="button" onClick={() => setOpen(r.id)} className="w-full flex items-center gap-2 p-2.5 text-right bg-surface hover:bg-line/60 rounded-xl">
@@ -320,6 +321,7 @@ export const OrgRolesPanel: React.FC<{ openRoleId?: string | null; onClosed?: ()
                           <span className="block text-xs font-bold text-ink">{r.name}</span>
                           <span className="block text-xs text-muted truncate">{people.length === 0 ? 'بدون دارنده' : people.slice(0, 3).map(nameOf).join('، ')}{people.length > 3 && ' و …'}</span>
                         </span>
+                        {paths.length > 0 && <span title={paths.join('، ')} className="shrink-0 text-xs text-muted">{toPersianDigits(paths.length)} مسیر تأیید</span>}
                         {people.length > 0 && <span className="shrink-0 px-2 py-0.5 rounded-lg bg-white text-xs font-bold text-muted">{peopleCount(people.length)}</span>}
                       </button>
                     </li>

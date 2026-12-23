@@ -4,7 +4,7 @@ import { z } from 'zod';
 import { formRoleIds } from '../../shared/orgPaths.js';
 import { departmentKey } from '../../shared/departments.js';
 import { isValidJalaliDate, jalaliToDate, toJalali, toPersianDigits } from '../../shared/jalali.js';
-import { DESKS, HEAD_ROLES, headRoleOf, needsAccount, type OrgRole, type OrgUnit, suggestJob, UNIT_KINDS } from '../../shared/org.js';
+import { DESKS, HEAD_ROLES, headRoleOf, needsAccount, type OrgRole, type OrgUnit, suggestJob, UNIT_KINDS, unitTitle } from '../../shared/org.js';
 import { isPermission, PERMISSIONS } from '../../shared/permissions.js';
 import { audit } from '../audit.js';
 import { can, isAdmin, requireAdmin, requirePermission, type SessionUser } from '../auth.js';
@@ -14,9 +14,11 @@ import { addDepartments, departmentList, departmentNamesUsed, linkDepartmentName
 import { broadcastChange } from '../events.js';
 import { currentUser, HttpError, newId, parse, route } from '../http.js';
 import { assertMayGive, changeUnit, endAssignments, loadOrg, lockOrg, type Org, overlaps } from '../org.js';
+import { orgRoleValue, recordOrg } from '../orgHistory.js';
 import { vacancies } from '../orgVacancies.js';
 import { loadForms } from '../processForms.js';
 import { fullName } from '../serializers.js';
+import { recordChanges } from '../settingsHistory.js';
 import { textValue, requiredText } from '../validation.js';
 
 export const orgRouter = Router();
@@ -28,7 +30,7 @@ const requireAssigner = (viewer: SessionUser) => {
 };
 
 /** Everything that shows who holds what reads it again. */
-function orgChanged() {
+export function orgChanged() {
   for (const resource of ['org', 'hr', 'recruitment', 'department_pages'] as const) broadcastChange(resource);
 }
 
@@ -96,29 +98,35 @@ orgRouter.post(
   }),
 );
 
+/** Changes what a role is called and brings: its desk and what it lets its holders do. */
+export async function saveOrgRole(viewer: SessionUser, id: string, input: unknown) {
+  if (!isAdmin(viewer)) throw new HttpError(403, 'مشخصات نقش‌ها را فقط ادمین پرتال تغییر می‌دهد.');
+  const org = await loadOrg();
+  const role = roleNamed(org, id);
+  const body = parse(roleSchema, input);
+  if (body.name !== undefined) assertRoleName(org, body.name, role.id);
+  if (role.builtIn && body.single !== undefined && body.single !== role.single) throw new HttpError(400, 'تعداد دارندگان این نقش را پرتال تعیین می‌کند.');
+  if (Object.keys(body).length > 0) await db.update(orgRoles).set(body).where(eq(orgRoles.id, role.id));
+  const next = roleNamed(await loadOrg(), role.id);
+  const granted = next.permissions.filter((p) => !role.permissions.includes(p));
+  const taken = role.permissions.filter((p) => !next.permissions.includes(p));
+  const detail = [
+    role.name !== next.name && `نام قبلی: ${role.name}`,
+    granted.length > 0 && `داده شد: ${permissionNames(granted)}`,
+    taken.length > 0 && `گرفته شد: ${permissionNames(taken)}`,
+    role.desk !== next.desk && `میز: ${DESKS.find((d) => d.id === next.desk)?.label ?? 'بدون میز'}`,
+    role.description !== next.description && 'توضیح',
+  ].filter(Boolean);
+  await recordChanges(viewer, [{ key: `orgRole.${role.id}`, before: orgRoleValue(role), after: orgRoleValue(next), title: `نقش ${next.name}`, detail: detail.join('؛ '), entity: 'org', entityId: role.id }]);
+  orgChanged();
+  return next;
+}
+
 orgRouter.patch(
   '/org/roles/:id',
   requireAdmin,
   route(async (req, res) => {
-    const org = await loadOrg();
-    const role = roleNamed(org, req.params.id);
-    const body = parse(roleSchema, req.body);
-    if (body.name !== undefined) assertRoleName(org, body.name, role.id);
-    if (role.builtIn && body.single !== undefined && body.single !== role.single) throw new HttpError(400, 'تعداد دارندگان این نقش را پرتال تعیین می‌کند.');
-    if (Object.keys(body).length > 0) await db.update(orgRoles).set(body).where(eq(orgRoles.id, role.id));
-    const next = roleNamed(await loadOrg(), role.id);
-    const granted = next.permissions.filter((p) => !role.permissions.includes(p));
-    const taken = role.permissions.filter((p) => !next.permissions.includes(p));
-    const detail = [
-      role.name !== next.name && `نام قبلی: ${role.name}`,
-      granted.length > 0 && `داده شد: ${permissionNames(granted)}`,
-      taken.length > 0 && `گرفته شد: ${permissionNames(taken)}`,
-      role.desk !== next.desk && `میز: ${DESKS.find((d) => d.id === next.desk)?.label ?? 'بدون میز'}`,
-      role.description !== next.description && 'توضیح',
-    ].filter(Boolean);
-    if (detail.length > 0) await audit(currentUser(req), { action: 'update', entity: 'org', id: role.id, title: `نقش ${next.name}`, detail: detail.join('؛ ') });
-    orgChanged();
-    res.json(next);
+    res.json(await saveOrgRole(currentUser(req), req.params.id, req.body));
   }),
 );
 
@@ -198,7 +206,7 @@ orgRouter.post(
     if (from < today) throw new HttpError(400, 'تاریخ شروع نمی‌تواند گذشته باشد.');
     if (body.toDate && body.toDate < from) throw new HttpError(400, 'تاریخ پایان پیش از شروع است.');
     const ids = [...new Set(body.personIds)];
-    const { role, unit, names } = await db.transaction(async (tx) => {
+    const { before, role, unit, names } = await db.transaction(async (tx) => {
       await lockOrg(tx);
       const org = await loadOrg(new Date(), tx);
       const role = roleNamed(org, body.roleId);
@@ -227,17 +235,22 @@ orgRouter.post(
         if (body.isPrimary) await tx.update(orgAssignments).set({ isPrimary: false }).where(eq(orgAssignments.personId, id));
         await tx.insert(orgAssignments).values({ personId: id, roleId: role.id, unitId: unit?.id ?? null, fromDate: from, toDate: body.toDate, isPrimary: body.isPrimary, createdById: viewer.id });
       }
-      return { role, unit, names: ids.map((id) => fullName(people.get(id)!)) };
+      return { before: org, role, unit, names: ids.map((id) => fullName(people.get(id)!)) };
     });
-    await audit(viewer, {
-      action: 'update',
-      entity: 'org',
-      id: role.id,
-      title: `نقش ${role.name}${unit ? ` (${unit.name})` : ''}`,
-      detail: `داده شد به: ${names.join('، ')}${from > today ? ` از ${from}` : ''}${body.toDate ? ` تا ${body.toDate}` : ''}`,
-    });
+    const after = await loadOrg();
+    const until = body.toDate ? ` تا ${body.toDate}` : '';
+    // One that starts later changes nothing of today, so there is nothing to put back yet.
+    if (from > today || (await recordOrg(viewer, before, after, until)) === 0) {
+      await audit(viewer, {
+        action: 'update',
+        entity: 'org',
+        id: role.id,
+        title: `نقش ${role.name}${unit ? ` (${unit.name})` : ''}`,
+        detail: `داده شد به: ${names.join('، ')}${from > today ? ` از ${from}` : ''}${until}`,
+      });
+    }
     orgChanged();
-    res.status(201).json(serializeOrg(await loadOrg(), viewer));
+    res.status(201).json(serializeOrg(after, viewer));
   }),
 );
 
@@ -284,12 +297,16 @@ orgRouter.delete(
   route(async (req, res) => {
     const viewer = currentUser(req);
     requireAssigner(viewer);
-    const { a, role, unit, name } = await loadAssignment(req.params.id, await loadOrg());
+    const before = await loadOrg();
+    const { a, role, unit, name } = await loadAssignment(req.params.id, before);
     assertMayGive(viewer, role, a.personId);
     await db.transaction((tx) => endAssignments(tx, [a.id]));
-    await audit(viewer, { action: 'update', entity: 'org', id: role.id, title: `نقش ${role.name}${unit ? ` (${unit.name})` : ''}`, detail: `گرفته شد از: ${name}` });
+    const after = await loadOrg();
+    if ((await recordOrg(viewer, before, after)) === 0) {
+      await audit(viewer, { action: 'update', entity: 'org', id: role.id, title: `نقش ${role.name}${unit ? ` (${unit.name})` : ''}`, detail: `گرفته شد از: ${name}` });
+    }
     orgChanged();
-    res.json(serializeOrg(await loadOrg(), viewer));
+    res.json(serializeOrg(after, viewer));
   }),
 );
 
@@ -339,7 +356,7 @@ orgRouter.post(
       await db.insert(orgUnits).values({ id, name: body.name, kind: 'deputyship', listed: false, position: 1000 + before.units.size });
     }
     await changeUnit(viewer, id, { kind: body.kind, parentId: body.parentId });
-    await audit(viewer, { action: 'create', entity: 'org', id, title: `${UNIT_KINDS.find((k) => k.id === body.kind)!.label} ${body.name}` });
+    await audit(viewer, { action: 'create', entity: 'org', id, title: unitTitle(body) });
     orgChanged();
     res.status(201).json(serializeOrg(await loadOrg(), viewer));
   }),
@@ -352,17 +369,11 @@ orgRouter.patch(
   route(async (req, res) => {
     const viewer = currentUser(req);
     const body = parse(z.object(unitFields).partial(), req.body);
-    const before = (await loadOrg()).units.get(req.params.id);
-    if (!before) throw new HttpError(404, 'این واحد پیدا نشد.');
-    await changeUnit(viewer, before.id, body);
+    const before = await loadOrg();
+    if (!before.units.has(req.params.id)) throw new HttpError(404, 'این واحد پیدا نشد.');
+    await changeUnit(viewer, req.params.id, body);
     const org = await loadOrg();
-    const after = org.units.get(before.id)!;
-    const detail = [
-      before.name !== after.name && `نام قبلی: ${before.name}`,
-      before.kind !== after.kind && `نوع: ${UNIT_KINDS.find((k) => k.id === after.kind)!.label}`,
-      before.parentId !== after.parentId && `زیر ${after.parentId ? org.units.get(after.parentId)?.name : 'هیچ واحدی'}`,
-    ].filter(Boolean);
-    if (detail.length > 0) await audit(viewer, { action: 'update', entity: 'org', id: after.id, title: `واحد ${after.name}`, detail: detail.join('؛ ') });
+    await recordOrg(viewer, before, org);
     orgChanged();
     res.json(serializeOrg(org, viewer));
   }),
@@ -384,7 +395,7 @@ orgRouter.delete(
       await tx.update(orgUnits).set({ parentId: unit.parentId }).where(eq(orgUnits.parentId, unit.id));
       await tx.update(orgUnits).set({ archivedAt: new Date(), parentId: null }).where(eq(orgUnits.id, unit.id));
     });
-    await audit(viewer, { action: 'delete', entity: 'org', id: unit.id, title: `معاونت ${unit.name}` });
+    await audit(viewer, { action: 'delete', entity: 'org', id: unit.id, title: unitTitle(unit) });
     orgChanged();
     res.json(serializeOrg(await loadOrg(), viewer));
   }),

@@ -76,7 +76,7 @@ export const HrFrame: React.FC<{
           </button>
         )}
         {summary.canManage && (
-          <button type="button" onClick={() => setActiveTab('hr', 'settings')} className={secondaryButtonClass}>
+          <button type="button" onClick={() => setActiveTab('admin', 'roles')} className={secondaryButtonClass}>
             <Settings2 className="w-4 h-4" /> تنظیمات
           </button>
         )}

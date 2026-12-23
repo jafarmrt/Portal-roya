@@ -14,6 +14,7 @@ import type { TaskAnswer } from '../../shared/tasks';
 import { hasEvent, type SpecialEventPayload } from '../components/event/types';
 import { featureOn as isFeatureOn } from '../lib/features';
 import { announcePushChange, disablePushHere, showLocal } from '../lib/push';
+import { mayLeavePage } from '../lib/leaveGuard';
 import { reportServerBuild } from '../lib/appUpdate';
 import { clearDrafts } from '../lib/drafts';
 import { clearPollDrafts } from '../lib/pollDraft';
@@ -399,6 +400,8 @@ function readHash(): { tab: ActiveTab; id: string | null } {
   return isModuleId(tab) ? { tab, id: decodeId(id) } : { tab: 'dashboard', id: null };
 }
 
+const addressOf = (tab: ActiveTab, id: string | null) => `#${tab}${id ? `/${encodeURIComponent(id)}` : ''}`;
+
 export const DEFAULT_LOGIN_REASON = 'برای ثبت نظر، رأی، تبریک و سایر تعامل‌ها وارد حساب کاربری خود شوید.';
 
 /** Runs an API call and shows its error as a toast. Returns undefined on failure. */
@@ -567,14 +570,26 @@ export const PortalProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
   // --- Navigation ---
 
+  const routeRef = useRef({ tab: activeTab, id: focusId });
   useEffect(() => {
-    const onHashChange = () => setRoute(readHash());
+    routeRef.current = { tab: activeTab, id: focusId };
+  });
+
+  useEffect(() => {
+    const onHashChange = () => {
+      const next = readHash();
+      const { tab, id } = routeRef.current;
+      // The page holds unsaved changes the person wants to keep: the address goes back to it.
+      if (next.tab !== tab && !mayLeavePage()) window.history.pushState(null, '', addressOf(tab, id));
+      else setRoute(next);
+    };
     window.addEventListener('hashchange', onHashChange);
     return () => window.removeEventListener('hashchange', onHashChange);
   }, []);
 
   const setActiveTab = useCallback((tab: ActiveTab, id: string | null = null) => {
-    const hash = `#${tab}${id ? `/${encodeURIComponent(id)}` : ''}`;
+    if (tab !== routeRef.current.tab && !mayLeavePage()) return;
+    const hash = addressOf(tab, id);
     if (window.location.hash !== hash) window.history.pushState(null, '', hash);
     setRoute({ tab, id });
     window.scrollTo({ top: 0 });

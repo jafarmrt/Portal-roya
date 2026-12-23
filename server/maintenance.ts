@@ -216,7 +216,7 @@ export async function checkDiskSpace(now = new Date()) {
   state.lastDiskAlertDay = dayKey(now);
   await notifyAdmins(
     'فضای دیسک سرور رو به پایان است ⚠️',
-    `فقط ${Math.round(disk.free / 1024 / 1024)} مگابایت فضای خالی روی سرور پرتال مانده است. وضعیت سرور را در تنظیمات پرتال ببینید.`,
+    `فقط ${Math.round(disk.free / 1024 / 1024)} مگابایت فضای خالی روی سرور پرتال مانده است. وضعیت سرور را در «مرکز تنظیمات» ببینید.`,
   );
   return true;
 }

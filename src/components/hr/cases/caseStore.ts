@@ -1,6 +1,6 @@
 import { useCallback, useMemo } from 'react';
 import { api } from '../../../lib/api';
-import { type CaseDecision, type CaseFormDef, type CaseRoles, type CaseSignature, type CaseStatus, type CaseValues, versionKey } from '../../../../shared/hrCases';
+import { type CaseDecision, type CaseFormDef, type CaseSignature, type CaseStatus, type CaseValues, versionKey } from '../../../../shared/hrCases';
 import { type NamedPerson, useHrLive } from '../hrStore';
 
 export interface CaseSummary {
@@ -118,8 +118,4 @@ export function useCases(enabled: boolean) {
 export function useCase(id: string | null) {
   const load = useCallback(() => api.get<CaseDetail>(`/api/hr/cases/${encodeURIComponent(id ?? '')}`), [id]);
   return useHrLive(Boolean(id), load, id);
-}
-
-export function useCaseRoles(enabled: boolean) {
-  return useHrLive(enabled, () => api.get<{ roles: CaseRoles; canManage: boolean }>('/api/hr/cases/settings'));
 }

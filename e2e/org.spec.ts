@@ -19,7 +19,7 @@ test('gives a new role to a colleague, who then is its holder', async ({ page })
 });
 
 test('puts a unit under a deputyship', async ({ page }) => {
-  await page.goto('/#admin/org');
+  await page.goto('/#admin/units');
   await page.getByRole('button', { name: 'واحد تازه' }).click();
   const made = page.getByRole('dialog', { name: 'واحد تازه' });
   await made.getByLabel('نام').fill('معاونت آزمون نقش‌ها');

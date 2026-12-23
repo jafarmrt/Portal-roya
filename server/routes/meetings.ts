@@ -87,6 +87,7 @@ import { engineProblem, ocrEngine } from '../ocr.js';
 import { config } from '../config.js';
 import { eventToIcs } from '../ics.js';
 import { fullName } from '../serializers.js';
+import { recordScope } from '../settingsHistory.js';
 import { meetingFilesRouter } from './meetingFiles.js';
 import { meetingsImportRouter } from './meetingsImport.js';
 import { meetingsReportsRouter } from './meetingsReports.js';
@@ -1246,15 +1247,22 @@ const settingsSchema = z.object({
   screenHours: z.number().int().min(1).max(72),
 });
 
+/** Checks and saves the given settings of «صورت‌جلسات»; what is left out stays as it is. */
+export async function saveMeetingSettings(viewer: SessionUser, body: unknown) {
+  if (!canManageMeetings(viewer)) throw new HttpError(403, 'دسترسی ندارید.');
+  const before = await loadMeetingSettings();
+  // Merged before it is checked, since the schema fills in defaults for what is missing.
+  const next = meetingSettings(parse(settingsSchema, { ...before, ...(body as object) }));
+  await db.update(settings).set({ meetings: next }).where(eq(settings.id, 'global'));
+  await recordScope(viewer, 'meetings', before, next);
+  return next;
+}
+
 meetingsRouter.put(
   '/meetings/settings',
   route(async (req, res) => {
-    const viewer = currentUser(req);
-    if (!canManageMeetings(viewer)) throw new HttpError(403, 'دسترسی ندارید.');
-    const input = meetingSettings(parse(settingsSchema, req.body));
-    await db.update(settings).set({ meetings: input }).where(eq(settings.id, 'global'));
-    await audit(viewer, { action: 'update', entity: 'settings', title: 'تنظیمات صورت‌جلسات' });
-    res.json({ settings: input, defaults: DEFAULT_MEETING_SETTINGS, ocr: await ocrStatus(input) });
+    const next = await saveMeetingSettings(currentUser(req), req.body);
+    res.json({ settings: next, defaults: DEFAULT_MEETING_SETTINGS, ocr: await ocrStatus(next) });
   }),
 );
 

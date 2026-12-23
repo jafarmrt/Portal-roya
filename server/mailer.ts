@@ -1,5 +1,6 @@
 import nodemailer from 'nodemailer';
 import { config } from './config.js';
+import { connectionFailed, connectionWorked } from './connections.js';
 
 // Optional e-mail delivery through the organization's own SMTP server.
 // When SMTP_HOST is not set, e-mail is skipped and only in-portal notifications are used.
@@ -13,6 +14,12 @@ const transporter = config.smtp
       tls: { rejectUnauthorized: false },
     })
   : null;
+
+/** Signs in to the mail server and leaves, without sending anything. */
+export async function pingMail() {
+  if (!transporter) throw new Error('SMTP_HOST is not set');
+  await transporter.verify();
+}
 
 export const isMailEnabled = () => transporter !== null;
 
@@ -29,7 +36,9 @@ export async function sendMail(to: string[], subject: string, body: string, link
   try {
     // BCC keeps recipient addresses private from each other.
     await transporter.sendMail({ from: config.smtp.from, to: config.smtp.from, bcc: to, subject, text: body, html });
+    connectionWorked('mail');
   } catch (err) {
     console.error('Failed to send e-mail:', err);
+    connectionFailed('mail', err);
   }
 }

@@ -14,17 +14,18 @@ import {
   LAUNCH_NEWS_DAYS,
   switchable,
 } from '../../shared/features.js';
+import { allBoxNames, boxNames, SUGGESTION_BOXES } from '../../shared/suggestions.js';
 import { unitSeesTasks, workSettings } from '../../shared/inbox.js';
 import { allDesks, DESK_LINKS_MAX, deskLabel, parseDeskLink, type DeskId } from '../../shared/desks.js';
 import { DESKS } from '../../shared/org.js';
 import { mayPin, PINNED_MAX } from '../../shared/modules.js';
-import { boxNames, SUGGESTION_BOXES } from '../../shared/suggestions.js';
 import { dashboardOrder } from '../../shared/dashboard.js';
-import { KUDOS_EMOJI_MAX } from '../../shared/kudos.js';
+import { DEFAULT_KUDOS_EMOJIS, KUDOS_EMOJI_MAX, kudosEmojis } from '../../shared/kudos.js';
 import { toPersianDigits } from '../../shared/jalali.js';
 import { markRecognitionStarts } from '../recognition.js';
 import { audit, fromTo } from '../audit.js';
-import { can, requirePermission, type SessionUser } from '../auth.js';
+import { can, requirePermission, setSessionDays, type SessionUser } from '../auth.js';
+import { config } from '../config.js';
 import { db } from '../db/index.js';
 import { employees, news, settings } from '../db/schema.js';
 import {
@@ -45,8 +46,9 @@ import { lockOrg, syncUnits } from '../org.js';
 import { currentUser, HttpError, newId, parse, route, viewerOf } from '../http.js';
 import { offsiteNow, serverStatus } from '../maintenance.js';
 import { offsiteBusy, offsiteProblem } from '../offsite.js';
-import { config } from '../config.js';
 import { ensureSettings } from '../settings.js';
+import { recordChanges } from '../settingsHistory.js';
+import { sameSetting } from '../../shared/settingsCentre.js';
 import { unitPlaceCounts } from '../unitPlaces.js';
 import { jalaliDateValue, requiredText } from '../validation.js';
 import { FIRST_WEEK_EXTRA_LENGTH, FIRST_WEEK_EXTRA_MAX } from '../../shared/firstWeek.js';
@@ -198,8 +200,11 @@ const updateSchema = z
     firstWeekSteps: z
       .array(z.string().trim().min(1).max(FIRST_WEEK_EXTRA_LENGTH, `هر مرحله حداکثر ${FIRST_WEEK_EXTRA_LENGTH} حرف است`))
       .max(FIRST_WEEK_EXTRA_MAX, `حداکثر ${FIRST_WEEK_EXTRA_MAX} مرحله`),
+    // Days a colleague stays signed in without opening the portal.
+    sessionDays: z.number().int().min(1).max(365),
   })
   .partial();
+type SettingsUpdate = z.infer<typeof updateSchema>;
 
 const SETTING_LABELS: Record<keyof z.infer<typeof updateSchema>, string> = {
   departments: 'واحدهای سازمانی',
@@ -219,13 +224,32 @@ const SETTING_LABELS: Record<keyof z.infer<typeof updateSchema>, string> = {
   kudosEmojis: 'ایموجی‌های همکاران آنلاین',
   desks: 'میزهای نقش',
   firstWeekSteps: 'مرحله‌های «هفتهٔ اول من»',
+  sessionDays: 'مدت ورود بدون استفاده',
 };
 
 type SettingsRow = typeof settings.$inferSelect;
 
+/** A portal setting as the settings page and the change history compare it: what is stored empty for «built-in» is written out. */
+export function portalValue(row: SettingsRow, key: keyof typeof SETTING_LABELS): unknown {
+  switch (key) {
+    case 'sessionDays':
+      return row.sessionDays ?? config.sessionDays;
+    case 'kudosEmojis':
+      return kudosEmojis(row.kudosEmojis);
+    case 'desks':
+      return allDesks(row.desks);
+    case 'suggestionBoxNames':
+      return allBoxNames(row.suggestionBoxNames);
+    case 'dashboardCards':
+      return Object.fromEntries(Object.entries(row.dashboardCards).filter(([, on]) => !on));
+    default:
+      return row[key];
+  }
+}
+
 /** What a settings save changed, in words: items added to and removed from a list, a switch turned on or off. */
 function settingChanges(before: SettingsRow, after: SettingsRow, keys: (keyof typeof SETTING_LABELS)[]) {
-  const changes: { label: string; detail: string }[] = [];
+  const changes: { key: keyof typeof SETTING_LABELS; label: string; detail: string }[] = [];
   for (const key of keys) {
     const was = before[key];
     const now = after[key];
@@ -256,49 +280,67 @@ function settingChanges(before: SettingsRow, after: SettingsRow, keys: (keyof ty
       detail = after.logoUrl ? 'لوگوی جدید' : 'برگشت به لوگوی پیش‌فرض';
     } else if (key === 'foundingDate') {
       detail = fromTo(before.foundingDate, after.foundingDate);
+    } else if (key === 'sessionDays') {
+      detail = `${fromTo(String(before.sessionDays ?? config.sessionDays), String(after.sessionDays ?? config.sessionDays))} روز`;
     } else if (key === 'suggestionBoxNames') {
       const names = (row: SettingsRow, id: string) => Object.values(boxNames(row.suggestionBoxNames, id)).join(' / ');
       detail = SUGGESTION_BOXES.filter((b) => names(before, b.id) !== names(after, b.id))
         .map((b) => fromTo(names(before, b.id), names(after, b.id)))
         .join('؛ ');
     }
-    changes.push({ label: SETTING_LABELS[key], detail });
+    changes.push({ key, label: SETTING_LABELS[key], detail });
   }
   return changes;
+}
+
+/** Checks and saves the given portal settings, and writes what changed into the history. */
+export async function savePortalSettings(viewer: SessionUser, input: unknown) {
+  const body: SettingsUpdate = parse(updateSchema, input);
+  // App links have their own permission; everything else is portal configuration.
+  const { systems, ...lists } = body;
+  if (systems !== undefined && !can(viewer, 'systems.manage')) {
+    throw new HttpError(403, 'شما اجازهٔ ویرایش سامانه‌ها را ندارید.');
+  }
+  if (Object.keys(lists).length > 0 && !can(viewer, 'settings.manage')) {
+    throw new HttpError(403, 'شما اجازهٔ تغییر تنظیمات پرتال را ندارید.');
+  }
+  const before = await ensureSettings();
+  if (body.departments) body.departments = await checkDepartmentList(body.departments);
+  if (body.locations) body.locations = await checkLocationList(body.locations);
+  for (const system of systems ?? []) if (system.department) system.department = await requireDepartment(system.department);
+  // A box left out keeps its names.
+  if (body.suggestionBoxNames) body.suggestionBoxNames = { ...before.suggestionBoxNames, ...body.suggestionBoxNames };
+  if (body.desks) body.desks = { ...before.desks, ...body.desks };
+  // The built-in list is saved as empty, so a later change to it reaches this portal too.
+  if (body.kudosEmojis && sameSetting(body.kudosEmojis, DEFAULT_KUDOS_EMOJIS)) body.kudosEmojis = [];
+  if (Object.keys(body).length === 0) return before;
+  const updated = await db.transaction(async (tx) => {
+    await lockOrg(tx);
+    const [row] = await tx.update(settings).set(body).where(eq(settings.id, 'global')).returning();
+    if (body.departments) await syncUnits(tx, body.departments);
+    return row;
+  });
+  if (body.departments) broadcastChange('org');
+  if (body.sessionDays !== undefined) setSessionDays(updated.sessionDays);
+  await recordChanges(
+    viewer,
+    settingChanges(before, updated, Object.keys(body) as (keyof typeof SETTING_LABELS)[]).map((c) => ({
+      key: c.key === 'systems' ? 'systems.systems' : `portal.${c.key}`,
+      before: portalValue(before, c.key),
+      after: portalValue(updated, c.key),
+      title: c.label,
+      // A text (the founding-day message) is worded from its value.
+      detail: c.detail || undefined,
+    })),
+  );
+  broadcastChange('settings');
+  return updated;
 }
 
 settingsRouter.put(
   '/settings',
   route(async (req, res) => {
-    const viewer = currentUser(req);
-    const body = parse(updateSchema, req.body);
-    // App links have their own permission; everything else is portal configuration.
-    const { systems, ...lists } = body;
-    if (systems !== undefined && !can(viewer, 'systems.manage')) {
-      throw new HttpError(403, 'شما اجازهٔ ویرایش سامانه‌ها را ندارید.');
-    }
-    if (Object.keys(lists).length > 0 && !can(viewer, 'settings.manage')) {
-      throw new HttpError(403, 'شما اجازهٔ تغییر تنظیمات پرتال را ندارید.');
-    }
-    const before = await ensureSettings();
-    if (body.departments) body.departments = await checkDepartmentList(body.departments);
-    if (body.locations) body.locations = await checkLocationList(body.locations);
-    for (const system of systems ?? []) if (system.department) system.department = await requireDepartment(system.department);
-    // A box left out keeps its names.
-    if (body.suggestionBoxNames) body.suggestionBoxNames = { ...before.suggestionBoxNames, ...body.suggestionBoxNames };
-    if (body.desks) body.desks = { ...before.desks, ...body.desks };
-    const updated = await db.transaction(async (tx) => {
-      await lockOrg(tx);
-      const [row] = await tx.update(settings).set(body).where(eq(settings.id, 'global')).returning();
-      if (body.departments) await syncUnits(tx, body.departments);
-      return row;
-    });
-    for (const change of settingChanges(before, updated, Object.keys(body) as (keyof typeof SETTING_LABELS)[])) {
-      await audit(viewer, { action: 'update', entity: 'settings', title: change.label, detail: change.detail });
-    }
-    broadcastChange('settings');
-    if (body.departments) broadcastChange('org');
-    res.json(publicSettings(updated, viewerOf(req)));
+    res.json(publicSettings(await savePortalSettings(currentUser(req), req.body), viewerOf(req)));
   }),
 );
 
@@ -397,15 +439,23 @@ settingsRouter.get(
 
 const renameSchema = z.object({ from: requiredText(100), to: requiredText(100) });
 
+/** Renames an entry of a managed list; a plain rename can be taken back from the history, a merge cannot. */
+export async function renameListed(viewer: SessionUser, list: 'departments' | 'locations', from: string, to: string) {
+  const title = list === 'departments' ? 'تغییر نام واحد' : 'تغییر نام محل استقرار';
+  const result = await (list === 'departments' ? renameDepartment : renameLocation)(from, to);
+  const detail = fromTo(result.from, result.to);
+  if (result.merged) await audit(viewer, { action: 'update', entity: 'settings', title, detail: `${detail} (ادغام)` });
+  else await recordChanges(viewer, [{ key: `rename.${list}`, before: result.from, after: result.to, title, detail }]);
+  return result;
+}
+
 /** Renames a department everywhere, or merges it into another one when `to` is already in the list. */
 settingsRouter.post(
   '/settings/departments/rename',
   requirePermission('settings.manage'),
   route(async (req, res) => {
     const body = parse(renameSchema, req.body);
-    const result = await renameDepartment(body.from, body.to);
-    await audit(currentUser(req), { action: 'update', entity: 'settings', title: 'واحدهای سازمانی', detail: `${fromTo(result.from, result.to)}${result.merged ? ' (ادغام)' : ''}` });
-    res.json(result);
+    res.json(await renameListed(currentUser(req), 'departments', body.from, body.to));
   }),
 );
 
@@ -426,9 +476,7 @@ settingsRouter.post(
   requirePermission('settings.manage'),
   route(async (req, res) => {
     const body = parse(renameSchema, req.body);
-    const result = await renameLocation(body.from, body.to);
-    await audit(currentUser(req), { action: 'update', entity: 'settings', title: 'محل‌های استقرار', detail: `${fromTo(result.from, result.to)}${result.merged ? ' (ادغام)' : ''}` });
-    res.json(result);
+    res.json(await renameListed(currentUser(req), 'locations', body.from, body.to));
   }),
 );
 
@@ -504,58 +552,60 @@ const featureUpdateSchema = z.object({
 
 const stateLabel = (state: FeatureState) => FEATURE_STATES.find((s) => s.id === state)?.label ?? state;
 
+/** Switches one part off, to preview or on for everyone (with how to introduce it). Returns the news draft it made. */
+export async function saveFeature(viewer: SessionUser, key: string, input: unknown) {
+  if (!isFeatureKey(key)) throw new HttpError(404, 'این بخش در پرتال نیست.');
+  if (!switchable(key)) throw new HttpError(400, 'این بخش کلید جداگانه ندارد؛ هر صندوق را جدا روشن یا خاموش کنید.');
+  const body = parse(featureUpdateSchema, input);
+  const row = await ensureSettings();
+  const before = featureState({ states: row.features }, key);
+  const info = featureInfo(key);
+  const label = featureLabel(row, key);
+  const states = { ...row.features };
+  // A box of a section that had one switch for both: the other box keeps the section's old state.
+  const group = info.group && isFeatureKey(info.group) ? info.group : null;
+  const groupBefore = group ? featureState({ states: row.features }, group) : null;
+  if (group && states[group] !== undefined) {
+    for (const f of FEATURES) if ('group' in f && f.group === group && states[f.key] === undefined) states[f.key] = states[group];
+    delete states[group];
+  }
+  states[key] = body.state;
+  const launches = { ...row.featureLaunches };
+  let draftId: string | null = null;
+  if (body.state === 'on' && before !== 'on') {
+    const { badge = false, card = false, draft = false } = body.announce;
+    const launch = { at: new Date().toISOString(), badge, card };
+    // The first box switched on for everyone introduces the whole section (its page and its «جدید»).
+    launches[group && groupBefore !== 'on' ? group : key] = launch;
+    // A draft only: whoever publishes news edits and publishes it when the day comes.
+    if (draft) {
+      draftId = newId('news');
+      await db.insert(news).values({
+        id: draftId,
+        title: `تازه در پرتال: ${label}`,
+        summary: info.hint,
+        content: `${info.intro}\n\nاگر پرسشی داشتید، با واحد فناوری اطلاعات در میان بگذارید.`,
+        contentFormat: 'text',
+        category: row.newsCategories[0] ?? 'اخبار سازمان',
+        authorId: viewer.id,
+        isDraft: true,
+      });
+      broadcastChange('news');
+    }
+  }
+  await db.update(settings).set({ features: states, featureLaunches: launches }).where(eq(settings.id, 'global'));
+  await recordChanges(viewer, [{ key: `feature.${key}`, before, after: body.state, title: `امکانات پرتال: ${label}`, detail: fromTo(stateLabel(before), stateLabel(body.state)) }]);
+  // Whoever sees «سپاس» from now on has it from now: a first month's share counts from today.
+  if (key === 'recognition') await markRecognitionStarts();
+  broadcastFeatures(group ? [key, group] : [key]);
+  return draftId;
+}
+
 settingsRouter.put(
   '/settings/features/:key',
   requirePermission('settings.manage'),
   route(async (req, res) => {
-    const viewer = currentUser(req);
-    const key = String(req.params.key);
-    if (!isFeatureKey(key)) throw new HttpError(404, 'این بخش در پرتال نیست.');
-    if (!switchable(key)) throw new HttpError(400, 'این بخش کلید جداگانه ندارد؛ هر صندوق را جدا روشن یا خاموش کنید.');
-    const body = parse(featureUpdateSchema, req.body);
-    const row = await ensureSettings();
-    const before = featureState({ states: row.features }, key);
-    const info = featureInfo(key);
-    const label = featureLabel(row, key);
-    const states = { ...row.features };
-    // A box of a section that had one switch for both: the other box keeps the section's old state.
-    const group = info.group && isFeatureKey(info.group) ? info.group : null;
-    const groupBefore = group ? featureState({ states: row.features }, group) : null;
-    if (group && states[group] !== undefined) {
-      for (const f of FEATURES) if ('group' in f && f.group === group && states[f.key] === undefined) states[f.key] = states[group];
-      delete states[group];
-    }
-    states[key] = body.state;
-    const launches = { ...row.featureLaunches };
-    let draftId: string | null = null;
-    if (body.state === 'on' && before !== 'on') {
-      const { badge = false, card = false, draft = false } = body.announce;
-      const launch = { at: new Date().toISOString(), badge, card };
-      // The first box switched on for everyone introduces the whole section (its page and its «جدید»).
-      launches[group && groupBefore !== 'on' ? group : key] = launch;
-      // A draft only: whoever publishes news edits and publishes it when the day comes.
-      if (draft) {
-        draftId = newId('news');
-        await db.insert(news).values({
-          id: draftId,
-          title: `تازه در پرتال: ${label}`,
-          summary: info.hint,
-          content: `${info.intro}\n\nاگر پرسشی داشتید، با واحد فناوری اطلاعات در میان بگذارید.`,
-          contentFormat: 'text',
-          category: row.newsCategories[0] ?? 'اخبار سازمان',
-          authorId: viewer.id,
-          isDraft: true,
-        });
-        broadcastChange('news');
-      }
-    }
-    await db.update(settings).set({ features: states, featureLaunches: launches }).where(eq(settings.id, 'global'));
-    if (before !== body.state) {
-      await audit(viewer, { action: 'update', entity: 'settings', title: `امکانات پرتال: ${label}`, detail: fromTo(stateLabel(before), stateLabel(body.state)) });
-    }
-    // Whoever sees «سپاس» from now on has it from now: a first month's share counts from today.
-    if (key === 'recognition') await markRecognitionStarts();
-    broadcastFeatures(group ? [key, group] : [key]);
+    const draftId = await saveFeature(currentUser(req), String(req.params.key), req.body);
     res.json({ ...(await featureSettings()), draftId });
   }),
 );
@@ -565,25 +615,28 @@ const pilotSchema = z.object({
   userIds: z.array(requiredText(100)).max(300),
 });
 
-/** Who tries the parts in preview besides the administrator. */
+/** Who tries the parts in preview besides the administrator; a list left out stays as it is. */
+export async function savePilot(viewer: SessionUser, input: unknown) {
+  const body = parse(pilotSchema.partial(), input);
+  const row = await ensureSettings();
+  const roles = body.roles ? [...new Set(body.roles)] : row.pilotRoles;
+  const userIds = body.userIds ? [...new Set(body.userIds)] : row.pilotUserIds;
+  await db.update(settings).set({ pilotRoles: roles, pilotUserIds: userIds }).where(eq(settings.id, 'global'));
+  const detail = `${toPersianDigits(roles.length)} سطح دسترسی و ${toPersianDigits(userIds.length)} همکار`;
+  await recordChanges(viewer, [
+    { key: 'pilot.roles', before: row.pilotRoles, after: roles, title: 'گروه آزمایشی', detail },
+    { key: 'pilot.people', before: row.pilotUserIds, after: userIds, title: 'گروه آزمایشی' },
+  ]);
+  // Someone new in the pilot group sees «سپاس» (if it is in preview) from now on.
+  await markRecognitionStarts();
+  broadcastFeatures(FEATURES.map((f) => f.key));
+}
+
 settingsRouter.put(
   '/settings/pilot',
   requirePermission('settings.manage'),
   route(async (req, res) => {
-    const body = parse(pilotSchema, req.body);
-    const roles = [...new Set(body.roles)];
-    const userIds = [...new Set(body.userIds)];
-    await ensureSettings();
-    await db.update(settings).set({ pilotRoles: roles, pilotUserIds: userIds }).where(eq(settings.id, 'global'));
-    await audit(currentUser(req), {
-      action: 'update',
-      entity: 'settings',
-      title: 'گروه آزمایشی',
-      detail: `${toPersianDigits(roles.length)} سطح دسترسی و ${toPersianDigits(userIds.length)} همکار`,
-    });
-    // Someone new in the pilot group sees «سپاس» (if it is in preview) from now on.
-    await markRecognitionStarts();
-    broadcastFeatures(FEATURES.map((f) => f.key));
+    await savePilot(currentUser(req), parse(pilotSchema, req.body));
     res.json(await featureSettings());
   }),
 );

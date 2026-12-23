@@ -3,11 +3,12 @@ import { Router } from 'express';
 import { z } from 'zod';
 import { ADMIN_ROLE_ID, effectivePermissions, isPermission, PERMISSIONS } from '../../shared/permissions.js';
 import { audit } from '../audit.js';
-import { requireAdmin } from '../auth.js';
+import { requireAdmin, type SessionUser } from '../auth.js';
 import { db } from '../db/index.js';
 import { employees, roles } from '../db/schema.js';
 import { broadcastChange } from '../events.js';
 import { currentUser, HttpError, newId, parse, route } from '../http.js';
+import { recordChanges } from '../settingsHistory.js';
 import { optionalText, requiredText, textValue } from '../validation.js';
 
 export const rolesRouter = Router();
@@ -90,29 +91,42 @@ rolesRouter.post(
   }),
 );
 
+/** What the history keeps of an access level, so a change can be taken back. */
+const roleValue = (role: RoleRow) => ({ name: role.name, description: role.description, permissions: effectivePermissions(role.id, role.permissions) });
+
+/** Changes an access level's name, description or permissions; for the administrator. */
+export async function saveRole(actor: SessionUser, id: string, input: unknown) {
+  if (actor.role !== ADMIN_ROLE_ID) throw new HttpError(403, 'فقط ادمین پرتال سطح‌های دسترسی را تغییر می‌دهد.');
+  const role = await loadRole(id);
+  const body = parse(updateSchema, input);
+  if (body.permissions !== undefined && role.id === ADMIN_ROLE_ID) {
+    throw new HttpError(400, 'ادمین پرتال همیشه همهٔ دسترسی‌ها را دارد.');
+  }
+  if (body.name !== undefined) await assertNameFree(body.name, role.id);
+  if (Object.keys(body).length === 0) return role;
+  const [updated] = await db.update(roles).set(body).where(eq(roles.id, role.id)).returning();
+  const granted = updated.permissions.filter((p) => !role.permissions.includes(p));
+  const taken = role.permissions.filter((p) => !updated.permissions.includes(p));
+  const detail = [
+    role.name !== updated.name ? `نام قبلی: ${role.name}` : '',
+    granted.length > 0 ? `داده شد: ${permissionNames(granted)}` : '',
+    taken.length > 0 ? `گرفته شد: ${permissionNames(taken)}` : '',
+    role.description !== updated.description ? 'توضیح' : '',
+  ].filter(Boolean);
+  if (detail.length > 0) {
+    await recordChanges(actor, [{ key: `role.${role.id}`, before: roleValue(role), after: roleValue(updated), entity: 'role', entityId: role.id, title: `سطح دسترسی: ${updated.name}`, detail: detail.join('؛ ') }]);
+  }
+  // Clients refetch their own permissions when roles change.
+  broadcastChange('roles');
+  return updated;
+}
+
 rolesRouter.patch(
   '/roles/:id',
   requireAdmin,
   route(async (req, res) => {
-    const role = await loadRole(req.params.id);
-    const body = parse(updateSchema, req.body);
-    if (body.permissions !== undefined && role.id === ADMIN_ROLE_ID) {
-      throw new HttpError(400, 'ادمین پرتال همیشه همهٔ دسترسی‌ها را دارد.');
-    }
-    if (body.name !== undefined) await assertNameFree(body.name, role.id);
-    const [updated] = await db.update(roles).set(body).where(eq(roles.id, role.id)).returning();
-    const granted = updated.permissions.filter((p) => !role.permissions.includes(p));
-    const taken = role.permissions.filter((p) => !updated.permissions.includes(p));
-    const detail = [
-      role.name !== updated.name ? `نام قبلی: ${role.name}` : '',
-      granted.length > 0 ? `داده شد: ${permissionNames(granted)}` : '',
-      taken.length > 0 ? `گرفته شد: ${permissionNames(taken)}` : '',
-      role.description !== updated.description ? 'توضیح' : '',
-    ].filter(Boolean);
-    if (detail.length > 0) await audit(currentUser(req), { action: 'update', entity: 'role', id: role.id, title: updated.name, detail: detail.join('؛ ') });
-    // Clients refetch their own permissions when roles change.
-    broadcastChange('roles');
-    res.json(serializeRole(updated, (await memberCounts()).get(role.id) ?? 0));
+    const updated = await saveRole(currentUser(req), req.params.id, req.body);
+    res.json(serializeRole(updated, (await memberCounts()).get(updated.id) ?? 0));
   }),
 );
 

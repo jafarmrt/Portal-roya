@@ -1,6 +1,7 @@
 import { readFileSync } from 'fs';
 import { Client, InvalidCredentialsError, type Entry } from 'ldapts';
 import { config } from './config.js';
+import { connectionFailed, connectionWorked } from './connections.js';
 
 /** A user as Active Directory describes them, after a successful password check. */
 export interface DirectoryUser {
@@ -86,11 +87,33 @@ async function connect(bindDn: string, password: string) {
   try {
     if (config.ldap!.startTls) await client.startTLS(tlsOptions);
     await client.bind(bindDn, password);
+    connectionWorked('directory');
     return client;
   } catch (err) {
     // A failed bind leaves the socket open; close it so connections don't pile up.
     await client.unbind().catch(() => undefined);
+    // A colleague's wrong password is no fault of the server; the service account's is.
+    if (isConnectionProblem(err) || bindDn === config.ldap!.bindDn) connectionFailed('directory', err);
     throw err;
+  }
+}
+
+/** Tries the domain controller without anyone's password: true when the service account signed in as well. */
+export async function pingDirectory(): Promise<boolean> {
+  const ldap = config.ldap;
+  if (!ldap) throw new Error('LDAP_URL is not set');
+  if (ldap.bindDn) {
+    await (await connect(ldap.bindDn, ldap.bindPassword)).unbind().catch(() => undefined);
+    return true;
+  }
+  // Without a service account, the server's own public entry shows that it answers.
+  const { client, tlsOptions } = newClient();
+  try {
+    if (ldap.startTls) await client.startTLS(tlsOptions);
+    await client.search('', { scope: 'base', filter: '(objectClass=*)', attributes: ['namingContexts'] });
+    return false;
+  } finally {
+    await client.unbind().catch(() => undefined);
   }
 }
 

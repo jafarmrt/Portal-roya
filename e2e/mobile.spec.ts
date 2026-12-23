@@ -107,10 +107,10 @@ test.describe('on a phone', () => {
     await context.close();
   });
 
-  test('settings open a tab from the drop-down @mobile', async ({ page }) => {
-    await page.goto('/#admin/general');
-    await page.getByLabel('بخش تنظیمات').selectOption({ label: 'فهرست‌ها' });
-    await expect(page).toHaveURL(/#admin\/lists$/);
-    await expect(page.locator('section[aria-labelledby="locations-title"]')).toBeVisible();
+  test('settings open a page from the drop-down @mobile', async ({ page }) => {
+    await page.goto('/#admin/look');
+    await page.getByLabel('بخش تنظیمات').selectOption({ label: 'محل‌های استقرار' });
+    await expect(page).toHaveURL(/#admin\/locations$/);
+    await expect(page.getByRole('heading', { name: 'محل‌های استقرار' })).toBeVisible();
   });
 });

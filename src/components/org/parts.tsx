@@ -1,4 +1,4 @@
-import React, { useCallback, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import toast from 'react-hot-toast';
 import { X } from 'lucide-react';
 import { type OrgRole, type OrgUnit, needsAccount } from '../../../shared/org';
@@ -118,3 +118,21 @@ export const HolderPicker: React.FC<{ id?: string; role: OrgRole; value: string[
     </div>
   );
 };
+
+/** Everything that names a unit, in words («همکار: ۷، درخواست: ۳ (۱ در جریان)»), for before it is renamed or moved. */
+export function useUnitImpact(name: string | undefined) {
+  const [impact, setImpact] = useState('');
+  useEffect(() => {
+    setImpact('');
+    if (!name) return;
+    let live = true;
+    api
+      .get<{ items: { label: string; count: number; open: number }[] }>(`/api/settings/departments/impact?name=${encodeURIComponent(name)}`)
+      .then((r) => live && setImpact(r.items.map((i) => `${i.label}: ${toPersianDigits(i.count)}${i.open > 0 && i.open < i.count ? ` (${toPersianDigits(i.open)} در جریان)` : ''}`).join('، ')))
+      .catch(() => undefined);
+    return () => {
+      live = false;
+    };
+  }, [name]);
+  return impact;
+}

@@ -29,7 +29,7 @@ test('an approver names a substitute from the inbox and cancels it', async ({ pa
   const bar = page.getByText(/جانشین شما:/);
   await expect(bar).toContainText('سارا احمدی');
 
-  await page.goto('/#hr/settings');
+  await page.goto('/#admin/substitutes');
   const card = page.locator('section', { hasText: 'جانشین‌ها' }).filter({ hasText: 'به جانشینی از' });
   await expect(card.getByText(/سارا احمدی/).first()).toBeVisible();
   await card.getByRole('button', { name: 'لغو' }).first().click();

@@ -20,6 +20,7 @@ import { forgetPushDevices } from './push.js';
 import { idsWithPermission } from './roles.js';
 import { fullName } from './serializers.js';
 import { ensureSettings } from './settings.js';
+import { recordScope } from './settingsHistory.js';
 import { clearUnitHead } from './unitHeads.js';
 
 // The staff list of Rahkaran (the company's ERP) is read from a SQL Server view, with a read-only login
@@ -293,15 +294,7 @@ export async function saveRahkaranSettings(actor: SessionUser, next: RahkaranSet
   await db.update(settings).set({ rahkaran: next }).where(eq(settings.id, 'global'));
   // Switched on again later, everyone gets the full notice period from then.
   if (!next.autoDeactivate) await db.update(employees).set({ rahkaranMissingSince: null }).where(eq(employees.isActive, true));
-  if (JSON.stringify(before) === JSON.stringify(next)) return;
-  await audit(actor, {
-    action: 'update',
-    entity: 'settings',
-    title: 'غیرفعال‌سازی خودکار با راهکاران',
-    detail: next.autoDeactivate
-      ? `روشن؛ مهلت ${toPersianDigits(next.graceDays)} روز، سقف ${toPersianDigits(next.maxPeople)} نفر، افت فهرست تا ${toPersianDigits(next.maxDropPercent)}٪`
-      : 'خاموش',
-  });
+  await recordScope(actor, 'rahkaran', before, next);
 }
 
 /** Calendar days between two moments (server local time). */

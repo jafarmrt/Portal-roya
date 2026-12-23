@@ -74,16 +74,22 @@ export async function burnPasswordCheck(password: string) {
   await oneOfFew(() => bcrypt.compare(password, dummyHash!));
 }
 
+// How long a sign-in lasts without opening the portal: the settings page's number, or SESSION_DAYS.
+let sessionDays = config.sessionDays;
+export const setSessionDays = (days: number | null | undefined) => {
+  sessionDays = days ?? config.sessionDays;
+};
+
 /** Signs the colleague in on this browser. The session lasts until their session version is raised. */
 export function issueSession(res: Response, user: Pick<Employee, 'id' | 'sessionVersion'>) {
   const token = jwt.sign({ sub: user.id, sv: user.sessionVersion }, config.sessionSecret, {
-    expiresIn: `${config.sessionDays}d`,
+    expiresIn: `${sessionDays}d`,
   });
   res.cookie(SESSION_COOKIE, token, {
     httpOnly: true,
     sameSite: 'lax',
     secure: config.cookieSecure,
-    maxAge: config.sessionDays * 24 * 60 * 60 * 1000,
+    maxAge: sessionDays * 24 * 60 * 60 * 1000,
     path: '/',
   });
 }

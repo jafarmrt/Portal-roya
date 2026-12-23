@@ -78,7 +78,7 @@ const StepList: React.FC<{ detail: StaffingRequestDetail }> = ({ detail }) => {
       })}
       {detail.stuck && (
         <li role="alert" className="p-2.5 rounded-xl bg-red-50 text-red-800 text-xs font-bold">
-          برای این مرحله کسی که بتواند تأیید کند تعیین نشده است. مدیر جذب باید در «تنظیمات جذب» یا منابع انسانی در «ساختار سازمانی» آن را درست کند.
+          برای این مرحله کسی که بتواند تأیید کند تعیین نشده است. منابع انسانی باید آن را در «نقش‌ها»ی «مرکز تنظیمات» تعیین کند.
         </li>
       )}
     </ol>

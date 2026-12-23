@@ -88,7 +88,7 @@ const StepForm: React.FC<{ step: CaseStepDef; def: CaseFormDef; roles: PathRole[
         <>
           <WhoPicker id={`${id}-who`} label="با چه کسی است؟" value={s.who} def={def} roles={roles} onChange={(who) => set({ who, signer: s.signer || (who[0] ? whoLabel(who[0], formFields(def), roles).slice(0, 100) : '') })} />
           {ruledElsewhere ? (
-            <p className="text-xs text-muted">اینکه تأیید یکی کافی است یا همه باید امضا کنند، در «تنظیمات جذب» تعیین می‌شود.</p>
+            <p className="text-xs text-muted">اینکه تأیید یکی کافی است یا همه باید امضا کنند، در «مرکز تنظیمات» تعیین می‌شود.</p>
           ) : (
             <Labeled label="اگر این نقش چند نفر دارد" htmlFor={`${id}-every`}>
               <select id={`${id}-every`} value={s.everyone ? 'all' : 'one'} disabled={Boolean(s.fields || s.sets)} onChange={(e) => set({ everyone: e.target.value === 'all' || undefined })} className={inputClass}>

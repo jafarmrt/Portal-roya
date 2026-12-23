@@ -1,5 +1,6 @@
 import type { FeatureKey } from './features.js';
 import type { Permission } from './permissions.js';
+import { settingsVisible } from './settingsPages.js';
 
 // Every page («بخش») of the portal, registered in one place: its address, name, place in the menu and who
 // may open it. The menu, the search box, the page itself and the switches of «امکانات» are made from this
@@ -21,10 +22,10 @@ export type MenuGroupId = (typeof MENU_GROUPS)[number]['id'];
 
 /**
  * Who may open a page: everyone (visitors too), visitors only when the phone book is open to them
- * («directory»), signed-in colleagues, the holders of a permission, or the administrator. What the server
- * answers is checked there; this decides what is offered.
+ * («directory»), signed-in colleagues, the holders of a permission, whoever has a page of their own in
+ * «مرکز تنظیمات», or the administrator. What the server answers is checked there; this decides what is offered.
  */
-export type ModuleAccess = 'everyone' | 'directory' | 'signedIn' | 'admin' | { permission: Permission };
+export type ModuleAccess = 'everyone' | 'directory' | 'signedIn' | 'settings' | 'admin' | { permission: Permission };
 
 export interface ModuleInfo {
   /** The page's address: #id. Never changed, so links that were sent keep working. */
@@ -152,7 +153,7 @@ export const MODULES = [
   // مدیریت
   { id: 'people', label: 'مدیریت کارکنان', hint: 'ثبت همکار، حساب پرتال و دسترسی', group: 'manage', access: { permission: 'users.manage' }, words: 'کاربر حساب' },
   { id: 'reports', label: 'گزارش‌ها', hint: 'اطلاع‌رسانی، مشارکت و حال‌وهوای سازمان', group: 'manage', access: { permission: 'reports.view' }, words: 'آمار' },
-  { id: 'admin', label: 'تنظیمات', hint: 'دسترسی‌ها، امکانات، فهرست‌ها و سرور', group: 'manage', access: { permission: 'settings.manage' } },
+  { id: 'admin', label: 'تنظیمات', hint: 'همهٔ تنظیم‌های پرتال، دسترسی‌ها، اتصال‌ها و سرور', group: 'manage', access: 'settings', words: 'مرکز تنظیمات امکانات' },
   { id: 'thanks-admin', label: 'برنامهٔ سپاس', hint: 'ارزش‌ها، سهمیه و گزارش‌های «سپاس»', group: 'manage', access: { permission: 'recognition.manage' }, words: 'سکه' },
   { id: 'day-admin', label: 'برنامهٔ شروع روز', hint: 'بانک پرسش‌های روز', group: 'manage', access: { permission: 'mood.manage' }, words: 'پرسش روز' },
   { id: 'audit', label: 'تاریخچهٔ تغییرات', hint: 'چه کسی چه چیزی را عوض کرد', group: 'manage', access: 'admin', words: 'سابقه' },
@@ -188,6 +189,7 @@ export function mayOpen(id: ModuleId, viewer: ModuleViewer): boolean {
   if (access === 'directory') return !viewer.isGuest || viewer.guestDirectory;
   if (viewer.isGuest) return false;
   if (access === 'signedIn') return true;
+  if (access === 'settings') return settingsVisible(viewer);
   if (access === 'admin') return viewer.isAdmin;
   return viewer.isAdmin || viewer.can(access.permission);
 }

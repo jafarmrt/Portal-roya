@@ -22,7 +22,7 @@ const NotificationsInbox = named(() => import('./components/notifications/Notifi
 const SystemsModule = named(() => import('./components/systems/SystemsModule'), 'SystemsModule');
 const ReportsModule = named(() => import('./components/reports/ReportsModule'), 'ReportsModule');
 const PeopleManagement = named(() => import('./components/colleagues/PeopleManagement'), 'PeopleManagement');
-const AdminSettingsModule = named(() => import('./components/admin/AdminSettingsModule'), 'AdminSettingsModule');
+const SettingsCentre = named(() => import('./components/admin/centre/SettingsCentre'), 'SettingsCentre');
 const AuditLogModule = named(() => import('./components/admin/AuditLogModule'), 'AuditLogModule');
 const SuggestionsModule = named(() => import('./components/suggestions/SuggestionsModule'), 'SuggestionsModule');
 const WorkPage = named(() => import('./components/work/WorkPage'), 'WorkPage');
@@ -59,7 +59,7 @@ export const MODULE_PAGES: Record<ModuleId, React.ComponentType> = {
   training: TrainingModule,
   people: PeopleManagement,
   reports: ReportsModule,
-  admin: AdminSettingsModule,
+  admin: SettingsCentre,
   'thanks-admin': ProgrammePage,
   'day-admin': DayProgrammePage,
   audit: AuditLogModule,

@@ -5,7 +5,7 @@ import { usePortal } from '../../context/PortalContext';
 import { api } from '../../lib/api';
 import { toPersianDigits } from '../../lib/jalali';
 import { inputClass, labelClass, Modal, primaryButtonClass, secondaryButtonClass } from '../common/Modal';
-import { cardClass, HolderPicker, UnitSelect, unitTree, useOrgChange, usePersonName } from './parts';
+import { cardClass, HolderPicker, UnitSelect, unitTree, useOrgChange, usePersonName, useUnitImpact } from './parts';
 
 const ICONS: Record<UnitKind, React.ReactNode> = {
   deputyship: <Network className="w-4 h-4" />,
@@ -44,6 +44,8 @@ const UnitModal: React.FC<{ unit: OrgUnit; onClose: () => void }> = ({ unit, onC
   const { busy, run } = useOrgChange();
   const [name, setName] = useState(unit.name);
   const [kind, setKind] = useState(unit.kind);
+  const renaming = unit.listed && org.canManage.units && name.trim() !== '' && name.trim() !== unit.name;
+  const impact = useUnitImpact(renaming ? unit.name : undefined);
   const [parentId, setParentId] = useState(unit.parentId ?? '');
   const heldIn = (seat: Seat) => org.assignments.filter((a) => a.current && a.unitId === unit.id && a.roleId === seatRole(seat, unit.kind));
   const [chiefs, setChiefs] = useState<Record<Seat, string[]>>(() => ({ deputy: heldIn('deputy').map((a) => a.personId), head: heldIn('head').map((a) => a.personId) }));
@@ -111,7 +113,8 @@ const UnitModal: React.FC<{ unit: OrgUnit; onClose: () => void }> = ({ unit, onC
             <div>
               <label htmlFor={`${id}-name`} className={labelClass}>نام</label>
               <input id={`${id}-name`} value={name} maxLength={100} onChange={(e) => setName(e.target.value)} className={inputClass} />
-              {unit.listed && <p className="text-xs text-muted mt-1">نام تازه همه‌جا، در پروفایل همکاران و درخواست‌ها، اعمال می‌شود.</p>}
+              {unit.listed && !impact && <p className="text-xs text-muted mt-1">نام تازه همه‌جا، در پروفایل همکاران و درخواست‌ها، اعمال می‌شود.</p>}
+              {impact && <p role="status" className="mt-1.5 p-2.5 rounded-xl bg-amber-50 text-amber-900 text-xs leading-relaxed">این‌ها به نام «{unit.name}» وصل‌اند و با نام تازه ادامه پیدا می‌کنند. {impact}.</p>}
               {unit.aliases.length > 0 && <p className="text-xs text-muted mt-1">نام‌های پیشین: {unit.aliases.join('، ')}</p>}
             </div>
             {unit.listed && <KindField value={kind} onChange={setKind} kinds={['deputyship', 'unit', 'branch']} />}
@@ -207,7 +210,7 @@ export const UnitsPanel: React.FC = () => {
           const shown = chiefs.filter((c) => c.personId || c.seat === chiefs[0].seat);
           const staff = employees.filter((e) => e.isActive && e.department === unit.name).length;
           return (
-            <li key={unit.id} style={{ marginInlineStart: `${Math.min(depth, 4) * 1.25}rem` }} className="flex items-center gap-2.5 p-2.5 bg-surface rounded-xl">
+            <li key={unit.id} id={`settings-org-unit.${unit.id}`} style={{ marginInlineStart: `${Math.min(depth, 4) * 1.25}rem` }} className="flex items-center gap-2.5 p-2.5 bg-surface rounded-xl">
               <span className="text-muted shrink-0">{ICONS[unit.kind]}</span>
               <span className="flex-1 min-w-0">
                 <span className="block text-xs font-bold text-ink">{unit.name}</span>

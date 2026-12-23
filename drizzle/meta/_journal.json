@@ -652,6 +652,13 @@
       "when": 1798014068036,
       "tag": "0092_org_vacant_told",
       "breakpoints": true
+    },
+    {
+      "idx": 93,
+      "version": "7",
+      "when": 1798015241569,
+      "tag": "0093_settings_centre",
+      "breakpoints": true
     }
   ]
 }

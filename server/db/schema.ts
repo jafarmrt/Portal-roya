@@ -864,6 +864,8 @@ export const settings = pgTable('settings', {
   hrCaseRoles: jsonb('hr_case_roles').$type<Partial<CaseRoles>>().notNull().default({}),
   /** «صورت‌جلسات»: reminder days, extension and approval rules, number formats ({} = the defaults, see shared/meetings.ts). */
   meetings: jsonb('meetings').$type<Partial<MeetingSettings>>().notNull().default({}),
+  /** Days a colleague stays signed in without opening the portal (null = SESSION_DAYS of .env). */
+  sessionDays: integer('session_days'),
   /**
    * When the lists of names this portal kept its roles in (above, the unit pages and the form builder) became
    * assignments, and what could not be matched then; null until `adoptOrg` (server/org.ts) has run.
@@ -871,6 +873,17 @@ export const settings = pgTable('settings', {
   orgAdoption: jsonb('org_adoption').$type<OrgAdoption | null>(),
   /** The empty roles in an approval path the admins were told of already (server/orgVacancies.ts). */
   orgVacantTold: jsonb('org_vacant_told').$type<string[]>().notNull().default([]),
+});
+
+/**
+ * When each outside service (Rahkaran, Active Directory, e-mail, …) last answered and last failed, for
+ * «اتصال‌ها» in the settings; kept here so a restart does not forget it.
+ */
+export const connectionChecks = pgTable('connection_checks', {
+  id: text('id').primaryKey(),
+  lastOkAt: timestamp('last_ok_at', { withTimezone: true }),
+  lastErrorAt: timestamp('last_error_at', { withTimezone: true }),
+  lastError: text('last_error').notNull().default(''),
 });
 
 // ——— «سازمان و نقش‌ها»: units, roles and who holds them (shared/org.ts, server/org.ts) ———
@@ -951,9 +964,19 @@ export const auditLog = pgTable(
     title: text('title').notNull(),
     /** What changed, in words. */
     detail: text('detail').notNull().default(''),
+    /** For a setting: its key in shared/settingsCentre.ts and its value before and after, so it can be put back. */
+    settingKey: text('setting_key'),
+    before: jsonb('before').$type<{ value: unknown }>(),
+    after: jsonb('after').$type<{ value: unknown }>(),
+    /** The entry this one took back. */
+    undoOf: integer('undo_of'),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   },
-  (t) => [index('audit_log_created_idx').on(t.createdAt), index('audit_log_entity_idx').on(t.entity, t.entityId)],
+  (t) => [
+    index('audit_log_created_idx').on(t.createdAt),
+    index('audit_log_entity_idx').on(t.entity, t.entityId),
+    index('audit_log_setting_idx').on(t.settingKey, t.id),
+  ],
 );
 
 /** The reports' summary of a Jalali month, made once at the start of the next month. */
