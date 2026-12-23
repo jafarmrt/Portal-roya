@@ -12,6 +12,7 @@ import {
   Image as ImageIcon,
   LayoutDashboard,
   ListOrdered,
+  Network,
   PartyPopper,
   Pencil,
   Plus,
@@ -41,6 +42,9 @@ import { DASHBOARD_LAYOUT } from '../../../shared/dashboard';
 import { FIRST_WEEK_EXTRA_LENGTH, FIRST_WEEK_EXTRA_MAX } from '../../../shared/firstWeek';
 import { FeatureSettings } from './FeatureSettings';
 import { KudosEmojiSettings } from './KudosEmojiSettings';
+import { OrgReviewPanel } from '../org/OrgReviewPanel';
+import { OrgRolesPanel } from '../org/OrgRolesPanel';
+import { UnitsPanel } from '../org/UnitsPanel';
 import { RolesEditor } from './RolesEditor';
 import { confirmDiscard, hasUnsavedChanges, useUnsavedChanges } from './unsavedChanges';
 
@@ -650,11 +654,12 @@ const ServerStatusCard: React.FC = () => {
   );
 };
 
-type SettingsTab = 'general' | 'access' | 'features' | 'lists' | 'server';
+type SettingsTab = 'general' | 'org' | 'access' | 'features' | 'lists' | 'server';
 
 /** The settings page's tabs; each opens at its own address, e.g. #admin/lists. */
 const TABS: { id: SettingsTab; label: string; hint: string; icon: React.ReactNode }[] = [
   { id: 'general', label: 'عمومی', hint: 'لوگوی شرکت و سالگرد تأسیس', icon: <Building2 className="w-4 h-4" /> },
+  { id: 'org', label: 'سازمان و نقش‌ها', hint: 'ساختار واحدها، نقش همکاران و فهرست بررسی', icon: <Network className="w-4 h-4" /> },
   { id: 'access', label: 'سطح‌های دسترسی', hint: 'سطح‌های دسترسی و مجوزها، دسترسی مهمان', icon: <ShieldCheck className="w-4 h-4" /> },
   { id: 'features', label: 'امکانات و داشبورد', hint: 'روشن و خاموش بخش‌ها، صندوق‌ها، کارت‌های داشبورد', icon: <ToggleRight className="w-4 h-4" /> },
   { id: 'lists', label: 'فهرست‌ها', hint: 'واحدها، محل‌های استقرار و دسته‌بندی‌ها', icon: <ListOrdered className="w-4 h-4" /> },
@@ -667,6 +672,9 @@ const isSettingsTab = (value: string | null): value is SettingsTab => TABS.some(
 const SEARCH_INDEX: { id: string; tab: SettingsTab; title: string; keywords: string }[] = [
   { id: 'logo', tab: 'general', title: 'لوگوی شرکت', keywords: 'لوگو آرم هدر سربرگ تصویر' },
   { id: 'founding', tab: 'general', title: 'سالگرد تأسیس شرکت', keywords: 'تاسیس سالگرد تبریک تولد شرکت' },
+  { id: 'org-review', tab: 'org', title: 'فهرست بررسی نقش‌ها', keywords: 'بررسی نقش بدون دارنده همکار بدون نقش واحد ناشناخته' },
+  { id: 'org-roles', tab: 'org', title: 'نقش‌های سازمانی', keywords: 'نقش سمت تأییدکننده تایید مدیر معاون کمیته فروشنده میز' },
+  { id: 'org-units', tab: 'org', title: 'ساختار واحدها', keywords: 'واحد معاونت شعبه چارت مدیر واحد' },
   { id: 'roles', tab: 'access', title: 'سطح‌های دسترسی و مجوزها', keywords: 'سطح دسترسی نقش مجوز ادمین خواننده صندوق ناشر محتوا همکار' },
   { id: 'guest', tab: 'access', title: 'دسترسی مهمان', keywords: 'مهمان بدون ورود عمومی دفتر تلفن' },
   { id: 'features', tab: 'features', title: 'امکانات پرتال', keywords: 'روشن خاموش پیش نمایش امکانات بخش نظرسنجی آموزش یادداشت چیدمان' },
@@ -765,6 +773,7 @@ const Panel: React.FC<{ id: string; wide?: boolean; children: React.ReactNode }>
 export const AdminSettingsModule: React.FC = () => {
   const { appSettings, can, isAdmin, focusId, setActiveTab } = usePortal();
   const [scrollTo, setScrollTo] = useState<string | null>(null);
+  const [openRole, setOpenRole] = useState<string | null>(null);
   const manage = can('settings.manage');
   // Someone who may change only part of the settings sees only the tabs for it.
   const visibleTabs = TABS.filter((t) => (t.id === 'access' ? isAdmin || manage : manage)).map((t) => t.id);
@@ -876,6 +885,13 @@ export const AdminSettingsModule: React.FC = () => {
             <>
               <Panel id="logo" wide><LogoSettings settings={appSettings} /></Panel>
               <Panel id="founding" wide><FoundingDaySettings settings={appSettings} /></Panel>
+            </>
+          )}
+          {tab === 'org' && (
+            <>
+              <Panel id="org-review" wide><OrgReviewPanel onOpenRole={setOpenRole} /></Panel>
+              <Panel id="org-roles" wide><OrgRolesPanel openRoleId={openRole} onClosed={() => setOpenRole(null)} /></Panel>
+              <Panel id="org-units" wide><UnitsPanel /></Panel>
             </>
           )}
           {tab === 'access' && (

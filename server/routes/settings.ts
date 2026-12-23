@@ -68,6 +68,9 @@ export function publicSettings(row: typeof settings.$inferSelect, viewer: Sessio
     recruitment: _recruitment,
     // Read by those who manage staff (GET /rahkaran/status).
     rahkaran: _rahkaran,
+    // What the review list and the admins' alert of «سازمان و نقش‌ها» keep (GET /org/review).
+    orgAdoption: _orgAdoption,
+    orgVacantTold: _orgVacantTold,
     ...rest
   } = row;
   const banner = rest.banner && new Date(rest.banner.expiresAt) > new Date() ? rest.banner : null;
