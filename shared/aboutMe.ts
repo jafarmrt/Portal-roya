@@ -4,12 +4,12 @@
  * Every question is optional; an empty answer is simply not shown.
  */
 export const ABOUT_ME_QUESTIONS = [
-  { key: 'freeTime', question: 'در وقت آزاد چه کاری را دوست دارید؟', placeholder: 'مثلاً کوه‌نوردی، آشپزی، عکاسی' },
-  { key: 'food', question: 'غذای محبوبتان؟', placeholder: 'مثلاً قورمه‌سبزی' },
-  { key: 'recommend', question: 'کتاب، فیلم یا پادکستی که به همکاران پیشنهاد می‌کنید؟', placeholder: '' },
-  { key: 'travel', question: 'جایی که دوست دارید دوباره به آن سفر کنید؟', placeholder: '' },
-  { key: 'teach', question: 'چیزی که با کمال میل به همکاران یاد می‌دهید؟', placeholder: 'مثلاً میان‌برهای اکسل' },
-  { key: 'funFact', question: 'یک چیز جالب دربارهٔ شما که کمتر کسی می‌داند؟', placeholder: '' },
+  { key: 'freeTime', short: 'وقت آزاد', question: 'در وقت آزاد چه کاری را دوست دارید؟', placeholder: 'مثلاً کوه‌نوردی، آشپزی، عکاسی' },
+  { key: 'food', short: 'غذای محبوب', question: 'غذای محبوبتان؟', placeholder: 'مثلاً قورمه‌سبزی' },
+  { key: 'recommend', short: 'پیشنهاد به همکاران', question: 'کتاب، فیلم یا پادکستی که به همکاران پیشنهاد می‌کنید؟', placeholder: '' },
+  { key: 'travel', short: 'سفر دوباره به', question: 'جایی که دوست دارید دوباره به آن سفر کنید؟', placeholder: '' },
+  { key: 'teach', short: 'با کمال میل یاد می‌دهد', question: 'چیزی که با کمال میل به همکاران یاد می‌دهید؟', placeholder: 'مثلاً میان‌برهای اکسل' },
+  { key: 'funFact', short: 'کمتر کسی می‌داند', question: 'یک چیز جالب دربارهٔ شما که کمتر کسی می‌داند؟', placeholder: '' },
 ] as const;
 
 export type AboutMeKey = (typeof ABOUT_ME_QUESTIONS)[number]['key'];
@@ -19,11 +19,11 @@ export const ABOUT_ME_KEYS = ABOUT_ME_QUESTIONS.map((q) => q.key) as [AboutMeKey
 export const ABOUT_ME_MAX = 120;
 
 /** The answers that are filled in, in the order of the questions. */
-export function aboutMeAnswers(about: AboutMe | null | undefined): { key: AboutMeKey; question: string; answer: string }[] {
+export function aboutMeAnswers(about: AboutMe | null | undefined): { key: AboutMeKey; question: string; short: string; answer: string }[] {
   if (!about) return [];
   return ABOUT_ME_QUESTIONS.flatMap((q) => {
     const answer = about[q.key]?.trim();
-    return answer ? [{ key: q.key, question: q.question, answer }] : [];
+    return answer ? [{ key: q.key, question: q.question, short: q.short, answer }] : [];
   });
 }
 

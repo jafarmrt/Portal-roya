@@ -176,7 +176,7 @@ describe('badges of an event in the profiles, approved by the administrator', ()
     const decide = (status: string, items: object[]) => admin.post(`/api/event_honors/${eventId}/decide`).send({ status, items });
     await decide('approved', [champion]).expect(200);
     const year = toPersianDigits(day(-1).slice(0, 4));
-    expect(await badges()).toEqual({ [ali.id]: [{ icon: '🏆', label: `قهرمان فیفا · شب یلدا ${year}`, recent: true }] });
+    expect(await badges()).toEqual({ [ali.id]: [{ kind: 'game', place: 1, label: 'قهرمان فیفا', event: `شب یلدا ${year}`, theme: 'yalda', recent: true }] });
     const told = async () => (await notes(ali.id)).filter((n) => n.title.includes('به پروفایل شما اضافه شد'));
     expect(await told()).toHaveLength(1);
 
@@ -206,7 +206,7 @@ describe('badges of an event in the profiles, approved by the administrator', ()
     const current = (await admin.get('/api/special_events/current').expect(200)).body as { event: { id: string }; competitions: unknown[] };
     expect(current.event.id).toBe(next.event.id);
     expect(current.competitions).toEqual([]);
-    expect((await badges())[ali.id]).toEqual([{ icon: '🏆', label: 'قهرمان فیفا · شب یلدا ۱۴۰۳', recent: false }]);
+    expect((await badges())[ali.id]).toEqual([{ kind: 'game', place: 1, label: 'قهرمان فیفا', event: 'شب یلدا ۱۴۰۳', theme: 'yalda', recent: false }]);
 
     const archive = (await admin.get(`/api/special_events/${eventId}/archive`).expect(200)).body as { view: { competitions: { champion: string | null }[]; me: Record<string, boolean> }; honors: Item[] };
     expect(archive.view.competitions[0].champion).toBeTruthy();

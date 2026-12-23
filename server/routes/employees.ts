@@ -588,6 +588,21 @@ employeesRouter.post(
   }),
 );
 
+employeesRouter.patch(
+  '/employees/:id/experiences/:expId',
+  route(async (req, res) => {
+    const viewer = currentUser(req);
+    assertSelfOrUserManager(viewer, req.params.id);
+    const exp = parse(experienceSchema, req.body);
+    const updated = await mutateProfile(req.params.id, (emp) => {
+      if (!emp.workExperiences.some((w) => w.id === req.params.expId)) throw new HttpError(404, 'این سابقه دیگر وجود ندارد.');
+      return { workExperiences: emp.workExperiences.map((w) => (w.id === req.params.expId ? { ...w, ...exp } : w)) };
+    });
+    broadcastChange('employees');
+    res.json(serializeEmployee(updated, viewer));
+  }),
+);
+
 employeesRouter.delete(
   '/employees/:id/experiences/:expId',
   route(async (req, res) => {
@@ -609,9 +624,11 @@ employeesRouter.post(
     const viewer = currentUser(req);
     assertSelfOrUserManager(viewer, req.params.id);
     const skill = parse(skillSchema, req.body);
-    const updated = await mutateProfile(req.params.id, (emp) => ({
-      skills: [...emp.skills, { id: newId('sk'), name: skill.name, category: skill.category || 'تخصصی', endorsedBy: [] }],
-    }));
+    const updated = await mutateProfile(req.params.id, (emp) => {
+      const same = emp.skills.some((s) => s.name.trim().toLowerCase() === skill.name.toLowerCase());
+      if (same) throw new HttpError(409, `مهارت «${skill.name}» از قبل در پروفایل هست.`);
+      return { skills: [...emp.skills, { id: newId('sk'), name: skill.name, category: skill.category || 'تخصصی', endorsedBy: [] }] };
+    });
     broadcastChange('employees');
     res.json(serializeEmployee(updated, viewer));
   }),

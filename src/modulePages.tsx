@@ -33,6 +33,7 @@ const FollowUpsPage = named(() => import('./components/crm/FollowUpsPage'), 'Fol
 const SalesPage = named(() => import('./components/sales/SalesPage'), 'SalesPage');
 const HrPage = named(() => import('./components/hr/HrPage'), 'HrPage');
 const MeetingsPage = named(() => import('./components/meetings/MeetingsPage'), 'MeetingsPage');
+const DeskPage = named(() => import('./components/desk/DeskPage'), 'DeskPage');
 const EventPage = named(() => import('./components/event/EventPage'), 'EventPage');
 const ThanksPage = named(() => import('./components/thanks/ThanksPage'), 'ThanksPage');
 const ProgrammePage = named(() => import('./components/thanks/ProgrammePage'), 'ProgrammePage');
@@ -46,6 +47,7 @@ export const MODULE_PAGES: Record<ModuleId, React.ComponentType> = {
   meetings: MeetingsPage,
   todos: TodosPage,
   calendar: CalendarModule,
+  desk: DeskPage,
   recruitment: RecruitmentPage,
   sales: SalesPage,
   followups: FollowUpsPage,

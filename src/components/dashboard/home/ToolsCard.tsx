@@ -10,8 +10,9 @@ import { HomeCard, type HomeStatus } from './HomeCard';
 const SHOWN = 8;
 const tile = 'w-full h-full flex items-center gap-2 min-h-12 px-3 py-2 bg-white border border-line rounded-2xl text-right text-xs font-bold text-ink hover:border-brand hover:text-brand-strong transition-colors';
 
-/** «واحد من» has a card of its own on the home page. */
-const useTools = () => useDeskLinks().filter((i) => i.link !== 'page:work/unit');
+/** These have a card of their own on the home page: «واحد من» and «درخواست‌های اداری من». */
+const ELSEWHERE = ['page:work/unit', 'page:hr/new-mission', 'page:hr/new-advance'];
+const useTools = () => useDeskLinks().filter((i) => !ELSEWHERE.includes(i.link));
 
 export const useToolsStatus = (): HomeStatus => (useTools().length > 0 ? 'filled' : 'none');
 
@@ -20,8 +21,9 @@ export const ToolsCard: React.FC = () => {
   const { setActiveTab } = usePortal();
   const items = useTools();
   if (items.length === 0) return null;
+  const shelf = items.find((i) => i.id === 'desk');
   return (
-    <HomeCard icon={<Store />} title={`ابزار ${deskLabel(items[0].desk)}`}>
+    <HomeCard icon={<Store />} title={`ابزار ${deskLabel(items[0].desk)}`} action={shelf && { label: 'میز من', onClick: () => setActiveTab('desk', shelf.desk) }}>
       <ul className="grid grid-cols-2 gap-2">
         {items.slice(0, SHOWN).map((i) => (
           <li key={i.link}>
@@ -32,9 +34,12 @@ export const ToolsCard: React.FC = () => {
                 <ExternalLink className="w-3 h-3 shrink-0 text-faint" />
               </a>
             ) : (
-              <button type="button" onClick={() => setActiveTab(i.id, i.focus)} title={i.hint} className={tile}>
+              <button type="button" onClick={() => setActiveTab(i.id, i.focus)} title={i.hint} className={`${tile} ${i.empty ? 'border-dashed text-muted' : ''}`}>
                 <span className="shrink-0 text-brand-strong">{i.icon}</span>
-                <span className="flex-1 min-w-0 line-clamp-2">{i.label}</span>
+                <span className="flex-1 min-w-0">
+                  <span className="block line-clamp-2">{i.label}</span>
+                  {i.id === 'desk' && <span className="block text-xs font-normal text-muted truncate">{i.hint}</span>}
+                </span>
               </button>
             )}
           </li>

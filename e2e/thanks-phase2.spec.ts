@@ -187,7 +187,7 @@ test.describe('«سپاس», phase 2: preference and entry points', () => {
 
     // Not in the profile until Parsa chooses to show them.
     await yasi.page.goto(`/#colleagues/${parsa.id}`);
-    await expect(yasi.page.getByRole('dialog').getByRole('heading', { name: 'پارسا قدردان' })).toBeVisible();
+    await expect(yasi.page.getByRole('article').getByRole('heading', { name: 'پارسا قدردان' })).toBeVisible();
     await expect(yasi.page.getByRole('list', { name: 'نشان‌های سپاس' })).toHaveCount(0);
     await badges.getByRole('checkbox', { name: /در پروفایلم نشان بده/ }).check();
     await expect(parsa.page.getByText('نشان‌هایتان در پروفایلتان دیده می‌شود.')).toBeVisible();
