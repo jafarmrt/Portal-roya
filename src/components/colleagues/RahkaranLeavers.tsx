@@ -5,6 +5,8 @@ import type { RahkaranHold } from '../../../shared/rahkaran';
 import { api, errorMessage } from '../../lib/api';
 import { formatDateTime, toPersianDigits } from '../../lib/jalali';
 import { secondaryButtonClass } from '../common/Modal';
+import { usePortal } from '../../context/PortalContext';
+import { DeactivateModal } from './OpenWorkPanel';
 import type { RahkaranStatus } from './RahkaranModal';
 
 type Missing = RahkaranStatus['missing'][number];
@@ -43,7 +45,10 @@ export const MissingColleagues: React.FC<{
   onUnlink: (employeeId: string) => void;
   busyId: string | null;
 }> = ({ status, onChange, onUnlink, busyId }) => {
+  const { employees } = usePortal();
   const [savingId, setSavingId] = useState<string | null>(null);
+  const [leavingId, setLeavingId] = useState<string | null>(null);
+  const leaving = employees.find((e) => e.id === leavingId);
   const hold = status.lastRun?.ok ? status.lastRun.hold : null;
 
   const run = async (id: string, message: string, job: () => Promise<RahkaranStatus>) => {
@@ -59,9 +64,9 @@ export const MissingColleagues: React.FC<{
   };
   const keep = (id: string, value: boolean) =>
     run(id, value ? 'فعال می‌ماند.' : 'دوباره مثل بقیه بررسی می‌شود.', async () => (await api.put<{ status: RahkaranStatus }>(`/api/rahkaran/keep-active/${id}`, { keep: value })).status);
-  const setActive = (id: string, isActive: boolean) =>
+  const setActive = (id: string, isActive: boolean, handoverTo?: string | null) =>
     run(id, isActive ? 'دوباره فعال شد و فعال می‌ماند.' : 'غیرفعال شد.', async () => {
-      await api.patch(`/api/employees/${id}`, { isActive });
+      await api.patch(`/api/employees/${id}`, { isActive, handoverTo });
       return api.get<RahkaranStatus>('/api/rahkaran/status');
     });
 
@@ -96,7 +101,7 @@ export const MissingColleagues: React.FC<{
                   </button>
                 )}
                 {m.isActive && m.outlook !== 'anew' && m.outlook !== 'admin' && (
-                  <button onClick={() => setActive(m.id, false)} disabled={busy} className={smallButton}>
+                  <button onClick={() => setLeavingId(m.id)} disabled={busy} className={smallButton}>
                     <UserX className="w-3.5 h-3.5" /> غیرفعال کن
                   </button>
                 )}
@@ -113,6 +118,7 @@ export const MissingColleagues: React.FC<{
           );
         })}
       </ul>
+      {leaving && <DeactivateModal user={leaving} onConfirm={(to) => setActive(leaving.id, false, to)} onClose={() => setLeavingId(null)} />}
     </div>
   );
 };

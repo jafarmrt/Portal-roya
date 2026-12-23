@@ -7,6 +7,7 @@ import type { BackupFile, ServerStatus } from '../../../types';
 import { SkeletonRows } from '../../common/Placeholder';
 import { secondaryButtonClass } from '../../common/Modal';
 import { buildNumber, WhatsNewModal } from '../../common/VersionInfo';
+import { OffsiteBackup } from './OffsiteBackup';
 import { Card } from './parts';
 
 const StatusRow: React.FC<{ label: string; children: React.ReactNode }> = ({ label, children }) => (
@@ -121,8 +122,9 @@ export const ServerStatusCard: React.FC = () => {
               {describeBackup(status.backups.uploads, 'دو هفتهٔ آخر نگه داشته می‌شود', 'اولین پشتیبان شب جمعه گرفته می‌شود')}
             </StatusRow>
           </dl>
+          <OffsiteBackup status={status} onChange={setStatus} />
           <p className="text-xs text-muted leading-relaxed">
-            پشتیبان‌ها در پوشهٔ <code dir="ltr" className="px-1 bg-surface rounded">{status.backups.dir}</code> روی همین سرور ذخیره می‌شوند. اگر دیسک سرور خراب شود پشتیبان‌ها هم از دست می‌روند؛ هر چند وقت یک بار این پوشه را روی کامپیوتر یا دیسک دیگری کپی کنید.
+            پشتیبان‌های روی سرور در پوشهٔ <code dir="ltr" className="px-1 bg-surface rounded">{status.backups.dir}</code> هستند.
           </p>
         </>
       )}

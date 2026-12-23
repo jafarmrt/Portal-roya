@@ -3,6 +3,7 @@ import moment from 'moment-jalaali';
 import mssql from 'mssql';
 import { isValidJalaliDate, toLatinDigits, toPersianDigits } from '../shared/jalali.js';
 import { ADMIN_ROLE_ID } from '../shared/permissions.js';
+import { openWorkText } from '../shared/openWork.js';
 import { BASELINE_DAYS, type RahkaranHold, type RahkaranSettings, rahkaranSettings } from '../shared/rahkaran.js';
 import { audit, auditSystem } from './audit.js';
 import type { Employee, SessionUser } from './auth.js';
@@ -14,6 +15,7 @@ import { broadcastChange } from './events.js';
 import { HttpError } from './http.js';
 import { normalizeLoginName } from './ldap.js';
 import { createNotifications } from './notify.js';
+import { openWorkOf } from './openWork.js';
 import { forgetPushDevices } from './push.js';
 import { idsWithPermission } from './roles.js';
 import { fullName } from './serializers.js';
@@ -379,8 +381,12 @@ const HOLD_TEXT: Record<RahkaranHold, string> = {
 
 /** Ends what a deactivated colleague had, and tells those who manage staff what the run found. */
 async function followUpMissing(actor: SessionUser | null, review: MissingReview, rules: RahkaranSettings, wasHeld: boolean) {
+  const leftOpen: string[] = [];
   for (const employee of review.deactivated) {
     await forgetPushDevices(employee.id);
+    // Read before the unit loses its head. Nobody is here to ask for a successor, so whoever manages staff is told.
+    const { items } = await openWorkOf(employee);
+    if (items.length > 0) leftOpen.push(`${fullName(employee)}: ${openWorkText(items, toPersianDigits)}`);
     await clearUnitHead(actor ?? SYNC_ACTOR, employee.id);
     // The rule did this, whoever pressed the button.
     await auditSystem(SYNC_ACTOR, {
@@ -393,6 +399,7 @@ async function followUpMissing(actor: SessionUser | null, review: MissingReview,
   }
   const parts = [
     review.deactivated.length > 0 ? `غیرفعال شد: ${nameList(review.deactivated)}.` : '',
+    leftOpen.length > 0 ? `نقش یا کار باز مانده و جانشین می‌خواهد. ${leftOpen.join('؛ ')}. در «ویرایش پروفایل» همان همکار، جانشین را تعیین کنید.` : '',
     review.noticed.length > 0
       ? `دیگر در فهرست راهکاران نیست و اگر برنگردد ${toPersianDigits(rules.graceDays)} روز دیگر غیرفعال می‌شود: ${nameList(review.noticed)}. اگر باید فعال بماند، در «راهکاران» گزینهٔ «فعال بماند» را بزنید.`
       : '',

@@ -1,3 +1,4 @@
+import type { OffsiteStatus } from '../shared/offsite';
 import type { AboutMe } from '../shared/aboutMe';
 import type { ReactionCount } from '../shared/reactions';
 import type { WishDesign, WishOccasion } from '../shared/celebrations';
@@ -903,6 +904,7 @@ export interface ServerStatus extends BuildInfo {
     database: BackupFile | null;
     uploads: BackupFile | null;
     lastError: { at: string; message: string } | null;
+    offsite: OffsiteStatus;
   };
   cleanup: { at: string; removed: number; freedBytes: number } | null;
 }

@@ -201,7 +201,7 @@ function pathOf(r: PathRow): Shape {
     },
   };
 }
-const shapeOf = (r: RequestRow): OnItsWay => ({ ...pathOf(r), status: r.status, steps: r.steps, stepIndex: r.stepIndex, signatures: r.signatures });
+export const shapeOf = (r: RequestRow): OnItsWay => ({ ...pathOf(r), status: r.status, steps: r.steps, stepIndex: r.stepIndex, signatures: r.signatures });
 
 const defOf = (access: Pick<Access, 'forms'>, r: Pick<RequestRow, 'form' | 'formVersion'>) => access.forms.of(r);
 const currentStep = (access: Pick<Access, 'forms'>, r: RequestRow) => currentDef(access, r);

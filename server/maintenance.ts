@@ -17,6 +17,7 @@ import { buildInfo } from './version.js';
 import { ADMIN_ROLE_ID } from '../shared/permissions.js';
 import { clearStaleDrafts, purgeExpiredCandidates } from './recruitmentRetention.js';
 import { cleanOrphanMeetingFiles } from './meetingFiles.js';
+import { copyOffsite, offsiteBusy, offsiteDue, offsiteStatus, testRestore } from './offsite.js';
 
 // Housekeeping for a server with little disk: nightly backups, removal of uploads nothing uses
 // any more, and a warning to admins before the disk fills up.
@@ -50,8 +51,9 @@ const state: {
   lastBackupError: { at: string; message: string } | null;
   lastBackupErrorDay: string | null;
   lastDiskAlertDay: string | null;
+  lastOffsiteAlertDay: string | null;
   lastRunAt: number;
-} = { lastCleanup: null, lastCleanupDay: null, lastBackupError: null, lastBackupErrorDay: null, lastDiskAlertDay: null, lastRunAt: 0 };
+} = { lastCleanup: null, lastCleanupDay: null, lastBackupError: null, lastBackupErrorDay: null, lastDiskAlertDay: null, lastOffsiteAlertDay: null, lastRunAt: 0 };
 
 /** The server's local calendar day, e.g. '2026-10-27'. */
 const dayKey = (d: Date) =>
@@ -219,6 +221,30 @@ export async function checkDiskSpace(now = new Date()) {
   return true;
 }
 
+/** Tonight's copy outside the server, and the restore test when it is due; admins hear of a failure once a day. */
+export async function runOffsite(now = new Date()) {
+  if (offsiteBusy()) return;
+  const due = await offsiteDue(now);
+  let title = 'کپی پشتیبان به بیرون از سرور انجام نشد';
+  try {
+    if (due.copy) await copyOffsite(await backupDatabase(config.backupDir, now), now);
+    title = 'آزمون بازیابی پشتیبان ناموفق بود';
+    if (due.test) await testRestore(now, config.offsite, config.backupDir, LOW_DISK_BYTES);
+  } catch (err) {
+    const message = err instanceof Error ? err.message : String(err);
+    console.error('Off-site backup failed:', message);
+    if (state.lastOffsiteAlertDay === dayKey(now)) return;
+    state.lastOffsiteAlertDay = dayKey(now);
+    await notifyAdmins(title, message.slice(0, 500)).catch(() => undefined);
+  }
+}
+
+/** «همین حالا»: the same, asked for on the server page; the page follows it through the status. */
+export async function offsiteNow(what: 'copy' | 'test') {
+  if (what === 'copy') await copyOffsite(await backupDatabase());
+  else await testRestore(new Date(), config.offsite, config.backupDir, LOW_DISK_BYTES);
+}
+
 /**
  * The nightly jobs. Safe to call every minute: it does work at most once an hour, and each job
  * runs once per day (a failed backup is tried again an hour later).
@@ -251,6 +277,8 @@ export async function runNightlyMaintenance(now = new Date()) {
       await notifyAdmins('پشتیبان‌گیری شبانهٔ پرتال انجام نشد', message).catch(() => undefined);
     }
   }
+  // Without tonight's dump there is nothing to send, and that failure has been told already.
+  if (!state.lastBackupError) await runOffsite(now).catch((err) => console.error('Off-site backup failed:', err));
   await checkDiskSpace(now).catch(() => undefined);
 }
 
@@ -263,11 +291,12 @@ async function latest(dir: string, pattern: RegExp) {
 
 /** What the "server status" card in the settings shows. */
 export async function serverStatus() {
-  const [disk, uploads, database, uploadsBackup] = await Promise.all([
+  const [disk, uploads, database, uploadsBackup, offsite] = await Promise.all([
     diskSpace(config.uploadDir),
     folderSize(config.uploadDir),
     latest(config.backupDir, NIGHTLY_DB),
     latest(config.backupDir, WEEKLY_UPLOADS),
+    offsiteStatus(),
   ]);
   return {
     ...buildInfo(),
@@ -279,6 +308,7 @@ export async function serverStatus() {
       database,
       uploads: uploadsBackup,
       lastError: state.lastBackupError,
+      offsite,
     },
     cleanup: state.lastCleanup,
   };

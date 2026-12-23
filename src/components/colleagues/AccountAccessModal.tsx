@@ -3,6 +3,7 @@ import { Check, CheckCircle2, Copy, KeyRound, ShieldOff } from 'lucide-react';
 import { usePortal, type AccountInput, type SignInMethod } from '../../context/PortalContext';
 import type { UserProfile } from '../../types';
 import { inputClass, labelClass, Modal, primaryButtonClass, secondaryButtonClass } from '../common/Modal';
+import { OpenWorkPanel, useOpenWork } from './OpenWorkPanel';
 import { RoleHint, RoleSelect } from './RoleSelect';
 
 /** Shows a one-time password so the manager can hand it to the colleague. */
@@ -105,6 +106,7 @@ export const AccountAccessModal: React.FC<{ user: UserProfile; onClose: () => vo
     signIn: directoryLogin ? 'ldap' : 'local',
   });
   const [busy, setBusy] = useState(false);
+  const openWork = useOpenWork(user.id, user.hasAccount, true);
   const [done, setDone] = useState<{ temporaryPassword: string | null } | null>(null);
   const name = `${user.firstName} ${user.lastName}`;
 
@@ -119,7 +121,7 @@ export const AccountAccessModal: React.FC<{ user: UserProfile; onClose: () => vo
   if (user.hasAccount) {
     const revoke = async () => {
       setBusy(true);
-      const ok = await revokeAccess(user.id);
+      const ok = await revokeAccess(user.id, openWork.value);
       setBusy(false);
       if (ok) onClose();
     };
@@ -133,7 +135,7 @@ export const AccountAccessModal: React.FC<{ user: UserProfile; onClose: () => vo
         footer={
           <>
             <button type="button" onClick={onClose} className={secondaryButtonClass}>انصراف</button>
-            <button type="button" onClick={revoke} disabled={busy} className={primaryButtonClass}>
+            <button type="button" onClick={revoke} disabled={busy || openWork.value === undefined} className={primaryButtonClass}>
               <ShieldOff className="w-4 h-4" /> {busy ? 'در حال انجام...' : 'برداشتن حساب'}
             </button>
           </>
@@ -143,6 +145,7 @@ export const AccountAccessModal: React.FC<{ user: UserProfile; onClose: () => vo
           <p>{name} دیگر نمی‌تواند وارد پرتال شود و اعلانی دریافت نمی‌کند، ولی در دفتر تلفن، چارت سازمانی و کارت‌های تولد باقی می‌ماند.</p>
           <p>سطح دسترسی او به «همکار» برمی‌گردد. نام کاربری <code dir="ltr">{user.username}</code> نگه داشته می‌شود تا اگر بعداً دوباره حساب ساختید همان باشد.</p>
           <p className="text-muted">اگر همکار از شرکت رفته است، به جای این کار او را در ویرایش پروفایل غیرفعال کنید تا همه‌جا پنهان شود.</p>
+          <OpenWorkPanel user={user} state={openWork} />
         </div>
       </Modal>
     );

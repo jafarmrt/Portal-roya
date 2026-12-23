@@ -114,7 +114,7 @@ export const SETTINGS_PAGES = [
   { id: 'rahkaran', group: 'connections', label: 'راهکاران', hint: 'غیرفعال کردن همکارانی که در راهکاران نیستند', needs: ['users.manage'] },
   { id: 'systems', group: 'connections', label: 'سامانه‌ها', hint: 'لینک سامانه‌های سازمانی', needs: ['systems.manage'] },
 
-  { id: 'server', group: 'server', label: 'وضعیت سرور', hint: 'نسخه، دیسک و پشتیبان‌ها', keywords: 'پشتیبان بکاپ دیسک فضا نسخه بیلد', needs: ['settings.manage'] },
+  { id: 'server', group: 'server', label: 'وضعیت سرور', hint: 'نسخه، دیسک و پشتیبان‌ها', keywords: 'پشتیبان بکاپ بیرونی رمز بازیابی دیسک فضا نسخه بیلد', needs: ['settings.manage'] },
   { id: 'jobs', group: 'server', label: 'کارهای زمان‌بندی‌شده', hint: 'کارهایی که پرتال خودش انجام می‌دهد و آخرین اجرای آن‌ها', keywords: 'زمان‌بندی خودکار کرون یادآوری همگام‌سازی', needs: ['settings.manage'] },
   { id: 'errors', group: 'server', label: 'خطاها', hint: 'خطاهای سرور از آخرین روشن شدن', keywords: 'خطا لاگ مشکل', needs: ['settings.manage'] },
 ] as const satisfies readonly SettingsPageInfo[];
