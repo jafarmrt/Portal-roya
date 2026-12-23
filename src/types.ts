@@ -2,6 +2,7 @@ import type { AboutMe } from '../shared/aboutMe';
 import type { ReactionCount } from '../shared/reactions';
 import type { WishDesign, WishOccasion } from '../shared/celebrations';
 import type { FeatureKey } from '../shared/features';
+import type { ModuleId } from '../shared/modules';
 import type { SuggestionBoxNames } from '../shared/suggestions';
 import type { Permission } from '../shared/permissions';
 import type { TaskStatus } from '../shared/tasks';
@@ -672,34 +673,8 @@ export interface DepartmentPage {
   updatedAt: string;
 }
 
-export type ActiveTab =
-  | 'dashboard'
-  | 'polls'
-  | 'colleagues'
-  | 'orgchart'
-  | 'departments'
-  | 'search'
-  | 'news'
-  | 'documents'
-  | 'guides'
-  | 'training'
-  | 'calendar'
-  | 'notifications'
-  | 'systems'
-  | 'reports'
-  | 'people'
-  | 'admin'
-  | 'audit'
-  | 'suggestions'
-  | 'todos'
-  | 'tasks'
-  | 'thanks'
-  | 'thanks-admin'
-  | 'day-admin'
-  | 'event'
-  | 'recruitment'
-  | 'hr'
-  | 'meetings';
+/** A page of the portal (shared/modules.ts). */
+export type ActiveTab = ModuleId;
 
 export interface SearchResultItem {
   id: string;

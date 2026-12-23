@@ -8,6 +8,7 @@ import { ApiError, api, errorMessage, setUnauthorizedHandler } from '../lib/api'
 import { buildSearchResults } from '../lib/search';
 import { systemLink } from '../../shared/systemLinks';
 import { type FeatureKey, featureOfTab } from '../../shared/features';
+import { isModuleId } from '../../shared/modules';
 import type { TodoStep } from '../../shared/todos';
 import type { TaskAnswer } from '../../shared/tasks';
 import { hasEvent, type SpecialEventPayload } from '../components/event/types';
@@ -367,11 +368,6 @@ const NO_TASKS: TaskLists = { mine: [], given: [], recipients: null };
 
 const PortalContext = createContext<PortalContextType | undefined>(undefined);
 
-const VALID_TABS: ActiveTab[] = [
-  'dashboard', 'polls', 'colleagues', 'orgchart', 'departments', 'search', 'news', 'documents', 'guides',
-  'training', 'calendar', 'notifications', 'systems', 'reports', 'people', 'admin', 'audit', 'suggestions', 'todos', 'tasks', 'thanks', 'thanks-admin', 'day-admin', 'event', 'recruitment', 'hr', 'meetings',
-];
-
 /** Ids in the address are encoded, since a department's page is named by the department. */
 function decodeId(id: string | undefined) {
   if (!id) return null;
@@ -384,7 +380,7 @@ function decodeId(id: string | undefined) {
 
 function readHash(): { tab: ActiveTab; id: string | null } {
   const [tab, id] = window.location.hash.replace(/^#/, '').split('/');
-  return VALID_TABS.includes(tab as ActiveTab) ? { tab: tab as ActiveTab, id: decodeId(id) } : { tab: 'dashboard', id: null };
+  return isModuleId(tab) ? { tab, id: decodeId(id) } : { tab: 'dashboard', id: null };
 }
 
 export const DEFAULT_LOGIN_REASON = 'برای ثبت نظر، رأی، تبریک و سایر تعامل‌ها وارد حساب کاربری خود شوید.';
