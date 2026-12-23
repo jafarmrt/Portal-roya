@@ -72,6 +72,7 @@ const RAHKARAN = {
   encrypt: true,
   trustServerCertificate: true,
   syncHour: 4,
+  salesViews: [] as string[],
   timeoutMs: 15000,
 };
 

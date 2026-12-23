@@ -32,6 +32,7 @@ import { announceNews, processAckDeadlines } from './routes/news.js';
 import { processMonthlySummary } from './reports.js';
 import { processDayStartReminders } from './dayWeek.js';
 import { processRahkaranSync } from './rahkaran.js';
+import { processSalesSync } from './sales/sync.js';
 import { deliverDueRecognitions, markRecognitionStarts, processRecognitionReminders } from './recognition.js';
 import { processVacancies } from './orgVacancies.js';
 import { fullName } from './serializers.js';
@@ -158,6 +159,7 @@ export async function announceFoundingDay(now = new Date()) {
 const JOBS: Job[] = [
   { id: 'maintenance', label: 'پشتیبان شبانه و پاک‌سازی', when: 'هر شب', run: () => runNightlyMaintenance() },
   { id: 'rahkaran', label: 'همگام‌سازی همکاران با راهکاران', when: 'هر شب', run: () => processRahkaranSync() },
+  { id: 'sales', label: 'خواندن تارگت و فروش از راهکاران', when: 'هر شب، و در طول روز طبق «تارگت فروش»', run: () => processSalesSync() },
   { id: 'news', label: 'انتشار خبرهای زمان‌بندی‌شده', when: 'هر دقیقه', run: () => publishDueNews() },
   { id: 'newsAck', label: 'یادآوری تأیید بخشنامه‌ها', when: 'هر دقیقه', run: () => processAckDeadlines() },
   { id: 'notices', label: 'نمایش آگهی‌های زمان‌بندی‌شده', when: 'هر دقیقه', run: () => startDueNotices() },

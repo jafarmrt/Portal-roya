@@ -12,6 +12,7 @@ import { toPersianDigits } from '../shared/jalali.js';
 
 export const CONNECTIONS = [
   { id: 'rahkaran', label: 'راهکاران', use: 'نام، تاریخ استخدام و کد پرسنلی همکاران از راهکاران خوانده می‌شود (فقط خواندن).', setup: 'RAHKARAN_SQL_SERVER' },
+  { id: 'sales', label: 'تارگت و فروش راهکاران', use: 'تارگت ماهانه، فروش روزانه و اعضای واحدهای فروش از ویوهای راهکاران خوانده می‌شود (فقط خواندن).', setup: 'RAHKARAN_SALES_VIEWS' },
   { id: 'directory', label: 'حساب شبکه (اکتیو دایرکتوری)', use: 'همکاران با نام کاربری و رمز ویندوز وارد پرتال می‌شوند.', setup: 'LDAP_URL' },
   { id: 'mail', label: 'ایمیل', use: 'اعلان‌هایی که ایمیل هم می‌شوند با سرور ایمیل شرکت فرستاده می‌شوند.', setup: 'SMTP_HOST' },
   { id: 'push', label: 'اعلان روی گوشی و رایانه', use: 'اعلان‌ها با سرویس مرورگر به گوشی همکاران می‌رسند؛ سرور باید به اینترنت راه داشته باشد.', setup: '' },
@@ -76,6 +77,8 @@ function targetOf(id: ConnectionId): string | null {
   switch (id) {
     case 'rahkaran':
       return config.rahkaran && `${config.rahkaran.server}${config.rahkaran.instance ? `\\${config.rahkaran.instance}` : ''} · ${config.rahkaran.view}`;
+    case 'sales':
+      return config.rahkaran && config.rahkaran.salesViews.length > 0 ? `${config.rahkaran.server} · ${config.rahkaran.salesViews.join('، ')}` : null;
     case 'directory':
       return config.ldap && config.ldap.url;
     case 'mail':
@@ -129,6 +132,13 @@ async function tryConnection(id: ConnectionId): Promise<string> {
       const rows = await readRahkaranRows();
       if (rows.length === 0) throw new Error('The view has no rows');
       return `${toPersianDigits(rows.length)} ردیف خوانده شد.`;
+    }
+    case 'sales': {
+      const { readSalesViews } = await import('./sales/views.js');
+      const { targets, daily, members, skipped } = await readSalesViews();
+      if (targets.length + daily.length === 0) throw new Error('The views have no rows');
+      const bad = skipped ? ` ${toPersianDigits(skipped)} ردیف ناقص بود و کنار گذاشته شد.` : '';
+      return `${toPersianDigits(targets.length)} تارگت، ${toPersianDigits(daily.length)} روزفروش و ${toPersianDigits(members.length)} عضویت خوانده شد.${bad}`;
     }
     case 'directory': {
       const { pingDirectory } = await import('./ldap.js');
