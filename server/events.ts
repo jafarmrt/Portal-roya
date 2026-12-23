@@ -100,7 +100,14 @@ function sendChange(resource: ResourceName) {
   for (const client of clients) send(client.res, 'changed', { resource });
 }
 
+const changeListeners = new Set<(resource: ResourceName) => void>();
+/** Called at once whenever something changed, before the open pages are told (server/uploadAccess.ts listens). */
+export function onChange(listener: (resource: ResourceName) => void) {
+  changeListeners.add(listener);
+}
+
 export function broadcastChange(resource: ResourceName) {
+  for (const listener of changeListeners) listener(resource);
   if (queued.has(resource)) return;
   const wait = (lastSent.get(resource) ?? 0) + (SLOW_COALESCE_MS[resource] ?? COALESCE_MS) - Date.now();
   if (wait <= 0) {
