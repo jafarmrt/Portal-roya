@@ -2,6 +2,7 @@ import { devices, expect, test, type Browser, type BrowserContextOptions, type P
 import moment from 'moment-jalaali';
 import { previousWeek } from '../shared/dayWeek';
 import { MOOD_REPLIES } from '../shared/mood';
+import { withOldHome } from './menu';
 
 // «شروع روز»: five faces inside the red welcome, one tap, and then a small button with the day's mood.
 // Nothing opens by itself: the reasons, the day's question, how the organisation is today («حال‌وهوای ما»,
@@ -80,6 +81,7 @@ test.describe('with real answers to the day’s mood', () => {
       const first = await colleague(browser, 'day.first', 'نگار');
       others.push(first);
       const page = first.page;
+      await withOldHome(page);
       await page.goto('/#dashboard');
 
       // Unanswered: the faces are inside the welcome, above everything else.
@@ -443,6 +445,7 @@ test.describe('«جمع‌بندی روز» و «هفتهٔ من»', () => {
     const page = who.page;
     // Nothing happened last week for a colleague made a moment ago: no card, and the week is not asked about again.
     const empty = page.waitForResponse((res) => res.url().endsWith('/api/moods/week'));
+    await withOldHome(page);
     await page.goto('/#dashboard');
     expect(await (await empty).json()).toEqual({ week: null });
     await expect(card(page)).toBeVisible();

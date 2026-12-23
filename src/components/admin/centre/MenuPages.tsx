@@ -1,17 +1,19 @@
 import React, { useEffect, useState } from 'react';
-import { Megaphone } from 'lucide-react';
+import { Megaphone, RotateCcw } from 'lucide-react';
 import { DASHBOARD_LAYOUT, dashboardOrder } from '../../../../shared/dashboard';
 import { type FeatureKey, FEATURE_STATES, type FeatureState, introCardsAllowed } from '../../../../shared/features';
 import { ADMIN_ROLE_ID } from '../../../../shared/permissions';
-import { fieldsOf } from '../../../../shared/settingsCentre';
+import { cleanCards, DEFAULT_LAYOUTS, EVERYONE, HOME_CARDS, HOME_ROWS, type HomeCardId, LAYOUT_OWNERS, roleLayout } from '../../../../shared/homeCards';
+import { fieldsOf, sameSetting } from '../../../../shared/settingsCentre';
 import { usePortal } from '../../../context/PortalContext';
 import { api } from '../../../lib/api';
-import { tabOn } from '../../../lib/features';
+import { featureOn, tabOn } from '../../../lib/features';
 import { formatDate } from '../../../lib/jalali';
 import { FileUpload, IMAGE_ACCEPT } from '../../common/FileUpload';
-import { Modal, primaryButtonClass, secondaryButtonClass } from '../../common/Modal';
+import { inputClass, Modal, primaryButtonClass, secondaryButtonClass } from '../../common/Modal';
 import { DASHBOARD_CARDS } from '../../dashboard/dashboardCards';
 import { DashboardOrderList } from '../../dashboard/DashboardLayoutModal';
+import { HomeCardList } from '../../dashboard/home/HomeCardList';
 import { DayThemePreview } from '../DayThemePreview';
 import { Card, chipClass, PageLinks, Setting, SettingFrame, SettingNote } from './parts';
 import { type LaunchChoices, useCentre, useSetting } from './store';
@@ -207,18 +209,116 @@ export const PilotPage: React.FC = () => {
   );
 };
 
-/** Which cards everyone sees on the dashboard, and their order for those who have not arranged their own. */
-export const DashboardPage: React.FC<{ first?: 'cards' | 'order' }> = ({ first = 'cards' }) => {
-  const { value: cards, set: setCards } = useSetting<Record<string, boolean>>('portal.dashboardCards');
-  const { value: order, set: setOrder } = useSetting<string[]>('portal.dashboardDefaultOrder');
-  const [tab, setTab] = useState<'cards' | 'order'>(first);
-  const builtIn = dashboardOrder([]).join('|');
+type DashboardTab = 'roles' | 'cards' | 'order';
+
+/** The home page of each desk (and of a role that differs from its desk), the cards nobody can hide, and the length of the page. */
+const RoleHomes: React.FC = () => {
+  const { org, appSettings } = usePortal();
+  const { value: layouts, set } = useSetting<Record<string, HomeCardId[]>>('portal.homeLayouts');
+  const { value: fixed, set: setFixed } = useSetting<HomeCardId[]>('portal.homeFixed');
+  const { value: rows } = useSetting<number | null>('portal.homeRows');
+  const [key, setKey] = useState('sales');
+  const deskOf = (id: string) => org.roles.find((r) => roleLayout(r.id) === id)?.desk || EVERYONE;
+  const own = org.roles.filter((r) => layouts[roleLayout(r.id)]);
+  const free = org.roles.filter((r) => r.kind === 'job' && !layouts[roleLayout(r.id)]);
+  const cards = layouts[key] ?? layouts[deskOf(key)] ?? DEFAULT_LAYOUTS[EVERYONE];
+  const shown = cleanCards([...fixed.filter((id) => !cards.includes(id)), ...cards]);
+  const isRole = key.startsWith('role:');
+  const start = isRole ? layouts[deskOf(key)] : DEFAULT_LAYOUTS[key];
   return (
     <>
-      <div className="flex gap-1.5" role="group" aria-label="کارت‌های داشبورد">
-        <button type="button" aria-pressed={tab === 'cards'} onClick={() => setTab('cards')} className={chipClass(tab === 'cards')}>کدام کارت‌ها</button>
-        <button type="button" aria-pressed={tab === 'order'} onClick={() => setTab('order')} className={chipClass(tab === 'order')}>به چه ترتیبی</button>
+      {!featureOn(appSettings, 'roleHome') && (
+        <p className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-900">«داشبورد نقش‌ها و میز فروش» در «بخش‌های پرتال» خاموش است؛ تا روشن نشود، همه داشبورد قبلی را می‌بینند.</p>
+      )}
+      <Card id="settings-portal.homeLayouts" title="خانهٔ هر نقش" hint="هر همکار خانهٔ میز نقش خودش را می‌بیند و می‌تواند برای خودش کارت‌ها را جابه‌جا، پنهان یا اضافه کند. کارتی که برای کسی چیزی ندارد، برایش دیده نمی‌شود.">
+        <div className="flex flex-wrap gap-1.5" role="group" aria-label="چیدمان کدام نقش">
+          {[...LAYOUT_OWNERS, ...own.map((r) => ({ id: roleLayout(r.id), label: r.name }))].map((o) => (
+            <button key={o.id} type="button" aria-pressed={key === o.id} onClick={() => setKey(o.id)} className={chipClass(key === o.id)}>
+              {o.label}
+            </button>
+          ))}
+          <select
+            aria-label="چیدمان جدا برای یک نقش"
+            value=""
+            onChange={(e) => {
+              const id = roleLayout(e.target.value);
+              set({ ...layouts, [id]: layouts[deskOf(id)] ?? DEFAULT_LAYOUTS[EVERYONE] });
+              setKey(id);
+            }}
+            className={`${inputClass} !w-auto !py-1.5 text-xs`}
+          >
+            <option value="">چیدمان جدا برای یک نقش…</option>
+            {free.map((r) => (
+              <option key={r.id} value={r.id}>{r.name}</option>
+            ))}
+          </select>
+        </div>
+        <HomeCardList
+          key={key}
+          shown={shown}
+          others={HOME_CARDS.map((c) => c.id).filter((id) => !shown.includes(id))}
+          fixed={fixed}
+          rows={rows ?? HOME_ROWS.default}
+          removeLabel="برداشتن"
+          onChange={(next) => set({ ...layouts, [key]: next })}
+        />
+        <div className="flex flex-wrap gap-x-4 gap-y-1">
+          {start && !sameSetting(cards, start) && (
+            <button type="button" onClick={() => set({ ...layouts, [key]: start })} className="inline-flex items-center gap-1.5 min-h-9 text-xs font-bold text-muted hover:text-ink">
+              <RotateCcw className="w-3.5 h-3.5" /> {isRole ? 'مثل میزِ همین نقش' : 'بازگشت این میز به پیش‌فرض'}
+            </button>
+          )}
+          {isRole && (
+            <button
+              type="button"
+              onClick={() => {
+                const { [key]: _gone, ...rest } = layouts;
+                set(rest);
+                setKey(deskOf(key));
+              }}
+              className="inline-flex items-center gap-1.5 min-h-9 text-xs font-bold text-danger-700 hover:underline"
+            >
+              برداشتن چیدمان جدای این نقش
+            </button>
+          )}
+        </div>
+        <SettingNote settingKey="portal.homeLayouts" />
+      </Card>
+      <Card title="برای همهٔ نقش‌ها">
+        <SettingFrame settingKey="portal.homeFixed">
+          <div className="flex flex-wrap gap-1.5">
+            {HOME_CARDS.map(({ id, label }) => (
+              <button key={id} type="button" aria-pressed={fixed.includes(id)} onClick={() => setFixed(cleanCards(fixed.includes(id) ? fixed.filter((x) => x !== id) : [...fixed, id]))} className={chipClass(fixed.includes(id))}>
+                {label}
+              </button>
+            ))}
+          </div>
+        </SettingFrame>
+        <Setting settingKey="portal.homeRows" />
+      </Card>
+    </>
+  );
+};
+
+/** The home page of every role, which cards are switched on at all, and the order of the older dashboard. */
+export const DashboardPage: React.FC<{ first?: DashboardTab }> = ({ first = 'roles' }) => {
+  const { value: cards, set: setCards } = useSetting<Record<string, boolean>>('portal.dashboardCards');
+  const { value: order, set: setOrder } = useSetting<string[]>('portal.dashboardDefaultOrder');
+  const [tab, setTab] = useState<DashboardTab>(first);
+  const builtIn = dashboardOrder([]).join('|');
+  const tabs: { id: DashboardTab; label: string }[] = [
+    { id: 'roles', label: 'خانهٔ هر نقش' },
+    { id: 'cards', label: 'کدام کارت‌ها' },
+    { id: 'order', label: 'ترتیب داشبورد قبلی' },
+  ];
+  return (
+    <>
+      <div className="flex flex-wrap gap-1.5" role="group" aria-label="کارت‌های داشبورد">
+        {tabs.map((t) => (
+          <button key={t.id} type="button" aria-pressed={tab === t.id} onClick={() => setTab(t.id)} className={chipClass(tab === t.id)}>{t.label}</button>
+        ))}
       </div>
+      {tab === 'roles' && <RoleHomes />}
       {tab === 'cards' && (
         <Card id="settings-portal.dashboardCards" title="کارت‌های داشبورد" hint="کارت‌های خاموش برای هیچ‌کس نمایش داده نمی‌شوند. «آخرین اخبار» همیشه روشن است.">
           <div className="grid grid-cols-1 md:grid-cols-2 gap-2">

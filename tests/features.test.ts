@@ -44,7 +44,8 @@ describe('switching parts of the portal off until they are introduced', () => {
     // «جذب و استخدام» starts in preview, and even when on only managers see it (tests/recruitment.test.ts).
     // «اداری و منابع انسانی» starts in preview too, for HR to try with a few colleagues (tests/hr.test.ts).
     // «صورت‌جلسات» starts in preview, for the person in charge to bring in the old files first (tests/meetings.test.ts).
-    const notOn = ['dayStart', 'myWork', 'tasks', 'meetings', 'pushNotifications', 'recognition', 'recruitment', 'hrServices'];
+    // «داشبورد نقش‌ها» starts in preview, for the salespeople of the pilot group first (tests/homeCards.test.ts).
+    const notOn = ['dayStart', 'myWork', 'roleHome', 'tasks', 'meetings', 'pushNotifications', 'recognition', 'recruitment', 'hrServices'];
     expect(FEATURES.filter((f) => f.defaultState !== 'on').map((f) => f.key)).toEqual(notOn);
     expect(Object.keys(settings.features).sort()).toEqual(FEATURES.map((f) => f.key).filter((k) => !notOn.includes(k)).sort());
     expect(Object.values(settings.features).every((s) => s === 'on')).toBe(true);

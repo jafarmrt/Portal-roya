@@ -1,4 +1,5 @@
 import { expect, test, type Browser } from '@playwright/test';
+import { withAllCards, withOldHome } from './menu';
 
 const asRole = async (browser: Browser, role: 'admin' | 'employee') => {
   const context = await browser.newContext({ storageState: `e2e/.auth/${role}.json` });
@@ -14,6 +15,7 @@ test.describe('online colleagues and ready-made emoji', () => {
     const admin = await asRole(browser, 'admin');
     const sara = await asRole(browser, 'employee');
     await admin.page.goto('/#dashboard');
+    await withOldHome(sara.page);
     await sara.page.goto('/#dashboard');
 
     const card = sara.page.getByRole('region', { name: /همکار آنلاین/ });
@@ -68,6 +70,7 @@ test.describe('online colleagues and ready-made emoji', () => {
     await minaPage.goto('/#dashboard');
 
     const page = admin.page;
+    await withAllCards(page);
     await page.goto('/#dashboard');
     const card = page.getByRole('region', { name: /همکار آنلاین/ });
     const photo = card.getByRole('button', { name: /^مینا حاضر،/ });
@@ -112,6 +115,7 @@ test.describe('online colleagues and ready-made emoji', () => {
     const admin = await asRole(browser, 'admin');
     const sara = await browser.newContext({ storageState: 'e2e/.auth/employee.json', ...test.info().project.use });
     const page = await sara.newPage();
+    await withAllCards(page);
     await admin.page.goto('/#dashboard');
     await page.goto('/#dashboard');
     const card = page.getByRole('region', { name: /همکار آنلاین/ });

@@ -20,6 +20,13 @@ interface Step {
   action?: { label: string; run: () => void };
 }
 
+/** Whether the list is open for this person: a new colleague who has not closed it. */
+export function useFirstWeek(): boolean {
+  const { currentUser, newColleagues, appSettings, featureOn } = usePortal();
+  if (!currentUser || !appSettings || !featureOn('firstWeek')) return false;
+  return inFirstWeeks(newColleagues.find((nc) => nc.userId === currentUser.id)?.createdAt) && !appSettings.firstWeekDone?.includes(FIRST_WEEK_CLOSED);
+}
+
 /**
  * «هفتهٔ اول من»: what helps a new colleague in their first days, as a short list on their own
  * dashboard. Some steps tick themselves (a complete card, the circulars read); the others are ticked
@@ -27,15 +34,13 @@ interface Step {
  * days after the colleague was introduced as a new colleague, until they finish or close it.
  */
 export const FirstWeekCard: React.FC = () => {
-  const { currentUser, newColleagues, news, employees, departmentPages, appSettings, featureOn, setActiveTab, setFirstWeekDone } = usePortal();
+  const { currentUser, news, employees, departmentPages, appSettings, featureOn, setActiveTab, setFirstWeekDone } = usePortal();
   const [editing, setEditing] = useState(false);
   const [hidden, setHidden] = useState(false);
-  if (!currentUser || !appSettings || !featureOn('firstWeek') || hidden) return null;
-  const intro = newColleagues.find((nc) => nc.userId === currentUser.id);
+  const open = useFirstWeek();
+  if (!currentUser || !appSettings || hidden) return null;
   const done = appSettings.firstWeekDone ?? [];
-  if (!inFirstWeeks(intro?.createdAt) || done.includes(FIRST_WEEK_CLOSED)) {
-    return editing ? <EditProfileModal user={currentUser} onClose={() => setEditing(false)} /> : null;
-  }
+  if (!open) return editing ? <EditProfileModal user={currentUser} onClose={() => setEditing(false)} /> : null;
 
   const mark = (id: string, on = true) => {
     const next = on ? [...new Set([...done, id])] : done.filter((d) => d !== id);

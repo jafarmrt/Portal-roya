@@ -3,6 +3,7 @@ import { CalendarClock, CheckCircle2, ChevronDown, Circle, ExternalLink, ListChe
 import { usePortal } from '../../context/PortalContext';
 import { inputClass } from '../common/Modal';
 import { EmptyState, SkeletonRows } from '../common/Placeholder';
+import { HomeCard } from './home/HomeCard';
 import { TodoFormModal } from '../todos/TodoFormModal';
 import { AssignedTasksStrip } from '../tasks/AssignedTasksStrip';
 import { MeetingActionsStrip } from '../meetings/MeetingActionsStrip';
@@ -71,39 +72,44 @@ export const PersonalTodosCard: React.FC = () => {
   };
 
   return (
-    <section className="bg-white border border-line/70 shadow-card rounded-3xl p-4 space-y-3" aria-labelledby="personal-todos-title">
-      <div className="flex items-center gap-2">
-        <span className="p-1.5 bg-sky-100 text-sky-800 rounded-xl"><NotebookPen className="w-4 h-4" /></span>
-        <h2 id="personal-todos-title" className="text-sm font-black text-ink">یادداشت‌های من</h2>
-        {urgent > 0 && (
-          <span className="px-2 py-0.5 text-xs font-bold bg-amber-100 text-amber-900 rounded-full" title="سررسید امروز یا گذشته">
-            {toPersianDigits(urgent)} امروز
-          </span>
-        )}
-        {featureInPreview(appSettings, 'todos') && (
-          <span className="px-2 py-0.5 text-xs font-bold bg-violet-100 text-violet-800 rounded-full">پیش‌نمایش</span>
-        )}
-        <button
-          type="button"
-          onClick={() => setActiveTab('todos')}
-          aria-label="صفحهٔ یادداشت‌های من"
-          title="صفحهٔ یادداشت‌های من: همهٔ یادداشت‌ها، جستجو و سوابق"
-          className="ms-auto p-1.5 rounded-xl text-brand-strong hover:bg-brand-soft"
-        >
-          <Maximize2 className="w-4 h-4" />
-        </button>
-        <button
-          type="button"
-          aria-expanded={formOpen}
-          aria-label={formOpen ? 'بستن فرم یادداشت تازه' : 'یادداشت تازه'}
-          title={formOpen ? 'بستن' : 'یادداشت تازه'}
-          onClick={() => setFormOpen((o) => !o)}
-          className="p-1.5 rounded-xl bg-action hover:bg-action-hover text-white"
-        >
-          {formOpen ? <X className="w-4 h-4" /> : <Plus className="w-4 h-4" />}
-        </button>
-      </div>
-      <p className="text-xs text-faint flex items-center gap-1 -mt-1">
+    <HomeCard
+      icon={<NotebookPen />}
+      title="یادداشت‌های من"
+      mark={
+        <>
+          {urgent > 0 && (
+            <span className="shrink-0 px-2 py-0.5 text-xs font-bold bg-amber-100 text-amber-900 rounded-full" title="سررسید امروز یا گذشته">
+              {toPersianDigits(urgent)} امروز
+            </span>
+          )}
+          {featureInPreview(appSettings, 'todos') && <span className="shrink-0 px-2 py-0.5 text-xs font-bold bg-violet-100 text-violet-800 rounded-full">پیش‌نمایش</span>}
+        </>
+      }
+      tools={
+        <>
+          <button
+            type="button"
+            onClick={() => setActiveTab('todos')}
+            aria-label="صفحهٔ یادداشت‌های من"
+            title="صفحهٔ یادداشت‌های من: همهٔ یادداشت‌ها، جستجو و سوابق"
+            className="p-1.5 rounded-xl text-brand-strong hover:bg-brand-soft"
+          >
+            <Maximize2 className="w-4 h-4" />
+          </button>
+          <button
+            type="button"
+            aria-expanded={formOpen}
+            aria-label={formOpen ? 'بستن فرم یادداشت تازه' : 'یادداشت تازه'}
+            title={formOpen ? 'بستن' : 'یادداشت تازه'}
+            onClick={() => setFormOpen((o) => !o)}
+            className="p-1.5 rounded-xl bg-action hover:bg-action-hover text-white"
+          >
+            {formOpen ? <X className="w-4 h-4" /> : <Plus className="w-4 h-4" />}
+          </button>
+        </>
+      }
+    >
+      <p className="text-xs text-faint flex items-center gap-1">
         <Lock className="w-3 h-3" /> فقط خودتان می‌بینید
       </p>
 
@@ -230,7 +236,7 @@ export const PersonalTodosCard: React.FC = () => {
           }}
         />
       )}
-    </section>
+    </HomeCard>
   );
 };
 

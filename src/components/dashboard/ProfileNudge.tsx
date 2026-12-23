@@ -2,9 +2,9 @@ import React, { useState } from 'react';
 import { IdCard, X } from 'lucide-react';
 import { usePortal } from '../../context/PortalContext';
 import { profileCompleteness } from '../../../shared/aboutMe';
-import { FIRST_WEEK_CLOSED, inFirstWeeks } from '../../../shared/firstWeek';
 import { toPersianDigits } from '../../lib/jalali';
 import { EditProfileModal } from '../colleagues/EditProfileModal';
+import { useFirstWeek } from './FirstWeekCard';
 
 const LATER_DAYS = 14;
 const laterKey = (id: string) => `roya.profileNudgeLater.${id}`;
@@ -17,20 +17,26 @@ const hiddenUntil = (id: string) => {
   }
 };
 
+/** Whether something is missing from the person's card and they have not put it off. */
+export function useProfileNudge(): boolean {
+  const { currentUser } = usePortal();
+  const firstWeekOpen = useFirstWeek();
+  return Boolean(currentUser) && !firstWeekOpen && profileCompleteness(currentUser!).missing.length > 0 && hiddenUntil(currentUser!.id) <= Date.now();
+}
+
 /**
  * A private, gentle reminder on one's own dashboard: what is still missing from one's card (photo,
  * extension, mobile, «دربارهٔ من»). Only the person sees it; «بعداً» hides it for two weeks on this
  * device, and it goes away for good once the card is complete.
  */
 export const ProfileNudge: React.FC = () => {
-  const { currentUser, newColleagues, appSettings, featureOn } = usePortal();
+  const { currentUser } = usePortal();
+  // A new colleague's «هفتهٔ اول من» already asks for the same things.
+  const firstWeekOpen = useFirstWeek();
   const [editing, setEditing] = useState(false);
   const [later, setLater] = useState(() => (currentUser ? hiddenUntil(currentUser.id) > Date.now() : true));
   if (!currentUser) return null;
   const { percent, missing } = profileCompleteness(currentUser);
-  // A new colleague's «هفتهٔ اول من» already asks for the same things.
-  const intro = newColleagues.find((nc) => nc.userId === currentUser.id);
-  const firstWeekOpen = featureOn('firstWeek') && inFirstWeeks(intro?.createdAt) && !appSettings?.firstWeekDone?.includes(FIRST_WEEK_CLOSED);
   if (editing) return <EditProfileModal user={currentUser} onClose={() => setEditing(false)} />;
   if (missing.length === 0 || later || firstWeekOpen) return null;
 

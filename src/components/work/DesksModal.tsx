@@ -6,7 +6,7 @@ import { DESKS } from '../../../shared/org';
 import { systemLink } from '../../../shared/systemLinks';
 import { usePortal } from '../../context/PortalContext';
 import { toPersianDigits } from '../../lib/jalali';
-import { placeIcon, systemIcon } from '../../lib/useMenu';
+import { placeIcon, systemIcon } from '../../lib/useDeskLinks';
 import type { ExternalSystem } from '../../types';
 import { LinkChooser, type LinkOption } from '../common/LinkChooser';
 import { Modal, primaryButtonClass, secondaryButtonClass } from '../common/Modal';

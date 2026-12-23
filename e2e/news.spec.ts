@@ -1,6 +1,7 @@
 import { expect, test, type Browser } from '@playwright/test';
 import moment from 'moment-jalaali';
 import { openFromWork } from './menu';
+import { withOldHome } from './menu';
 
 const TITLE = 'دستورالعمل جدید فروش';
 
@@ -88,6 +89,7 @@ test.describe('dashboard on a phone', () => {
   test.use({ storageState: 'e2e/.auth/employee.json' });
 
   test('less-used cards open on tap @mobile', async ({ page }) => {
+    await withOldHome(page);
     await page.goto('/#dashboard');
     const calendar = page.getByRole('button', { name: 'تقویم', exact: true });
     await expect(calendar).toHaveAttribute('aria-expanded', 'false');

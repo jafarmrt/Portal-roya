@@ -19,7 +19,7 @@ test('a colleague turns on dark mode and larger text, and they stay after a relo
   await expect(html).toHaveClass(/dark/);
   await expect(html).toHaveAttribute('data-text-size', 'large');
   // A white card is dark now, and the text is larger.
-  const card = page.getByRole('region', { name: 'سامانه‌های سازمان' });
+  const card = page.getByRole('region', { name: 'خبرهای سازمان' });
   expect(await card.evaluate((el) => getComputedStyle(el).backgroundColor)).not.toBe('rgb(255, 255, 255)');
   expect(await page.evaluate(() => parseFloat(getComputedStyle(document.documentElement).fontSize))).toBe(18);
 

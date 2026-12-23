@@ -64,6 +64,17 @@ const linkClass = 'tap-area inline-flex items-center gap-1 text-xs font-bold und
  * time the dashboard opens that day. Days of mourning get a quiet banner and no effect.
  */
 export const DayThemeBanner: React.FC = () => {
+  const { banner, effect } = useDayTheme();
+  return (
+    <>
+      {banner}
+      {effect}
+    </>
+  );
+};
+
+/** Today's occasion: its name, the banner that tells it in full, and the effect while it plays. */
+export function useDayTheme(): { theme: DayTheme | null; banner: React.ReactNode; effect: React.ReactNode } {
   const { appSettings, customHolidays, isGuest, featureOn, setOccasionEffects } = usePortal();
   const [playing, setPlaying] = useState(false);
   const enabled = featureOn('occasionThemes');
@@ -80,8 +91,8 @@ export const DayThemeBanner: React.FC = () => {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [theme?.key, effect, wantsEffects, Boolean(appSettings)]);
 
-  if (!enabled) return <FoundingDayBanner />;
-  if (!theme) return null;
+  if (!enabled) return { theme: null, banner: <FoundingDayBanner />, effect: null };
+  if (!theme) return { theme: null, banner: null, effect: null };
 
   const controls = effect && (
     <div className="flex flex-wrap items-center gap-x-4 gap-y-1 mt-3" style={{ color: LOOKS[theme.key].accent }}>
@@ -106,16 +117,16 @@ export const DayThemeBanner: React.FC = () => {
     </div>
   );
 
-  return (
-    <>
-      {theme.key === 'founding' ? (
+  return {
+    theme,
+    banner:
+      theme.key === 'founding' ? (
         <FoundingDayBanner>{controls}</FoundingDayBanner>
       ) : (
         <ThemeBannerView theme={theme} label={theme.tone === 'mourning' ? 'تسلیت' : 'مناسبت امروز'}>
           {controls}
         </ThemeBannerView>
-      )}
-      {playing && effect && <ThemeEffect effect={effect} onDone={() => setPlaying(false)} />}
-    </>
-  );
-};
+      ),
+    effect: playing && effect ? <ThemeEffect effect={effect} onDone={() => setPlaying(false)} /> : null,
+  };
+}

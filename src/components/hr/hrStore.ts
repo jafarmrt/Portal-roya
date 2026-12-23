@@ -242,14 +242,15 @@ function loadSummary(key: string) {
   return sharedSummary.promise;
 }
 
-/** What waits on this person here, what they may send, and the list's next day. */
-export function useHrSummary(): HrSummary | null {
+/** What waits on this person here, what they may send, and the list's next day; undefined while it is being read. */
+export function useHrSummary(): HrSummary | null | undefined {
   const { currentUser, featureOn, notifications } = usePortal();
   const enabled = Boolean(currentUser) && featureOn('hrServices');
   // A notification of this part means something changed for this person.
   const latest = notifications.find((n) => n.type === 'hr')?.id;
   const key = `${currentUser?.id}:${latest}`;
-  const { data } = useHrLive(enabled, () => loadSummary(key), key);
+  const { data, error } = useHrLive(enabled, () => loadSummary(key), key);
+  if (enabled && !data && !error) return undefined;
   return data && !data.hidden ? data : null;
 }
 

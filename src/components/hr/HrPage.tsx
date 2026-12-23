@@ -433,7 +433,7 @@ export const HrPage: React.FC = () => {
   const { focusId, isGuest } = usePortal();
   const summary = useHrSummary();
   if (isGuest) return null;
-  if (summary === null) return <p className="text-sm text-muted text-center py-10" role="status">در حال دریافت…</p>;
+  if (!summary) return <p className="text-sm text-muted text-center py-10" role="status">در حال دریافت…</p>;
   if (summary.canBuildForms && (focusId === 'forms' || focusId?.startsWith('forms-'))) return <FormsPage formId={focusId === 'forms' ? null : focusId.slice(6)} />;
   return focusId === 'settings' && summary.canManage ? <MovedToSettings page="roles" /> : <HrHome summary={summary} />;
 };

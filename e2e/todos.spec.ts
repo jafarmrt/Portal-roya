@@ -1,5 +1,6 @@
 import { expect, test, type Browser } from '@playwright/test';
 import moment from 'moment-jalaali';
+import { withOldHome } from './menu';
 
 const asRole = async (browser: Browser, role: 'admin' | 'employee') => {
   const context = await browser.newContext({ storageState: `e2e/.auth/${role}.json` });
@@ -14,6 +15,7 @@ test.describe('personal to-do notes', () => {
 
   test('a colleague writes notes, adds a circular and ticks a note off', async ({ browser }) => {
     const { context, page } = await asRole(browser, 'employee');
+    await withOldHome(page);
     await page.goto('/#dashboard');
     const card = page.getByRole('region', { name: 'یادداشت‌های من' });
     await expect(card).toContainText('فقط خودتان می‌بینید');

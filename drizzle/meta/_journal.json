@@ -659,6 +659,13 @@
       "when": 1798015241569,
       "tag": "0093_settings_centre",
       "breakpoints": true
+    },
+    {
+      "idx": 94,
+      "version": "7",
+      "when": 1798032912158,
+      "tag": "0094_role_home",
+      "breakpoints": true
     }
   ]
 }

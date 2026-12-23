@@ -1,8 +1,12 @@
 import { expect, test, type Browser } from '@playwright/test';
+import { withOldHome } from './menu';
 
 const asRole = async (browser: Browser, role: 'admin' | 'employee') => {
   const context = await browser.newContext({ storageState: `e2e/.auth/${role}.json` });
-  return { context, page: await context.newPage() };
+  const page = await context.newPage();
+  // The whole board stands on the common dashboard; e2e/home.spec.ts reads a notice on the home page of a role.
+  await withOldHome(page);
+  return { context, page };
 };
 
 const TEXT = 'سلام به همه همکاران عزیز 🌿\n\nلطفاً اگر سرما خورده‌اید در محیط کار ماسک بزنید. 😷\n\nممنون از توجهتون!';

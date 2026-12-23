@@ -40,6 +40,7 @@ import type {
 import type { RecognitionTutorial } from '../../shared/recognitionTutorial.js';
 import type { BatchStatus, Delegation, HrAction, HrFormId, HrSettings, HrStatus, StoredOrgStructure } from '../../shared/hrServices.js';
 import type { DeskSettings } from '../../shared/desks.js';
+import type { HomeLayouts, MyHome } from '../../shared/homeCards.js';
 import type { WorkSettings } from '../../shared/inbox.js';
 import type { CaseFormDef, CaseRoles, CaseSignature, CaseStatus, CaseValues } from '../../shared/hrCases.js';
 import type { ActionStatus, Approval, Attendance, FileTextSource, FileTextStatus, MeetingKind, MeetingRole, MeetingScreenState, MeetingSettings, MeetingStatus, OwnerKind, Rsvp, SeriesRecurrence } from '../../shared/meetings.js';
@@ -165,6 +166,8 @@ export const employees = pgTable('employees', {
   dashboardOrder: text('dashboard_order').array().notNull().default([]),
   /** Up to five pages the person keeps at the top of the dashboard (ids of shared/modules.ts). */
   pinnedPages: text('pinned_pages').array().notNull().default([]),
+  /** What the colleague changed in the home page of their role (shared/homeCards.ts); null = nothing. */
+  home: jsonb('home').$type<MyHome>(),
   /** The colleague appears in «همکاران آنلاین»; turning it off also hides the list from them. */
   showOnline: boolean('show_online').notNull().default(true),
   /** Colleagues may send them a ready-made emoji. */
@@ -832,6 +835,11 @@ export const settings = pgTable('settings', {
   myWork: jsonb('my_work').$type<Partial<WorkSettings>>(),
   // «میز نقش»: the links of each desk the administrator arranged (see shared/desks.ts); null = the defaults.
   desks: jsonb('desks').$type<DeskSettings>(),
+  // «داشبورد نقش‌ها» (see shared/homeCards.ts): the arrangements that differ from the start, the cards nobody
+  // can take away and the rows shown before «کارت‌های بیشتر»; null = the defaults.
+  homeLayouts: jsonb('home_layouts').$type<HomeLayouts>(),
+  homeFixed: text('home_fixed').array(),
+  homeRows: integer('home_rows'),
   // The names an administrator gave the suggestion boxes, e.g. { management: { label: 'صندوق مدیرعامل', to: 'مدیرعامل' } }.
   suggestionBoxNames: jsonb('suggestion_box_names').$type<SuggestionBoxNames>().notNull().default({}),
   // The order of the dashboard cards for everyone who has not arranged their own ([] = the built-in order).
