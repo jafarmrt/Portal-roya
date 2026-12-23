@@ -1,9 +1,10 @@
 import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { db, pool } from '../server/db/index';
-import { departmentPages, employees, recognitions, settings } from '../server/db/schema';
+import { employees, recognitions, settings } from '../server/db/schema';
 import { monthlySummary } from '../server/reports';
 import { previousRecognitionMonth, recognitionMonth } from '../shared/recognition';
+import { setUnitHead } from '../server/unitHeads';
 import { createEmployee, resetDatabase, setupAdmin } from './helpers';
 
 type Agent = Awaited<ReturnType<typeof setupAdmin>>;
@@ -60,7 +61,7 @@ describe('«سپاس»: fairness for the owner', () => {
     newcomer = await createEmployee(admin, { username: 'fair.new', department: 'طراحی' });
     await admin.put('/api/settings/features/recognition').send({ state: 'on' }).expect(200);
     // Ali is the head of «فروش».
-    await db.insert(departmentPages).values({ department: 'فروش', headId: ali.id });
+    await setUnitHead('آزمون', 'فروش', ali.id);
   });
   afterAll(() => pool.end());
 
