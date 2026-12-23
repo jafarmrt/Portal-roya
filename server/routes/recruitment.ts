@@ -103,7 +103,7 @@ export async function loadRecruitmentSettings(): Promise<RecruitmentSettings> {
 interface StaffingEngine extends Engine {
   book: FormBook;
 }
-async function staffingEngine(recruitment: RecruitmentSettings, now = new Date()): Promise<StaffingEngine> {
+export async function staffingEngine(recruitment: RecruitmentSettings, now = new Date()): Promise<StaffingEngine> {
   const { forms: book, ...engine } = await loadEngine(now);
   const everyone = recruitment.finalRule === 'all' || undefined;
   const of = (c: Parameters<FormBook['of']>[0]): CaseFormDef => {
@@ -244,9 +244,9 @@ async function requestableDepartments(access: Access) {
 export const seesRequest = (access: Access, r: RequestRow) =>
   access.seesAll || access.committees.length > 0 || r.requesterId === access.viewer.id || access.headed.includes(r.department) || access.deputyOf.includes(r.department) || access.covering.requests.has(r.id);
 
-type Placed = Omit<OnItsWay, 'form'> & { form: 'staffing' };
+export type Placed = Omit<OnItsWay, 'form'> & { form: 'staffing' };
 
-type PathRow = Pick<
+export type PathRow = Pick<
   RequestRow,
   'formVersion' | 'department' | 'requesterId' | 'headcount' | 'grade' | 'proposedGrade' | 'origin' | 'status' | 'steps' | 'stepIndex' | 'stepApprovedBy' | 'signatures'
 >;
@@ -254,7 +254,7 @@ type PathRow = Pick<
 const UNSENT = { status: 'pending', grade: null, steps: [], stepIndex: 0, stepApprovedBy: [], signatures: {} } satisfies Partial<PathRow>;
 
 /** A request as the engine reads it. */
-function shapeOf(r: PathRow): Placed {
+export function shapeOf(r: PathRow): Placed {
   // Who approved the last step before v3.38.0, where every approver must.
   const before = Object.fromEntries(r.stepApprovedBy.map((id) => [id, { id, name: '', position: '', at: '', comment: '' }]));
   return {

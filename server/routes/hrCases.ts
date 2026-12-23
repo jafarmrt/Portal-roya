@@ -28,7 +28,7 @@ import { can, type SessionUser } from '../auth.js';
 import { checkRoom, fileName, receiveFiles } from '../candidateFiles.js';
 import { isDayOff } from '../dayWeek.js';
 import { db } from '../db/index.js';
-import { employees, hrCases, hrEvents, settings } from '../db/schema.js';
+import { employees, hrCases, hrEvents } from '../db/schema.js';
 import { broadcastChange } from '../events.js';
 import { featureConfig } from '../features.js';
 import { HttpError, currentUser, newId, parse, route } from '../http.js';
@@ -40,6 +40,7 @@ import {
   currentDef,
   type Engine,
   loadEngine,
+  saveCaseRoles,
   missingSigner,
   nextStep,
   partsOf,
@@ -506,7 +507,7 @@ hrCasesRouter.put(
       for (const id of input[role.key]) if (!people.has(id)) throw new HttpError(400, `«${role.label}» باید همکار فعال با حساب پرتال باشد.`);
     }
     const roles = caseRoles(input);
-    await db.update(settings).set({ hrCaseRoles: roles }).where(eq(settings.id, 'global'));
+    await saveCaseRoles(roles);
     const names = (ids: string[]) => ids.map((id) => fullName(people.get(id)!)).join('، ') || 'هیچ‌کس';
     await audit(viewer, {
       action: 'update',

@@ -10,6 +10,7 @@ import { loadOrgStructure } from './orgStructure.js';
 import { activePeople, type People } from './people.js';
 import { type FormBook, loadForms } from './processForms.js';
 import { fullName } from './serializers.js';
+import type { UnitTx } from './unitPlaces.js';
 
 // The process engine: who a step of a request goes to, which steps a request passes by, and where it goes next.
 // It knows a form's version, the step a request is on and who has signed; what a request holds, where it is
@@ -46,9 +47,13 @@ export interface Engine {
   substitutes: Map<string, string>;
 }
 
-export async function loadCaseRoles(): Promise<CaseRoles> {
-  const [row] = await db.select({ roles: settings.hrCaseRoles }).from(settings).where(eq(settings.id, 'global'));
+export async function loadCaseRoles(on: typeof db | UnitTx = db): Promise<CaseRoles> {
+  const [row] = await on.select({ roles: settings.hrCaseRoles }).from(settings).where(eq(settings.id, 'global'));
   return caseRoles(row?.roles);
+}
+
+export async function saveCaseRoles(roles: CaseRoles, on: typeof db | UnitTx = db) {
+  await on.update(settings).set({ hrCaseRoles: roles }).where(eq(settings.id, 'global'));
 }
 
 /** Who acts for whom today: each away approver's substitute, if both can still sign in. */
