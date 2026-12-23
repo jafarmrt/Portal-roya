@@ -6,6 +6,7 @@ import { SOURCE_MAX, SOURCES_MAX } from './candidates.js';
 import { RETENTION_YEARS_MAX, RETENTION_YEARS_MIN } from './hiring.js';
 import { LINK_DAYS_MAX } from './orgResume.js';
 import { DEFAULT_RAHKARAN_SETTINGS, RAHKARAN_LIMITS } from './rahkaran.js';
+import { DEFAULT_SALES_SETTINGS, SALES_LIMITS } from './sales.js';
 import { FEATURE_STATES, FEATURES } from './features.js';
 import { DEFAULT_KUDOS_EMOJIS } from './kudos.js';
 import { allBoxNames } from './suggestions.js';
@@ -150,6 +151,18 @@ export const SETTING_FIELDS: readonly SettingField[] = [
   { key: 'rahkaran.graceDays', onlyWith: 'rahkaran.autoDeactivate', page: 'rahkaran', label: 'مهلت پیش از غیرفعال شدن', hint: 'از اولین همگام‌سازی‌ای که همکار در آن نبود؛ همان روز به مدیران خبر داده می‌شود.', kind: 'number', ...RAHKARAN_LIMITS.graceDays, unit: 'روز' },
   { key: 'rahkaran.maxPeople', onlyWith: 'rahkaran.autoDeactivate', page: 'rahkaran', label: 'حداکثر چند نفر هم‌زمان', hint: 'اگر بیشتر از این تعداد یک‌باره نباشند، خطای راهکاران حساب می‌شود و کسی غیرفعال نمی‌شود.', kind: 'number', ...RAHKARAN_LIMITS.maxPeople, unit: 'نفر' },
   { key: 'rahkaran.maxDropPercent', onlyWith: 'rahkaran.autoDeactivate', page: 'rahkaran', label: 'حداکثر کوتاه شدن فهرست', hint: 'اگر فهرست راهکاران بیشتر از این کوتاه شده باشد، کسی غیرفعال نمی‌شود.', kind: 'number', ...RAHKARAN_LIMITS.maxDropPercent, unit: 'درصد' },
+  { key: 'sales.unitsForAll', page: 'sales', section: 'چه کسی چه می‌بیند', label: 'همکاران دیگر از هر واحد فروش چه ببینند', hint: 'اعضا و مدیران هر واحد همیشه مبلغ و درصد واحد خودشان را می‌بینند. تارگت هر نفر همیشه فقط برای خودش و مدیرانش است.', keywords: 'مبلغ درصد محرمانه', kind: 'select', options: [{ id: 'none', label: 'هیچ' }, { id: 'percent', label: 'فقط درصد' }, { id: 'amount', label: 'مبلغ و درصد' }] },
+  { key: 'sales.managers', page: 'sales', label: 'مدیر هر واحد فروش', keywords: 'مدیر واحد فروش سرپرست', kind: 'custom' },
+  { key: 'sales.currency', page: 'sales', section: 'نمایش', label: 'واحد پول', hint: 'راهکاران ریالی است؛ پرتال تبدیل می‌کند.', keywords: 'تومان ریال', kind: 'select', options: [{ id: 'toman', label: 'تومان' }, { id: 'rial', label: 'ریال' }] },
+  { key: 'sales.tolerance', page: 'sales', section: 'نمایش', label: 'تا چند درصد اختلاف «طبق برنامه» باشد', hint: 'بیشتر از این، «جلوتر از برنامه» یا «عقب‌تر از برنامه» است.', keywords: 'عقب جلو برنامه', kind: 'number', ...SALES_LIMITS.tolerance, unit: 'درصد' },
+  { key: 'sales.powerBiUrl', page: 'sales', section: 'نمایش', label: 'لینک گزارش Power BI', hint: 'در صفحهٔ «تارگت فروش» برای جزئیات بیشتر می‌آید.', keywords: 'Power BI پاور بی آی گزارش', kind: 'text', max: 500, ltr: true, placeholder: 'https://' },
+  { key: 'sales.sample', page: 'sales', section: 'نمایش', label: 'عددهای نمونه تا وصل شدن راهکاران', hint: 'فقط ادمین، فقط وقتی «تارگت فروش» در پیش‌نمایش است و ویوها هنوز تنظیم نشده‌اند. روی هر کارت «نمونه» نوشته می‌شود.', keywords: 'آزمایشی نمونه ساختگی', kind: 'toggle' },
+  { key: 'sales.moments', page: 'sales', section: 'لحظه‌های جشن', label: 'رسیدن شرکت و واحدها به تارگت ماه', hint: 'یک اعلان و یک خط روی کارت‌ها تا سه روز. رسیدن هر نفر به تارگتش فقط به خودش گفته می‌شود.', keywords: 'تبریک جشن اعلان', kind: 'select', options: [{ id: 'steps', label: 'در ۵۰٪، ۷۵٪ و ۱۰۰٪' }, { id: 'full', label: 'فقط در ۱۰۰٪' }, { id: 'off', label: 'خاموش' }] },
+  { key: 'sales.momentsFor', page: 'sales', section: 'لحظه‌های جشن', label: 'جشن هر واحد برای چه کسانی', keywords: 'تبریک جشن اعلان همه', kind: 'select', options: [{ id: 'unit', label: 'اعضا و مدیران همان واحد' }, { id: 'all', label: 'همهٔ همکاران' }] },
+  { key: 'sales.everyMinutes', page: 'sales', section: 'خواندن از راهکاران', label: 'در طول روز، هر چند دقیقه', hint: 'دو ماه اخیر دوباره خوانده می‌شود؛ هر شب هم یک بار همه‌چیز.', keywords: 'همگام‌سازی زمان‌بندی ساعت', kind: 'number', ...SALES_LIMITS.everyMinutes, unit: 'دقیقه' },
+  { key: 'sales.fromHour', page: 'sales', section: 'خواندن از راهکاران', label: 'از ساعت', keywords: 'همگام‌سازی زمان‌بندی', kind: 'select', options: hours },
+  { key: 'sales.toHour', page: 'sales', section: 'خواندن از راهکاران', label: 'تا ساعت', keywords: 'همگام‌سازی زمان‌بندی', kind: 'select', options: hours },
+  { key: 'sales.staleHours', page: 'sales', section: 'خواندن از راهکاران', label: 'عدد کهنه پس از چند ساعت پنهان شود', hint: 'اگر راهکاران در دسترس نباشد، آخرین عدد با ساعتش می‌ماند؛ پس از این مدت کارت‌ها پنهان می‌شوند و به ادمین خبر داده می‌شود.', keywords: 'قطع کهنه قدیمی', kind: 'number', ...SALES_LIMITS.staleHours, unit: 'ساعت' },
   { key: 'systems.systems', page: 'systems', label: 'لینک سامانه‌ها', keywords: 'CRM اتوماسیون سامانه لینک میان‌بر', kind: 'custom' },
 ];
 
@@ -165,6 +178,7 @@ const DEFAULTS: Partial<Record<SettingsScopeId, object>> = {
   recruitment: DEFAULT_RECRUITMENT_SETTINGS,
   meetings: DEFAULT_MEETING_SETTINGS,
   rahkaran: DEFAULT_RAHKARAN_SETTINGS,
+  sales: DEFAULT_SALES_SETTINGS,
 };
 /** People have no default, and neither have the organisation's own lists. */
 const WITHOUT_DEFAULT = new Set(['recruitment.publicUrl', 'hr.attendanceUrl', 'hr.insurancePlans']);
