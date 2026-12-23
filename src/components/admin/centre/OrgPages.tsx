@@ -2,9 +2,6 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { AlertTriangle, ArrowDown, ArrowUp, Pencil, Plus, X } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { cleanDepartmentName, departmentKey, findDepartment } from '../../../../shared/departments';
-import { COMMITTEES, type Committee, type CommitteeId } from '../../../../shared/hiring';
-import { DEPUTIES_MAX, type Deputyship } from '../../../../shared/recruitment';
-import { fieldsOf, settingField } from '../../../../shared/settingsCentre';
 import { usePortal } from '../../../context/PortalContext';
 import { api, errorMessage } from '../../../lib/api';
 import { showFieldErrors } from '../../../lib/fieldErrors';
@@ -12,9 +9,12 @@ import { toPersianDigits } from '../../../lib/jalali';
 import { inputClass, primaryButtonClass, secondaryButtonClass } from '../../common/Modal';
 import { SearchableSelect } from '../../common/SearchableSelect';
 import { DelegationsAdmin } from '../../hr/Delegations';
-import { PeoplePicker, useNameOf } from '../../recruitment/parts';
-import { CommitteeEditor, DeputyEditor, newDeputyship } from '../../recruitment/SettingsEditors';
-import { Card, SettingFrame, SettingNote } from './parts';
+import { OrgReviewPanel } from '../../org/OrgReviewPanel';
+import { OrgRolesPanel } from '../../org/OrgRolesPanel';
+import { useUnitImpact } from '../../org/parts';
+import { UnitsPanel } from '../../org/UnitsPanel';
+import { useNameOf } from '../../recruitment/parts';
+import { Card, SettingNote } from './parts';
 import { useCentre, useSetting } from './store';
 import { useSettingsForms } from './useSettingsForms';
 
@@ -31,14 +31,6 @@ interface ListUsage {
   guides: number;
   /** Requests, minutes, notices and deputyships that name it (units only). */
   other?: number;
-}
-
-/** One kind of thing a unit is named in, with how many of them are still under way (GET …/departments/impact). */
-interface UnitImpact {
-  key: string;
-  label: string;
-  count: number;
-  open: number;
 }
 
 const LISTS = {
@@ -82,15 +74,13 @@ export const ManagedListPage: React.FC<{ list: keyof typeof LISTS }> = ({ list: 
   const { noun } = config;
   const key = `portal.${listKey}`;
   const centre = useCentre();
-  const { departmentPages, setActiveTab } = usePortal();
+  const { departmentPages, setActiveTab, org } = usePortal();
   const nameOf = useNameOf();
   const { value: list, set, changed } = useSetting<string[]>(key);
   const [usage, setUsage] = useState<ListUsage[]>([]);
   const [draft, setDraft] = useState('');
   const [action, setAction] = useState<{ kind: 'rename' | 'merge'; name: string; to: string } | null>(null);
-  const [impact, setImpact] = useState<UnitImpact[] | null>(null);
   const [busy, setBusy] = useState(false);
-  const deputies = centre.has('org.deputies') ? centre.value<Deputyship[]>('org.deputies') : null;
 
   const saved = centre.saved<string[]>(key).join('|');
   const load = useCallback(() => {
@@ -98,19 +88,7 @@ export const ManagedListPage: React.FC<{ list: keyof typeof LISTS }> = ({ list: 
   }, [listKey]);
   useEffect(load, [load, saved]);
   // Everything that names the unit, the requests and minutes on their way too, before it is renamed or moved.
-  const acting = action?.name;
-  useEffect(() => {
-    setImpact(null);
-    if (!acting || listKey !== 'departments') return;
-    let live = true;
-    api
-      .get<{ items: UnitImpact[] }>(`/api/settings/departments/impact?name=${encodeURIComponent(acting)}`)
-      .then((r) => live && setImpact(r.items))
-      .catch(() => undefined);
-    return () => {
-      live = false;
-    };
-  }, [acting, listKey]);
+  const impact = useUnitImpact(listKey === 'departments' ? action?.name : undefined);
   const usageOf = (name: string) => usageText(usage.find((u) => u.name === name));
 
   const add = () => {
@@ -158,7 +136,7 @@ export const ManagedListPage: React.FC<{ list: keyof typeof LISTS }> = ({ list: 
       <ul className="space-y-1.5" aria-label={config.title}>
         {list.map((item, i) => {
           const head = departmentPages.find((p) => p.department === item)?.headId;
-          const deputy = deputies?.find((d) => d.departments.includes(item));
+          const above = listKey === 'departments' ? org.units.find((u) => u.id === org.units.find((x) => x.name === item)?.parentId) : undefined;
           const isNew = !centre.saved<string[]>(key).includes(item);
           return (
             <li key={item} className="p-2.5 bg-surface rounded-xl text-xs">
@@ -175,7 +153,7 @@ export const ManagedListPage: React.FC<{ list: keyof typeof LISTS }> = ({ list: 
                       <>
                         {' · '}
                         {head ? `مسئول: ${nameOf(head)}` : <span className="font-bold text-amber-800">بدون مسئول</span>}
-                        {deputy && ` · ${deputy.title || 'معاونت'}`}
+                        {above && ` · زیر ${above.name}`}
                       </>
                     )}
                   </span>
@@ -197,7 +175,7 @@ export const ManagedListPage: React.FC<{ list: keyof typeof LISTS }> = ({ list: 
                     <AlertTriangle className="w-4 h-4 shrink-0" /> {action.kind === 'rename' ? `پیش از تغییر نام «${item}»` : `«${item}» استفاده می‌شود`}
                   </p>
                   <p className="text-amber-950 leading-relaxed">
-                    {impact?.length ? `${impact.map((i) => `${i.label}: ${fa(i.count)}${i.open > 0 && i.open < i.count ? ` (${fa(i.open)} در جریان)` : ''}`).join('، ')}. همه به این ${noun} وصل‌اند. ` : usageOf(item) ? `${usageOf(item)} به این ${noun} وصل‌اند. ` : `چیزی به این ${noun} وصل نیست. `}
+                    {impact ? `${impact}. همه به این ${noun} وصل‌اند. ` : usageOf(item) ? `${usageOf(item)} به این ${noun} وصل‌اند. ` : `چیزی به این ${noun} وصل نیست. `}
                     {action.kind === 'rename'
                       ? other
                         ? `«${other}» از قبل در فهرست هست؛ همه به آن منتقل و این دو یکی می‌شوند. ادغام از سابقه برنمی‌گردد.`
@@ -239,132 +217,23 @@ export const ManagedListPage: React.FC<{ list: keyof typeof LISTS }> = ({ list: 
   );
 };
 
-/** Each role of the approval paths: who holds it, and how many forms wait for them. */
-export const RolesPage: React.FC = () => {
-  const centre = useCentre();
+/** «واحدها»: the tree of the units, each with what it is under and who answers for it. */
+export const UnitsPage: React.FC = () => <UnitsPanel />;
+
+/** «نقش‌ها»: what waits for someone's eye, then every role with its holders. */
+export const RolesPage: React.FC<{ asked?: { roleId: string; at: number } }> = ({ asked }) => {
+  const [open, setOpen] = useState<string | null>(null);
+  const [role, at] = [asked?.roleId, asked?.at];
+  useEffect(() => {
+    if (at) setOpen(role ?? null);
+  }, [role, at]);
   const { forms } = useSettingsForms();
-  const fields = fieldsOf('roles');
-  const sections = [...new Set(fields.map((f) => f.section ?? ''))];
-  const hints: Record<string, string> = {
-    'تأیید و پرداخت درخواست‌ها': 'اگر برای یک نقش چند نفر بگذارید، اقدام یکی کافی است. هیچ‌کس درخواستی را که خودش فرستاده یا برای خودش است تأیید نمی‌کند.',
-    'فرم‌های مدیران': 'جابه‌جایی، تغییر حقوق و تسویه‌حساب از این افراد هم می‌گذرد.',
-  };
-  const missing = (keys: string[]) => keys.filter((k) => centre.value<string[]>(k).length === 0).map((k) => `«${settingField(k)?.label}»`);
-  const stops = [
-    { without: missing(['org.hrManagerIds', 'org.financeManagerIds', 'org.paymentIds']), what: 'مساعده و مأموریت با مساعده' },
-    { without: missing(['org.hrManagerIds', 'org.ceoIds']), what: 'درخواست نیرو' },
-  ].filter((s) => s.without.length > 0);
+  const pathsOf = useCallback((roleId: string) => forms.filter((f) => f.roles.includes(roleId)).map((f) => f.label), [forms]);
   return (
     <>
-      {stops.map((s) => (
-        <p key={s.what} role="alert" className="flex items-center gap-2 p-3 rounded-2xl bg-amber-50 border border-amber-200 text-amber-950 text-xs font-bold">
-          <AlertTriangle className="w-4 h-4 shrink-0" /> تا {s.without.join(' و ')} تعیین نشود، {s.what} فرستاده نمی‌شود.
-        </p>
-      ))}
-      {sections.map((section) => (
-        <Card key={section} title={section} hint={hints[section]}>
-          <ul className="divide-y divide-line">
-            {fields.filter((f) => (f.section ?? '') === section).map((f) => {
-              const people = centre.value<string[]>(f.key);
-              const paths = forms.filter((x) => x.roles.includes(f.key));
-              return (
-                <li key={f.key} id={`settings-${f.key}`} className="py-4 first:pt-0 last:pb-0 grid md:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] gap-x-6 gap-y-2 scroll-mt-28">
-                  <div className="space-y-1">
-                    <p className="text-xs font-bold text-ink">{f.label}</p>
-                    <p className="text-xs text-muted leading-relaxed">{f.hint}</p>
-                    {paths.length > 0 && (
-                      <span title={paths.map((x) => x.label).join('، ')} className="inline-block px-2 py-0.5 rounded-lg bg-surface-strong text-xs font-bold text-ink-soft">{fa(paths.length)} مسیر تأیید</span>
-                    )}
-                  </div>
-                  <div className="space-y-2">
-                    {people.length === 0 && <p className={`text-xs font-bold ${paths.length > 0 && f.key.startsWith('org.') ? 'text-danger-700' : 'text-amber-800'}`}>تعیین نشده</p>}
-                    <PeoplePicker value={people} onChange={(ids) => centre.set(f.key, ids)} max={f.kind === 'people' ? f.count : 10} label={f.label} />
-                    <SettingNote settingKey={f.key} />
-                  </div>
-                </li>
-              );
-            })}
-          </ul>
-        </Card>
-      ))}
+      <OrgReviewPanel onOpenRole={setOpen} />
+      <OrgRolesPanel openRoleId={open} onClosed={() => setOpen(null)} pathsOf={pathsOf} />
     </>
-  );
-};
-
-/** Who heads each unit and which deputy stands over it; whoever sees the requests waiting needs to know both. */
-const UnitHeads: React.FC<{ deputies: Deputyship[] }> = ({ deputies }) => {
-  const { appSettings, departmentPages, setActiveTab } = usePortal();
-  const nameOf = useNameOf();
-  return (
-    <Card
-      title="مسئول هر واحد"
-      hint="مسئول هر واحد در صفحهٔ همان واحد یا در «مدیریت کارکنان» تعیین می‌شود. مأموریت همکاران واحدی که مسئول ندارد مستقیم به معاونت یا منابع انسانی می‌رود و درخواست نیرویش را فقط مدیر جذب می‌فرستد."
-    >
-      <ul className="grid grid-cols-1 md:grid-cols-2 gap-x-6">
-        {(appSettings?.departments ?? []).map((d) => {
-          const head = departmentPages.find((p) => p.department === d)?.headId;
-          const deputy = deputies.find((x) => x.departments.includes(d));
-          return (
-            <li key={d} className="py-2 border-b border-line/70 text-xs">
-              <button type="button" onClick={() => setActiveTab('departments', d)} className="font-bold text-ink hover:underline">{d}</button>
-              <span className="block text-muted">
-                {head ? nameOf(head) : <span className="font-bold text-amber-800">بدون مسئول</span>}
-                {deputy && ` · ${deputy.title || 'معاونت بی‌نام'}${deputy.personId ? ` (${nameOf(deputy.personId)})` : ' (بدون معاون)'}`}
-              </span>
-            </li>
-          );
-        })}
-      </ul>
-    </Card>
-  );
-};
-
-export const DeputiesPage: React.FC = () => {
-  const { appSettings } = usePortal();
-  const { value: deputies, set } = useSetting<Deputyship[]>('org.deputies');
-  const taken = (index: number) => new Map(deputies.flatMap((d, i) => (i === index ? [] : d.departments.map((dep) => [dep, d.title || 'معاونت دیگر'] as const))));
-  return (
-    <>
-    <Card
-      id="settings-org.deputies"
-      title="معاونت‌ها"
-      hint="مأموریت و درخواست نیروی واحدهای زیر نظر یک معاونت، بعد از مسئول واحد، نزد معاون می‌رود. واحدهای دیگر این مرحله را ندارند. مساعدهٔ حقوق به معاونت نمی‌رود."
-    >
-      {deputies.length === 0 && <p className="text-xs text-muted">هنوز معاونتی ثبت نشده است.</p>}
-      {deputies.map((d, i) => (
-        <DeputyEditor
-          key={d.id}
-          deputy={d}
-          departments={appSettings?.departments ?? []}
-          takenElsewhere={taken(i)}
-          disabled={false}
-          onChange={(next) => set(deputies.map((x, j) => (j === i ? next : x)))}
-          onRemove={() => set(deputies.filter((_, j) => j !== i))}
-        />
-      ))}
-      {deputies.length < DEPUTIES_MAX && (
-        <button type="button" onClick={() => set([...deputies, newDeputyship()])} className={secondaryButtonClass}><Plus className="w-4 h-4" /> معاونت دیگر</button>
-      )}
-      <SettingNote settingKey="org.deputies" />
-    </Card>
-    <UnitHeads deputies={deputies} />
-    </>
-  );
-};
-
-export const CommitteesPage: React.FC = () => {
-  const { value, set } = useSetting<Record<CommitteeId, Committee>>('recruitment.committees');
-  return (
-    <Card
-      title="کمیته‌های منابع انسانی"
-      hint="رئیس کمیتهٔ فنی طرح‌ریزی مسیر جذب (F-HR-011) را پیش از مدیرعامل تأیید می‌کند. اعضای کمیته‌ها همهٔ پست‌ها را می‌بینند و صورتجلسه می‌نویسند؛ رئیس هر کمیته صورتجلسه را تأیید می‌کند."
-    >
-      <SettingFrame settingKey="recruitment.committees" hideLabel className="space-y-3">
-        {COMMITTEES.map((c) => (
-          <CommitteeEditor key={c.id} label={c.label} value={value[c.id]} disabled={false} onChange={(next) => set({ ...value, [c.id]: next })} />
-        ))}
-      </SettingFrame>
-    </Card>
   );
 };
 

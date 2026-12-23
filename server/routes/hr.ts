@@ -69,7 +69,9 @@ import { employees, hrBatches, hrEvents, hrRequests, settings } from '../db/sche
 import { broadcastChange } from '../events.js';
 import { HttpError, currentUser, newId, parse, route } from '../http.js';
 import { createNotifications } from '../notify.js';
-import { loadOrgStructure, saveOrgStructure } from '../orgStructure.js';
+import { loadOrg } from '../org.js';
+import { recordOrg } from '../orgHistory.js';
+import { saveOrgStructure, structureOf } from '../orgStructure.js';
 import { featureConfig } from '../features.js';
 import { activePeople, person, shorten, workdaysBetween } from '../people.js';
 import {
@@ -1795,8 +1797,8 @@ export async function saveHrSettings(viewer: SessionUser, body: unknown) {
   const input = parse(settingsChangeSchema, body);
   const portal = await ensureSettings();
   const people = await activePeople();
-  const [orgBefore, previous] = await Promise.all([loadOrgStructure(), loadHrSettings()]);
-  let org = orgBefore;
+  const [orgBefore, previous] = await Promise.all([loadOrg(), loadHrSettings()]);
+  let org = structureOf(orgBefore);
   if (input.org) {
     const seen = new Map<string, string>();
     for (const deputy of input.org.deputies ?? []) {
@@ -1819,6 +1821,7 @@ export async function saveHrSettings(viewer: SessionUser, body: unknown) {
     }
     if (Object.keys(changes).length > 0) {
       org = await saveOrgStructure(viewer, changes);
+      await recordOrg(viewer, orgBefore, await loadOrg());
       broadcastChange('org');
     }
   }
@@ -1831,7 +1834,6 @@ export async function saveHrSettings(viewer: SessionUser, body: unknown) {
       .set({ hrServices: { ...hr, ...(lastListReminder ? { lastListReminder } : {}), delegations } })
       .where(eq(settings.id, 'global'));
   }
-  await recordScope(viewer, 'org', orgBefore, org);
   await recordScope(viewer, 'hr', hrBefore, hr);
   broadcastChange('hr');
   broadcastChange('recruitment');

@@ -68,7 +68,8 @@ import { fullName } from '../serializers.js';
 import { ensureSettings } from '../settings.js';
 import { recordScope } from '../settingsHistory.js';
 import { loadOrg, saveHolders } from '../org.js';
-import { loadOrgStructure, saveOrgStructure, structureOf } from '../orgStructure.js';
+import { recordOrg } from '../orgHistory.js';
+import { saveOrgStructure, structureOf } from '../orgStructure.js';
 
 // «جذب و استخدام», phase 1: the staffing request (F-HR-010). Only managers and the people of a request
 // see this part: unit heads (their own units), deputies (the units under them), the approvers named in
@@ -899,7 +900,7 @@ export async function saveRecruitmentSettings(viewer: SessionUser, body: unknown
   for (const id of [...(input.hrApproverIds ?? []), ...(input.finalApproverIds ?? [])]) {
     if (!people.has(id)) throw new HttpError(400, 'تأییدکننده‌ها باید همکار فعال با حساب پرتال باشند.');
   }
-  const [previous, orgBefore] = await Promise.all([loadRecruitmentSettings(), loadOrgStructure()]);
+  const [previous, orgBefore] = await Promise.all([loadRecruitmentSettings(), loadOrg()]);
   const committees = input.committees
     ? (Object.fromEntries(
         COMMITTEES.map((c) => {
@@ -935,12 +936,11 @@ export async function saveRecruitmentSettings(viewer: SessionUser, body: unknown
   };
   // The people named live in the organisation's roles; the rest are this part's own settings.
   if (input.deputies || input.hrApproverIds || input.finalApproverIds) {
-    const org = await saveOrgStructure(viewer, {
+    await saveOrgStructure(viewer, {
       ...(input.deputies ? { deputies: next.deputies } : {}),
       ...(input.hrApproverIds ? { hrManagerIds: next.hrApproverIds } : {}),
       ...(input.finalApproverIds ? { ceoIds: next.finalApproverIds } : {}),
     });
-    await recordScope(viewer, 'org', orgBefore, org);
     broadcastChange('hr');
   }
   if (input.committees || input.itPersonId !== undefined) {
@@ -960,6 +960,7 @@ export async function saveRecruitmentSettings(viewer: SessionUser, body: unknown
   }
   const { deputies: _deputies, hrApproverIds: _hr, finalApproverIds: _final, committees: _committees, itPersonId: _it, ...own } = next;
   await db.update(settings).set({ recruitment: own }).where(eq(settings.id, 'global'));
+  await recordOrg(viewer, orgBefore, await loadOrg());
   broadcastChange('org');
   const saved = await loadRecruitmentSettings();
   await recordScope(viewer, 'recruitment', previous, saved);

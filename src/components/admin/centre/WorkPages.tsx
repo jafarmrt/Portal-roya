@@ -9,7 +9,7 @@ import { currentJalaliYear, toPersianDigits } from '../../../lib/jalali';
 import { inputClass, primaryButtonClass, secondaryButtonClass } from '../../common/Modal';
 import { SkeletonRows } from '../../common/Placeholder';
 import type { MeetingSettingsResponse, OcrStatus } from '../../meetings/meetingsStore';
-import { PersonSelect } from '../../recruitment/HiringPlanPanel';
+import { usePersonName } from '../../org/parts';
 import { TemplateEditor } from '../../recruitment/SettingsEditors';
 import { Card, FieldCards, SettingFrame } from './parts';
 import { useSetting } from './store';
@@ -59,14 +59,19 @@ export const FormsPage: React.FC = () => {
 };
 
 export const OnboardingPage: React.FC = () => {
-  const { value: person, set: setPerson } = useSetting<string | null>('recruitment.itPersonId');
+  const { org, setActiveTab } = usePortal();
+  const nameOf = usePersonName();
+  const it = org.assignments.filter((a) => a.current && a.roleId === 'onboarding-it').map((a) => nameOf(a.personId));
   const { value: template, set: setTemplate } = useSetting<TemplateItem[]>('recruitment.onboardingTemplate');
   return (
     <>
       <Card>
-        <SettingFrame settingKey="recruitment.itPersonId" controlId="recruitment-it" className="max-w-sm">
-          <PersonSelect id="recruitment-it" value={person} onChange={setPerson} empty="تعیین نشده" />
-        </SettingFrame>
+        <div className="flex flex-wrap items-center gap-3 text-xs">
+          <p className="flex-1 min-w-52 text-muted leading-relaxed">
+            کارهای «انفورماتیک» هر برنامه (رایانه، تلفن و حساب‌ها) به دارندهٔ نقش «مسئول انفورماتیک جامعه‌پذیری» می‌رسد: <b className={it.length ? 'text-ink' : 'text-amber-800'}>{it.join('، ') || 'تعیین نشده'}</b>
+          </p>
+          {org.canManage.assign && <button type="button" onClick={() => setActiveTab('admin', 'roles')} className={secondaryButtonClass}>رفتن به «نقش‌ها»</button>}
+        </div>
       </Card>
       <Card
         title="الگوی جامعه‌پذیری (F-HR-033)"

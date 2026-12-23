@@ -33,6 +33,7 @@ import { processMonthlySummary } from './reports.js';
 import { processDayStartReminders } from './dayWeek.js';
 import { processRahkaranSync } from './rahkaran.js';
 import { deliverDueRecognitions, markRecognitionStarts, processRecognitionReminders } from './recognition.js';
+import { processVacancies } from './orgVacancies.js';
 import { fullName } from './serializers.js';
 import { ensureSettings } from './settings.js';
 
@@ -182,6 +183,7 @@ const JOBS: Job[] = [
   { id: 'meetingInvites', label: 'یادآوری دعوت جلسه‌ها', when: 'هر دقیقه', run: () => processMeetingInviteReminders() },
   { id: 'recruitment', label: 'یادآوری درخواست‌های نیرو', when: 'هر روز', run: () => processRecruitmentReminders() },
   { id: 'recruitmentStages', label: 'یادآوری مرحله‌های جذب', when: 'هر روز', run: () => processWaitingReminders() },
+  { id: 'vacancies', label: 'خبر نقش‌های بی‌دارنده در مسیر تأیید', when: 'هر روز', run: () => processVacancies() },
   { id: 'onboarding', label: 'یادآوری برنامه‌های جامعه‌پذیری', when: 'هر روز', run: () => processOnboardingReminders() },
   { id: 'hr', label: 'یادآوری درخواست‌های اداری', when: 'هر روز', run: () => processHrReminders() },
   { id: 'hrCases', label: 'یادآوری فرم‌های مدیران', when: 'هر روز', run: () => processCaseReminders() },

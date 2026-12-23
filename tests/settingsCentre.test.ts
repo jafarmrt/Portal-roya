@@ -55,7 +55,7 @@ describe('the list of settings', () => {
   });
 
   it('has every value the server gives, and gives every one it has', async () => {
-    const given = Object.keys(await values(admin)).filter((k) => !k.startsWith('role.'));
+    const given = Object.keys(await values(admin)).filter((k) => !/^(role|orgRole)\./.test(k));
     const listed = SETTING_FIELDS.map((f) => f.key);
     expect(listed.filter((k) => !given.includes(k))).toEqual([]);
     // What has no control of its own on a page is known here, so a new setting is not forgotten.
@@ -67,7 +67,7 @@ describe('the list of settings', () => {
     const none = { isAdmin: false, can: () => false };
     expect(settingsVisible(none)).toBe(false);
     const hrOnly = { isAdmin: false, can: (p: string) => p === 'hr.manage' };
-    expect(visiblePages(hrOnly).map((p) => p.id)).toEqual(['roles', 'deputies', 'substitutes', 'advance']);
+    expect(visiblePages(hrOnly).map((p) => p.id)).toEqual(['units', 'roles', 'substitutes', 'advance']);
     expect(visiblePages({ isAdmin: true, can: () => true })).toHaveLength(SETTINGS_PAGES.length);
   });
 });
@@ -77,7 +77,7 @@ describe('reading and saving', () => {
     await plain.get('/api/settings/centre').expect(403);
     await plain.get('/api/settings/history').expect(403);
     const scopes = new Set(Object.keys(await values(hr)).map(scopeOf));
-    expect([...scopes].sort()).toEqual(['caseRoles', 'hr', 'org', 'recruitment']);
+    expect([...scopes].sort()).toEqual(['hr', 'recruitment']);
   });
 
   it('refuses a setting of someone else’s part, and saves nothing of that request', async () => {
@@ -139,9 +139,10 @@ describe('what a change touches', () => {
     expect(line).toContain('مشاهدهٔ گزارش‌ها');
   });
 
-  it('runs for every part that can be switched off, and warns about an empty role', async () => {
+  it('runs for every part that can be switched off, and counts who holds a role', async () => {
     for (const f of SETTING_FIELDS.filter((x) => x.key.startsWith('feature.'))) expect(await impact(f.key, 'on', 'preview'), f.key).toHaveLength(1);
-    expect((await impact('org.financeManagerIds', [hrId], []))[0]).toContain('بی‌صاحب');
+    expect((await impact('orgRole.finance-manager', { name: 'مدیر مالی', permissions: [] }, { name: 'مدیر مالی', permissions: ['reports.view'] }))[0]).toMatch(/^[۰-۹]+ همکار با نقش «مدیر مالی»/);
+    expect(await impact('orgRole.finance-manager', { name: 'مدیر مالی', permissions: [] }, { name: 'مالی', permissions: [] })).toEqual([]);
     expect(await db.select().from(hrRequests)).toEqual([]);
   });
 
@@ -152,12 +153,58 @@ describe('what a change touches', () => {
 
 describe('the history', () => {
   it('writes who changed what, from what to what, and shows each person their own part', async () => {
-    await save(admin, { 'org.hrManagerIds': [hrId], 'portal.foundingMessage': 'سالگرد مبارک' });
-    const [message, manager] = [(await history(admin, '?key=portal.foundingMessage'))[0], (await history(hr, '?key=org.hrManagerIds'))[0]];
+    await save(admin, { 'portal.foundingMessage': 'سالگرد مبارک' });
+    await admin.post('/api/org/assignments').send({ personIds: [hrId], roleId: 'hr-manager' }).expect(201);
+    const [message, manager] = [(await history(admin, '?key=portal.foundingMessage'))[0], (await history(hr, '?key=holder.hr-manager'))[0]];
     expect(message.detail).toContain('سالگرد مبارک');
     expect(manager.detail).toContain('همکار hr1'.replace('1', '۱'));
-    expect((await history(hr)).every((e) => e.settingKey && ['org', 'hr', 'caseRoles', 'recruitment'].includes(scopeOf(e.settingKey)))).toBe(true);
+    expect((await history(hr)).every((e) => e.settingKey && ['hr', 'recruitment', 'holder'].includes(scopeOf(e.settingKey)))).toBe(true);
     await hr.post(`/api/settings/history/${message.id}/undo`).send({}).expect(404);
+  });
+
+  it('puts back who held a role, who heads a unit and what a unit is under', async () => {
+    const org = async () => (await admin.get('/api/org').expect(200)).body as { units: { id: string; name: string; parentId: string | null; kind: string }[]; assignments: { id: number; roleId: string; personId: string; unitId: string | null }[] };
+    const undoLast = async (key: string, by = admin) => {
+      const [entry] = await history(admin, `?key=${encodeURIComponent(key)}`);
+      expect(entry, key).toMatchObject({ canUndo: true });
+      return by.post(`/api/settings/history/${entry.id}/undo`).send({});
+    };
+    const holders = async (roleId: string, unitId: string | null = null) => (await org()).assignments.filter((a) => a.roleId === roleId && a.unitId === unitId).map((a) => a.personId);
+
+    await admin.post('/api/org/assignments').send({ personIds: [hrId], roleId: 'treasury' }).expect(201);
+    expect(await holders('treasury')).toEqual([hrId]);
+    expect((await undoLast('holder.treasury', hr)).status).toBe(200);
+    expect(await holders('treasury')).toEqual([]);
+
+    // Taken away by hand, then put back.
+    await admin.post('/api/org/assignments').send({ personIds: [hrId], roleId: 'treasury' }).expect(201);
+    await admin.delete(`/api/org/assignments/${(await org()).assignments.find((a) => a.roleId === 'treasury')!.id}`).expect(200);
+    await undoLast('holder.treasury');
+    expect(await holders('treasury')).toEqual([hrId]);
+
+    const made = (await admin.post('/api/org/units').send({ name: 'معاونت سابقه', kind: 'deputyship', listed: false }).expect(201)).body as Awaited<ReturnType<typeof org>>;
+    const deputyship = made.units.find((u) => u.name === 'معاونت سابقه')!;
+    const unit = made.units.find((u) => u.kind === 'unit')!;
+    await admin.post('/api/org/assignments').send({ personIds: [hrId], roleId: 'unit-head', unitId: unit.id }).expect(201);
+    await admin.patch(`/api/org/units/${unit.id}`).send({ parentId: deputyship.id }).expect(200);
+    // Where a unit stands is for whoever manages the settings.
+    expect((await undoLast(`unit.${unit.id}`, hr)).status).toBe(404);
+    expect((await undoLast(`unit.${unit.id}`)).status).toBe(200);
+    expect((await org()).units.find((u) => u.id === unit.id)!.parentId).toBe(unit.parentId);
+    expect((await undoLast(`holder.head@${unit.id}`)).status).toBe(200);
+    expect(await holders('unit-head', unit.id)).toEqual([]);
+  });
+
+  it('gives permissions through a role, from the table and back from the history', async () => {
+    const key = 'orgRole.treasury';
+    const before = (await values(admin))[key] as { permissions: string[] };
+    await hr.put('/api/settings/centre').send({ changes: [{ key, value: before, was: before }] }).expect(403);
+    await save(admin, { [key]: { ...before, permissions: ['reports.view'] } });
+    expect(((await values(admin))[key] as { permissions: string[] }).permissions).toEqual(['reports.view']);
+    const [entry] = await history(admin, `?key=${key}`);
+    expect(entry.detail).toContain('داده شد: مشاهدهٔ گزارش‌ها');
+    await admin.post(`/api/settings/history/${entry.id}/undo`).send({}).expect(200);
+    expect(((await values(admin))[key] as { permissions: string[] }).permissions).toEqual([]);
   });
 
   it('puts an old value back, once, and writes that too', async () => {
@@ -253,7 +300,8 @@ describe('connections, jobs and errors', () => {
     await plain.get('/api/settings/forms').expect(403);
     const forms = (await hr.get('/api/settings/forms').expect(200)).body as { id: string; roles: string[]; steps: { signer: string }[] }[];
     expect(forms.length).toBeGreaterThan(3);
-    expect(forms.some((f) => f.roles.includes('org.financeManagerIds'))).toBe(true);
-    for (const f of forms) for (const key of f.roles) expect(settingField(key), key).toBeDefined();
+    expect(forms.some((f) => f.roles.includes('finance-manager'))).toBe(true);
+    const known = ((await hr.get('/api/org').expect(200)).body.roles as { id: string }[]).map((r) => r.id);
+    for (const f of forms) for (const id of f.roles) expect(known, id).toContain(id);
   });
 });

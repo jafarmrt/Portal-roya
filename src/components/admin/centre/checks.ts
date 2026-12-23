@@ -1,5 +1,4 @@
 import { toPersianDigits } from '../../../lib/jalali';
-import type { Deputyship } from '../../../../shared/recruitment';
 import type { KudosEmoji } from '../../../../shared/kudos';
 import type { TemplateItem } from '../../../../shared/onboarding';
 import { validFormat, validOcrLanguages } from '../../../../shared/meetings';
@@ -38,7 +37,6 @@ export function problemWith(key: string, value: unknown): string | undefined {
   }
   if (key === 'meetings.internalNumberFormat' || key === 'meetings.externalNumberFormat') return validFormat(value as string) ? undefined : 'باید {n} یا {n2} یا {n3} داشته باشد.';
   if (key === 'meetings.ocrLanguages') return validOcrLanguages((value as string).trim()) ? undefined : 'مثل fas یا fas+eng بنویسید.';
-  if (key === 'org.deputies' && (value as Deputyship[]).some((d) => !d.title.trim())) return 'نام هر معاونت را بنویسید.';
   if (key === 'portal.kudosEmojis' && (value as KudosEmoji[]).some((e) => !e.emoji.trim() || !e.label.trim())) return 'هر ردیف یک ایموجی و یک برچسب می‌خواهد.';
   if (key === 'recruitment.onboardingTemplate' && (value as TemplateItem[]).some((t) => !t.title.trim())) return 'عنوان هر آیتم را بنویسید.';
   if (key === 'systems.systems' && (value as ExternalSystem[]).some((s) => !s.name.trim())) return 'نام هر سامانه را بنویسید.';

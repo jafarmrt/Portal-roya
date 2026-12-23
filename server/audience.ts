@@ -1,10 +1,11 @@
-import { type AnyColumn, and, eq, inArray, or, sql, type SQL } from 'drizzle-orm';
+import { type AnyColumn, and, arrayOverlaps, eq, inArray, isNull, or, sql, type SQL } from 'drizzle-orm';
 import type { Audience } from '../shared/audience.js';
 import { type SessionUser } from './auth.js';
 import { db } from './db/index.js';
-import { employees, roles } from './db/schema.js';
+import { employees, orgRoles, roles } from './db/schema.js';
 import { requireDepartments, requireLocations } from './departments.js';
 import { HttpError } from './http.js';
+import { roleIdsByPerson } from './org.js';
 
 /** The four audience columns of a table (news, documents). */
 export interface AudienceColumns {
@@ -29,9 +30,15 @@ export function audienceIncludes(columns: AudienceColumns, viewer: SessionUser |
       sql`cardinality(${columns.departments}) + cardinality(${columns.locations}) + cardinality(${columns.roles}) > 0`,
       or(empty(columns.departments), sql`${viewer.department} = any(${columns.departments})`),
       or(empty(columns.locations), sql`${viewer.location} = any(${columns.locations})`),
-      or(empty(columns.roles), sql`${viewer.role} = any(${columns.roles})`),
+      or(empty(columns.roles), arrayOverlaps(columns.roles, [viewer.role, ...viewer.orgRoles.map((r) => r.roleId)])),
     ),
   )!;
+}
+
+/** Colleagues with the roles they hold today, as `inAudience` needs them. */
+export async function withOrgRoles<T extends { id: string }>(people: T[]): Promise<(T & { orgRoles: { roleId: string }[] })[]> {
+  const held = await roleIdsByPerson();
+  return people.map((p) => ({ ...p, orgRoles: (held.get(p.id) ?? []).map((roleId) => ({ roleId })) }));
 }
 
 /** The audience stored on a row. */
@@ -48,8 +55,11 @@ export async function checkAudience(input: { targetDepartments: string[]; target
   const locations = await requireLocations(input.targetLocations);
   const roleIds = [...new Set(input.targetRoles)];
   if (roleIds.length > 0) {
-    const found = await db.select({ id: roles.id }).from(roles).where(inArray(roles.id, roleIds));
-    if (found.length !== roleIds.length) throw new HttpError(400, 'یکی از سطح‌های دسترسی انتخاب‌شده در پرتال نیست.');
+    const [levels, held] = await Promise.all([
+      db.select({ id: roles.id }).from(roles).where(inArray(roles.id, roleIds)),
+      db.select({ id: orgRoles.id }).from(orgRoles).where(and(inArray(orgRoles.id, roleIds), isNull(orgRoles.archivedAt))),
+    ]);
+    if (levels.length + held.length !== roleIds.length) throw new HttpError(400, 'یکی از نقش‌ها یا سطح‌های دسترسی انتخاب‌شده در پرتال نیست.');
   }
   const userIds = [...new Set(input.targetUserIds)];
   if (userIds.length > 0) {

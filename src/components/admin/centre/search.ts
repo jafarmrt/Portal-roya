@@ -1,7 +1,9 @@
+import { DESKS } from '../../../../shared/org';
 import { PERMISSIONS } from '../../../../shared/permissions';
 import { normalizeForSearch } from '../../../../shared/search';
 import { HISTORY_PAGE, SETTING_FIELDS, SETTINGS_GROUPS, type SettingsPageInfo } from '../../../../shared/settingsCentre';
 import { toPersianDigits } from '../../../lib/jalali';
+import type { OrgData } from '../../../types';
 import type { SettingsForm } from './useSettingsForms';
 
 /** Something the search box finds: a page, a setting on it, a permission, a form, or a name inside a list. */
@@ -24,6 +26,7 @@ interface Source {
   nameOf: (id: string) => string;
   forms: SettingsForm[];
   isAdmin: boolean;
+  org: OrgData;
 }
 
 /** The words inside a list or an object a setting keeps, e.g. the units of a deputyship. */
@@ -37,7 +40,7 @@ function words(value: unknown, nameOf: (id: string) => string, depth = 0): strin
   return (Array.isArray(value) ? value : Object.values(value)).flatMap((v) => words(v, nameOf, depth + 1));
 }
 
-export function settingsIndex({ pages, has, value, nameOf, forms, isAdmin }: Source): SearchEntry[] {
+export function settingsIndex({ pages, has, value, nameOf, forms, isAdmin, org }: Source): SearchEntry[] {
   const open = new Map(pages.map((p) => [p.id, p]));
   const group = (id: string) => SETTINGS_GROUPS.find((g) => g.id === open.get(id)?.group)?.label ?? '';
   const entries: SearchEntry[] = pages.map((p) => ({ id: `page:${p.id}`, where: group(p.id), title: p.label, text: `${p.hint} ${p.keywords ?? ''}`, page: p.id }));
@@ -48,11 +51,22 @@ export function settingsIndex({ pages, has, value, nameOf, forms, isAdmin }: Sou
     entries.push({
       id: f.key,
       where: group(f.page),
-      title: f.page === 'roles' ? `نقش ${f.label}` : f.label,
+      title: f.label,
       text: [f.section, f.hint, f.keywords, open.get(f.page)?.label, ...inside, ...options].filter(Boolean).join(' '),
       page: f.page,
       target: f.key,
     });
+  }
+  // The roles and the units, by their own names, what they were called before and who holds them.
+  const holders = (test: (a: OrgData['assignments'][number]) => boolean) => org.assignments.filter((a) => a.current && test(a)).map((a) => nameOf(a.personId));
+  if (open.has('roles')) {
+    for (const r of org.roles) {
+      const text = [r.description, DESKS.find((d) => d.id === r.desk)?.label, ...holders((a) => a.roleId === r.id)].filter(Boolean).join(' ');
+      entries.push({ id: `role:${r.id}`, where: group('roles'), title: `نقش ${r.name}`, text, page: 'roles', target: `org-role.${r.id}` });
+    }
+  }
+  if (open.has('units')) {
+    for (const u of org.units) entries.push({ id: `unit:${u.id}`, where: group('units'), title: `واحد ${u.name}`, text: [...u.aliases, ...holders((a) => a.unitId === u.id)].join(' '), page: 'units', target: `org-unit.${u.id}` });
   }
   if (isAdmin) {
     for (const p of PERMISSIONS) entries.push({ id: `permission:${p.key}`, where: 'اجازه', title: p.label, text: p.hint, page: 'access', target: `permission.${p.key}` });

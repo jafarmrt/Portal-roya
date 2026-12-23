@@ -3,7 +3,7 @@
 // level (shared/permissions.ts), which only says what someone manages in the portal; a role may add to it.
 
 import type { Permission } from './permissions.js';
-import { departmentKey } from './departments.js';
+import { cleanDepartmentName, departmentKey } from './departments.js';
 
 export type UnitKind = 'deputyship' | 'unit' | 'branch';
 export const UNIT_KINDS: { id: UnitKind; label: string }[] = [
@@ -11,6 +11,12 @@ export const UNIT_KINDS: { id: UnitKind; label: string }[] = [
   { id: 'unit', label: 'واحد' },
   { id: 'branch', label: 'شعبه' },
 ];
+
+/** «واحد فروش», but not «معاونت معاونت فروش» for a name that starts with its kind already. */
+export function unitTitle({ name, kind }: { name: string; kind: UnitKind }): string {
+  const label = UNIT_KINDS.find((k) => k.id === kind)!.label;
+  return name.startsWith(`${label} `) ? name : `${label} ${name}`;
+}
 
 export interface OrgUnit {
   id: string;
@@ -140,6 +146,36 @@ export const isBuiltInOrgRole = (id: string) => BUILT_IN_IDS.has(id);
 /** The head of a unit is its «مدیر واحد», of a branch its «مدیر شعبه»; both sign as the unit's head. */
 export const HEAD_ROLES = ['unit-head', 'branch-manager'];
 export const headRoleOf = (unit: Pick<OrgUnit, 'kind'>) => (unit.kind === 'branch' ? 'branch-manager' : 'unit-head');
+
+/** Roles whose holders decide or sign in the portal, so they must be able to sign in. */
+const DECIDES = ['ceo', 'deputy', 'unit-head', 'branch-manager', 'hr-manager', 'finance-manager'];
+export const needsAccount = (role: Pick<OrgRole, 'id' | 'kind' | 'permissions'>) => role.kind === 'duty' || role.permissions.length > 0 || DECIDES.includes(role.id);
+
+const GUESSES: [RegExp, string][] = [
+  [/پس از فروش|شکایت|گارانتی/, 'after-sales'],
+  [/نمایندگی|نمایندگان/, 'sales-agency'],
+  [/فروش.*(پروژه)|پروژه.*فروش/, 'sales-project'],
+  [/فروش.*(مسکونی|اوت)|(مسکونی|اوت).*فروش/, 'sales-retail'],
+  [/فروش.*شعبه|شعبه.*فروش/, 'sales-branch'],
+  [/فروش/, ''],
+  [/مالی|حسابدار|خزانه|حقوق و دستمزد/, 'finance-expert'],
+  [/منابع انسانی|جذب و استخدام|امور اداری|کارگزینی/, 'hr-expert'],
+  [/انبار|تدارکات|بازرگانی|لجستیک|ترخیص/, 'warehouse-keeper'],
+  [/فناوری اطلاعات|شبکه|نرم.?افزار|انفورماتیک|(^|[^a-z])it([^a-z]|$)/i, 'it-expert'],
+  [/بازاریابی|مارکتینگ|گرافی|محتوا|برند|طراح/, 'marketing'],
+];
+/**
+ * The job someone probably has, from their title and then their unit, for a person to confirm. Never one that
+ * signs or decides: those are given knowingly.
+ */
+export function suggestJob(position: string, department: string, roles: Pick<OrgRole, 'id' | 'kind' | 'permissions'>[]): string | null {
+  const title = cleanDepartmentName(position);
+  if (/^(مدیر|معاون|رئیس|سرپرست|قائم)/.test(title)) return null;
+  const guess = (text: string) => GUESSES.find(([words]) => words.test(text))?.[1];
+  const id = guess(title) || guess(`${title} ${cleanDepartmentName(department)}`) || null;
+  const role = roles.find((r) => r.id === id);
+  return role && role.kind === 'job' && !needsAccount(role) ? role.id : null;
+}
 
 export const isBranchName = (name: string) => departmentKey(name).startsWith('شعبه');
 

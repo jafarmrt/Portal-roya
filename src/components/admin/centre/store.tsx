@@ -67,7 +67,7 @@ export function useSetting<T>(key: string) {
 const LEAVE = 'تغییراتی که ذخیره نکرده‌اید از دست می‌رود. بدون ذخیره ادامه می‌دهید؟';
 
 export const CentreProvider: React.FC<{ children: React.ReactNode; loading: React.ReactNode }> = ({ children, loading }) => {
-  const { appSettings, roles } = usePortal();
+  const { appSettings, roles, org } = usePortal();
   const [values, setValues] = useState<Record<string, unknown> | null>(null);
   const [defaults, setDefaults] = useState<Record<string, unknown>>({});
   const [draft, setDraft] = useState<Record<string, Change>>({});
@@ -93,7 +93,7 @@ export const CentreProvider: React.FC<{ children: React.ReactNode; loading: Reac
   }, [replace]);
 
   // Read again when the portal hears that someone changed one of its parts.
-  useEffect(() => void reload(), [reload, appSettings, roles]);
+  useEffect(() => void reload(), [reload, appSettings, roles, org.roles]);
   useEffect(() => {
     const again = () => void reload();
     const events = [HR_EVENT, RECRUITMENT_EVENT, MEETINGS_EVENT];

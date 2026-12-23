@@ -3,7 +3,7 @@ import { Router } from 'express';
 import { z } from 'zod';
 import { inAudience } from '../../shared/audience.js';
 import { jalaliEndOfDay, toJalali, toPersianDigits } from '../../shared/jalali.js';
-import { audienceIncludes, audienceOfRow, checkAudience } from '../audience.js';
+import { audienceIncludes, audienceOfRow, checkAudience, withOrgRoles } from '../audience.js';
 import { audit } from '../audit.js';
 import { can, type SessionUser, requirePermission } from '../auth.js';
 import { db } from '../db/index.js';
@@ -101,7 +101,8 @@ async function serializePolls(rows: PollRow[], viewer: SessionUser | null) {
     db
       .select({ id: employees.id, department: employees.department, location: employees.location, role: employees.role })
       .from(employees)
-      .where(and(eq(employees.isActive, true), eq(employees.hasAccount, true))),
+      .where(and(eq(employees.isActive, true), eq(employees.hasAccount, true)))
+      .then(withOrgRoles),
   ]);
   const answers = responses.length > 0 ? await db.select().from(pollAnswers).where(inArray(pollAnswers.responseId, responses.map((r) => r.id))) : [];
   const creatorById = new Map(creators.map((c) => [c.id, c]));

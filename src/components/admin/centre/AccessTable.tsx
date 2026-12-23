@@ -1,10 +1,12 @@
 import React, { useState } from 'react';
 import { Info, Lock, Pencil, Plus, Trash2 } from 'lucide-react';
+import type { OrgRole } from '../../../../shared/org';
 import { PERMISSIONS, type Permission } from '../../../../shared/permissions';
 import { usePortal } from '../../../context/PortalContext';
 import { toPersianDigits } from '../../../lib/jalali';
 import type { RoleInfo } from '../../../types';
 import { inputClass, labelClass, Modal, primaryButtonClass, secondaryButtonClass } from '../../common/Modal';
+import { SearchableSelect } from '../../common/SearchableSelect';
 import { Card, SettingNote } from './parts';
 import { useCentre } from './store';
 
@@ -68,9 +70,21 @@ const LevelModal: React.FC<{ role: RoleInfo; onClose: () => void }> = ({ role, o
   );
 };
 
-/** «جدول دسترسی»: every permission in a row, every access level in a column. */
+/** A column of the table: an access level, or a role of the organisation that gives permissions on top of it. */
+interface Column {
+  key: string;
+  name: string;
+  title: string;
+  count: number;
+  /** The administrator, who may do everything. */
+  locked: boolean;
+  open: () => void;
+  first: boolean;
+}
+
+/** «جدول دسترسی»: every permission in a row; every access level, and every role that gives some, in a column. */
 export const AccessTable: React.FC = () => {
-  const { roles, saveRole } = usePortal();
+  const { roles, saveRole, org, setActiveTab } = usePortal();
   const centre = useCentre();
   const [editing, setEditing] = useState<string | null>(null);
   const [explained, setExplained] = useState<string | null>(null);
@@ -78,29 +92,55 @@ export const AccessTable: React.FC = () => {
   const [busy, setBusy] = useState(false);
   const shown = roles.filter((r) => centre.has(`role.${r.id}`));
   const edited = shown.find((r) => r.id === editing);
-  const changed = shown.filter((r) => centre.changed(`role.${r.id}`));
+  // Most of the organisation's roles give nothing, so only those that do, or were just picked, take a column.
+  const [picked, setPicked] = useState<string[]>([]);
+  const giving = (r: OrgRole) => {
+    const key = `orgRole.${r.id}`;
+    return centre.has(key) && (picked.includes(r.id) || centre.value<RoleValue>(key).permissions.length > 0 || centre.saved<RoleValue>(key).permissions.length > 0);
+  };
+  const orgRoles = org.roles.filter(giving);
+  const columns: Column[] = [
+    ...shown.map((r, i) => {
+      const value = centre.value<RoleValue>(`role.${r.id}`);
+      return { key: `role.${r.id}`, name: value.name, title: value.description, count: r.memberCount, locked: r.isAdmin, open: () => setEditing(r.id), first: i === 0 };
+    }),
+    ...orgRoles.map((r, i) => ({
+      key: `orgRole.${r.id}`,
+      name: r.name,
+      title: r.description,
+      count: new Set(org.assignments.filter((a) => a.current && a.roleId === r.id).map((a) => a.personId)).size,
+      locked: false,
+      open: () => setActiveTab('admin', 'roles'),
+      first: i === 0,
+    })),
+  ];
+  const changed = columns.filter((c) => centre.changed(c.key));
+  // The two groups of columns are told apart by a line.
+  const edge = (c: Column) => (c.first ? 'border-r border-r-line-strong' : '');
 
   return (
     <Card
       title="جدول دسترسی"
-      hint="هر سطر یک اجازه و هر ستون یک سطح دسترسی است. هر همکار یک سطح دارد که در «مدیریت کارکنان» تعیین می‌شود؛ سمت و واحد او چیز دیگری است. تغییر، بعد از ذخیره بلافاصله برای همهٔ همکاران آن سطح اعمال می‌شود."
+      hint="هر سطر یک اجازه و هر ستون یک سطح دسترسی یا نقش سازمانی است. هر همکار یک سطح دارد که در «مدیریت کارکنان» تعیین می‌شود، و هر تعداد نقش. تغییر، بعد از ذخیره بلافاصله برای همهٔ همکاران آن ستون اعمال می‌شود."
     >
       <div className="-mx-4 sm:mx-0 overflow-x-auto">
         <table className="w-full text-xs border-separate border-spacing-0">
           <thead>
             <tr>
+              <td className="sticky right-0 z-10 bg-white" />
+              <th scope="colgroup" colSpan={shown.length} className="p-2 text-center font-bold text-muted border-r border-r-line-strong">سطح دسترسی</th>
+              {orgRoles.length > 0 && <th scope="colgroup" colSpan={orgRoles.length} className="p-2 text-center font-bold text-muted border-r border-r-line-strong">نقش سازمانی (افزون بر سطح)</th>}
+            </tr>
+            <tr>
               <th scope="col" className="sticky right-0 z-10 bg-white text-right font-bold text-muted p-2 pr-4 sm:pr-2 border-b border-line min-w-44">اجازه</th>
-              {shown.map((r) => {
-                const value = centre.value<RoleValue>(`role.${r.id}`);
-                return (
-                  <th key={r.id} scope="col" className="p-2 border-b border-line text-center align-bottom min-w-20">
-                    <button type="button" onClick={() => setEditing(r.id)} aria-label={`ویرایش سطح ${value.name}`} title={value.description} className="font-black text-ink hover:text-brand-strong inline-flex flex-col items-center gap-0.5">
-                      <span>{value.name}</span>
-                      <span className="font-normal text-muted inline-flex items-center gap-1">{toPersianDigits(r.memberCount)} نفر <Pencil className="w-3 h-3" /></span>
-                    </button>
-                  </th>
-                );
-              })}
+              {columns.map((c) => (
+                <th key={c.key} scope="col" className={`p-2 border-b border-line text-center align-bottom min-w-20 ${edge(c)}`}>
+                  <button type="button" onClick={c.open} aria-label={c.key.startsWith('role.') ? `ویرایش سطح ${c.name}` : `نقش ${c.name} در صفحهٔ «نقش‌ها»`} title={c.title} className="font-black text-ink hover:text-brand-strong inline-flex flex-col items-center gap-0.5">
+                    <span>{c.name}</span>
+                    <span className="font-normal text-muted inline-flex items-center gap-1">{toPersianDigits(c.count)} نفر {c.key.startsWith('role.') && <Pencil className="w-3 h-3" />}</span>
+                  </button>
+                </th>
+              ))}
             </tr>
           </thead>
           <tbody>
@@ -115,23 +155,22 @@ export const AccessTable: React.FC = () => {
                   </span>
                   {explained === p.key && <span className="block font-normal text-muted leading-relaxed mt-1 max-w-md">{p.hint}</span>}
                 </th>
-                {shown.map((r) => {
-                  const key = `role.${r.id}`;
-                  const value = centre.value<RoleValue>(key);
+                {columns.map((c) => {
+                  const value = centre.value<RoleValue>(c.key);
                   const has = value.permissions.includes(p.key);
-                  const differs = has !== centre.saved<RoleValue>(key).permissions.includes(p.key);
+                  const differs = has !== centre.saved<RoleValue>(c.key).permissions.includes(p.key);
                   return (
-                    <td key={r.id} className={`text-center border-b border-line/70 ${differs ? 'bg-amber-100' : 'group-hover:bg-surface'}`}>
-                      {r.isAdmin ? (
+                    <td key={c.key} className={`text-center border-b border-line/70 ${edge(c)} ${differs ? 'bg-amber-100' : 'group-hover:bg-surface'}`}>
+                      {c.locked ? (
                         <Lock className="w-3.5 h-3.5 mx-auto text-faint" aria-label="همیشه دارد" />
                       ) : (
                         <label className="flex justify-center p-2 cursor-pointer">
                           <input
                             type="checkbox"
                             checked={has}
-                            aria-label={`${p.label} برای ${value.name}`}
+                            aria-label={`${p.label} برای ${c.name}`}
                             // Kept in the list's own order, so ticking and unticking leaves no change behind.
-                            onChange={() => centre.set(key, { ...value, permissions: PERMISSIONS.map((x) => x.key).filter((x) => (x === p.key ? !has : value.permissions.includes(x))) })}
+                            onChange={() => centre.set(c.key, { ...value, permissions: PERMISSIONS.map((x) => x.key).filter((x) => (x === p.key ? !has : value.permissions.includes(x))) })}
                             className="w-4 h-4 accent-red-700"
                           />
                         </label>
@@ -144,12 +183,19 @@ export const AccessTable: React.FC = () => {
           </tbody>
         </table>
       </div>
-      {changed.map((r) => (
-        <div key={r.id} className="flex flex-wrap items-center gap-2 text-xs">
-          <b className="text-ink">{centre.value<RoleValue>(`role.${r.id}`).name}:</b>
-          <SettingNote settingKey={`role.${r.id}`} />
+      {changed.map((c) => (
+        <div key={c.key} className="flex flex-wrap items-center gap-2 text-xs">
+          <b className="text-ink">{c.name}:</b>
+          <SettingNote settingKey={c.key} />
         </div>
       ))}
+      <div className="max-w-md">
+        <SearchableSelect aria-label="نقش سازمانی دیگر در جدول" value="" onChange={(e) => e.target.value && setPicked([...picked, e.target.value])} className={inputClass} placeholder="یک نقش سازمانی هم اجازه بدهد…">
+          <option value="">یک نقش سازمانی هم اجازه بدهد…</option>
+          {org.roles.filter((r) => !orgRoles.includes(r)).map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}
+        </SearchableSelect>
+        <p className="text-xs text-muted mt-1">اجازهٔ نقش به سطح خود همکار اضافه می‌شود و با پایان نقش از او گرفته می‌شود.</p>
+      </div>
       <form
         onSubmit={async (e) => {
           e.preventDefault();

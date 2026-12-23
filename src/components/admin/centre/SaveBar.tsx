@@ -14,7 +14,7 @@ export const SaveBar: React.FC<{ onOpen: (key: string) => void }> = ({ onOpen })
   const [lines, setLines] = useState<string[] | null>(null);
   const { changes } = centre;
   if (changes.length === 0) return null;
-  const nameOf = (key: string) => settingField(key)?.label ?? (key.startsWith('role.') ? `سطح «${centre.value<{ name: string }>(key).name}»` : 'تنظیم');
+  const nameOf = (key: string) => settingField(key)?.label ?? (/^(role|orgRole)\./.test(key) ? `${key.startsWith('role.') ? 'سطح' : 'نقش'} «${centre.value<{ name: string }>(key).name}»` : 'تنظیم');
   const wrong = changes.filter((key) => centre.problem(key));
 
   const finish = async () => {

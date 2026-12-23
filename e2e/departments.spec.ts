@@ -17,7 +17,7 @@ test.describe('departments', () => {
   });
 
   test('settings add and rename a department, and ask where people go before removing one', async ({ page }) => {
-    await page.goto('/#admin/units');
+    await page.goto('/#admin/unit-list');
     const section = page.getByRole('region', { name: 'واحدهای سازمانی' });
     await expect(section).toBeVisible();
 

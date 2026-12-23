@@ -44,6 +44,7 @@ import type {
   Permission,
   PersonalTodo,
   AssignedTask,
+  OrgData,
   TaskLists,
   Notice,
   PortalDocument,
@@ -61,6 +62,7 @@ import type {
 import { todayJalali, toPersianDigits } from '../lib/jalali';
 
 const NEWS_PAGE_SIZE = 30;
+const NO_ORG: OrgData = { units: [], roles: [], assignments: [], canManage: { units: false, roles: false, assign: false } };
 
 /** Fired on window when the list of online colleagues may have changed. */
 export const PRESENCE_EVENT = 'portal:presence';
@@ -192,7 +194,13 @@ interface PortalContextType {
   /** Whether the signed-in user's role grants the permission. */
   can: (permission: Permission) => boolean;
   isAdmin: boolean;
+  /** The access levels. */
   roles: RoleInfo[];
+  /** The units, the roles in the organisation and who holds them today (shared/org.ts). */
+  org: OrgData;
+  /** Puts the answer of a change there at once. */
+  setOrg: (org: OrgData) => void;
+  /** The name of an access level or of a role. */
   roleName: (roleId: string) => string;
   login: (username: string, password: string) => Promise<CurrentUser>;
   logout: () => Promise<void>;
@@ -447,6 +455,7 @@ export const PortalProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const [tasks, setTasks] = useState<TaskLists>(NO_TASKS);
   const [specialEvent, setSpecialEventState] = useState<SpecialEventPayload | null>(null);
   const [roles, setRoles] = useState<RoleInfo[]>([]);
+  const [org, setOrg] = useState<OrgData>(NO_ORG);
   const newsCount = useRef(NEWS_PAGE_SIZE);
 
   const isGuest = !currentUser && guestAccess;
@@ -657,6 +666,7 @@ export const PortalProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           setSpecialEventState((prev) => (hasEvent(prev) && hasEvent(next) && prev.event.id === next.event.id && prev.serverNow > next.serverNow ? prev : next)),
         ),
       roles: () => api.get<RoleInfo[]>('/api/roles').then(setRoles),
+      org: () => api.get<OrgData>('/api/org').then(setOrg),
       // An admin may change this user's role or the role's permissions at any time.
       me: () => api.get<{ user: CurrentUser }>('/api/auth/me').then(({ user }) => setCurrentUser(user)),
     };
@@ -682,16 +692,17 @@ export const PortalProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     // A guest has no personal lists, so those count as loaded (and empty) at once.
     // The notifications already there when the session's list arrives are old news, not new ones for the device.
     knownNotificationIds.current = null;
-    setLoadedResources(new Set(sessionKey ? ['settings'] : ['settings', 'notifications', 'moods', 'todos', 'tasks', 'me']));
+    setLoadedResources(new Set(sessionKey ? ['settings'] : ['settings', 'notifications', 'moods', 'todos', 'tasks', 'me', 'org']));
     setLoadedFor(sessionKey);
     // Guests only load the shared, read-only content; personal data comes after sign-in.
-    const { notifications: loadNotifications, moods: loadMoods, todos: loadTodos, tasks: loadTasks, me: loadMe, ...shared } = loaders;
-    const toLoad = sessionKey ? [...Object.values(shared), loadNotifications, loadMoods, loadTodos, loadTasks, loadMe] : Object.values(shared);
+    const { notifications: loadNotifications, moods: loadMoods, todos: loadTodos, tasks: loadTasks, me: loadMe, org: loadOrg, ...shared } = loaders;
+    const toLoad = sessionKey ? [...Object.values(shared), loadNotifications, loadMoods, loadTodos, loadTasks, loadMe, loadOrg] : Object.values(shared);
     if (!sessionKey) {
       setNotifications([]);
       setUserMoods([]);
       setTodos([]);
       setTasks(NO_TASKS);
+      setOrg(NO_ORG);
     }
     Promise.all(toLoad.map((load) => load()))
       .catch((err) => setError(errorMessage(err)))
@@ -842,7 +853,7 @@ export const PortalProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   }, [permissionKey, isReady, loaders]);
 
   const can = useCallback((permission: Permission) => Boolean(currentUser?.permissions.includes(permission)), [currentUser]);
-  const roleName = useCallback((roleId: string) => roles.find((r) => r.id === roleId)?.name ?? roleId, [roles]);
+  const roleName = useCallback((roleId: string) => (roles.find((r) => r.id === roleId) ?? org.roles.find((r) => r.id === roleId))?.name ?? roleId, [roles, org]);
 
   const loadMoreNews = async () => {
     newsCount.current += NEWS_PAGE_SIZE;
@@ -1495,6 +1506,8 @@ export const PortalProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         can,
         isAdmin: currentUser?.role === 'admin',
         roles,
+        org,
+        setOrg,
         roleName,
         login,
         logout,

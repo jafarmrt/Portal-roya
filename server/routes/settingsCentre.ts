@@ -3,7 +3,6 @@ import { Router } from 'express';
 import { z } from 'zod';
 import { FEATURES, featureState, isFeatureKey, switchable } from '../../shared/features.js';
 import { toPersianDigits } from '../../shared/jalali.js';
-import { CASE_ROLES } from '../../shared/hrCases.js';
 import { effectivePermissions, PERMISSIONS } from '../../shared/permissions.js';
 import { rahkaranSettings } from '../../shared/rahkaran.js';
 import {
@@ -23,16 +22,17 @@ import { auditLog, employees, roles } from '../db/schema.js';
 import { clearServerErrors, serverErrors } from '../errorLog.js';
 import { currentUser, HttpError, parse, route } from '../http.js';
 import { loadMeetingSettings } from '../meetings.js';
-import { loadOrgStructure } from '../orgStructure.js';
 import { expiredCandidates } from '../recruitmentRetention.js';
 import { jobStatuses } from '../jobs.js';
 import { serverStatus } from '../maintenance.js';
-import { loadCaseRoles } from '../processEngine.js';
 import { loadForms } from '../processForms.js';
+import { formRoleIds } from '../../shared/orgPaths.js';
+import { loadOrg } from '../org.js';
+import { orgRoleValue, placeOf, savePlace, saveSeat, seatsOf, type UnitPlace } from '../orgHistory.js';
+import { orgChanged, saveOrgRole } from './org.js';
 import { ensureSettings } from '../settings.js';
 import { whileUndoing } from '../settingsHistory.js';
 import { loadHrSettings, saveHrSettings } from './hr.js';
-import { saveCaseRoles } from './hrCases.js';
 import { saveMeetingSettings } from './meetings.js';
 import { saveRahkaranInput } from './rahkaran.js';
 import { loadRecruitmentSettings, saveRecruitmentSettings } from './recruitment.js';
@@ -100,7 +100,6 @@ const SCOPES: Record<SettingsScopeId, Scope> = {
     },
     save: (viewer, { roles: levels, people }) => savePilot(viewer, { ...(levels !== undefined ? { roles: levels } : {}), ...(people !== undefined ? { userIds: people } : {}) }),
   },
-  org: { read: async () => ({ ...(await loadOrgStructure()) }), save: (viewer, org) => saveHrSettings(viewer, { org }) },
   hr: {
     read: async () => {
       const { lastListReminder: _reminder, delegations: _delegations, ...hr } = await loadHrSettings();
@@ -108,11 +107,10 @@ const SCOPES: Record<SettingsScopeId, Scope> = {
     },
     save: (viewer, hr) => saveHrSettings(viewer, { hr }),
   },
-  caseRoles: { read: async () => ({ ...(await loadCaseRoles()) }), save: saveCaseRoles },
   recruitment: {
     read: async () => {
-      // The deputyships and the approvers are the organisation's (scope `org`).
-      const { deputies: _deputies, hrApproverIds: _hr, finalApproverIds: _final, ...rest } = await loadRecruitmentSettings();
+      // The people it names are the organisation's (scope `holder`).
+      const { deputies: _deputies, hrApproverIds: _hr, finalApproverIds: _final, committees: _committees, itPersonId: _it, ...rest } = await loadRecruitmentSettings();
       return rest;
     },
     save: saveRecruitmentSettings,
@@ -129,6 +127,26 @@ const SCOPES: Record<SettingsScopeId, Scope> = {
       }
     },
   },
+  orgRole: {
+    read: async () => Object.fromEntries([...(await loadOrg()).roles.values()].map((r) => [r.id, orgRoleValue(r)])),
+    save: async (viewer, changes) => {
+      for (const [id, value] of Object.entries(changes)) await saveOrgRole(viewer, id, value);
+    },
+  },
+  holder: {
+    read: async () => Object.fromEntries([...seatsOf(await loadOrg())].map(([key, seat]) => [key, seat.holders])),
+    save: async (viewer, changes) => {
+      for (const [key, ids] of Object.entries(changes)) await saveSeat(viewer, key, ids as string[]);
+      orgChanged();
+    },
+  },
+  unit: {
+    read: async () => Object.fromEntries([...(await loadOrg()).units.values()].map((u) => [u.id, placeOf(u)])),
+    save: async (viewer, changes) => {
+      for (const [id, place] of Object.entries(changes)) await savePlace(viewer, id, place as UnitPlace);
+      orgChanged();
+    },
+  },
 };
 
 const viewerRights = (viewer: SessionUser) => ({ isAdmin: viewer.role === 'admin', can: (p: Parameters<typeof can>[1]) => can(viewer, p) });
@@ -141,9 +159,12 @@ function requireAny(viewer: SessionUser, ...permissions: Parameters<typeof can>[
   if (!permissions.some((p) => can(viewer, p))) throw new HttpError(403, 'شما اجازهٔ دیدن این بخش را ندارید.');
 }
 
-/** Every setting this person may change, by key. */
+/** Changed on the pages of the units and the roles, at once; here only to be put back from the history. */
+const BY_HISTORY: SettingsScopeId[] = ['holder', 'unit'];
+
+/** Every setting this person may change with the save bar, by key. */
 async function valuesFor(viewer: SessionUser): Promise<Values> {
-  const scopes = scopesFor(viewer);
+  const scopes = scopesFor(viewer).filter((s) => !BY_HISTORY.includes(s));
   const read = await Promise.all(scopes.map((s) => SCOPES[s].read()));
   return Object.fromEntries(scopes.flatMap((s, i) => Object.entries(read[i]).map(([k, v]) => [`${s}.${k}`, v])));
 }
@@ -168,7 +189,7 @@ const changesSchema = z.object({
 
 /** The changes of a request by scope, each scope being one this person may change. */
 function byScope(viewer: SessionUser, changes: z.infer<typeof changesSchema>['changes']) {
-  const allowed = new Set(scopesFor(viewer));
+  const allowed = new Set(scopesFor(viewer).filter((s) => !BY_HISTORY.includes(s)));
   const groups = new Map<SettingsScopeId, typeof changes>();
   for (const change of changes) {
     const scope = scopeOf(change.key);
@@ -225,6 +246,14 @@ const IN_USE: Partial<Record<string, { query: SQL; text: (n: number) => string }
   meetings: { query: sql`select count(*)::int as n from meeting_action_owners where status in ('open', 'extension')`, text: (n) => `${n} اقدام باز` },
 };
 
+/** «… داده می‌شود؛ … گرفته می‌شود»; null when the permissions stay as they were. */
+function permissionChange(before: string[], after: string[]) {
+  const label = (keys: string[]) => PERMISSIONS.filter((p) => keys.includes(p.key)).map((p) => `«${p.label}»`).join('، ');
+  const taken = before.filter((p) => !after.includes(p));
+  const given = after.filter((p) => !before.includes(p));
+  return [given.length ? `${label(given)} داده می‌شود` : '', taken.length ? `${label(taken)} گرفته می‌شود` : ''].filter(Boolean).join('؛ ') || null;
+}
+
 async function impactOf(key: string, was: unknown, value: unknown): Promise<string | null> {
   const name = nameIn(key);
   const activeCount = async (where?: SQL) => (await db.select({ n: count() }).from(employees).where(and(eq(employees.isActive, true), eq(employees.hasAccount, true), where)))[0].n;
@@ -239,18 +268,13 @@ async function impactOf(key: string, was: unknown, value: unknown): Promise<stri
     }
     case 'role': {
       const [before, after] = [was, value] as { name: string; permissions: string[] }[];
-      const label = (keys: string[]) => PERMISSIONS.filter((p) => keys.includes(p.key)).map((p) => `«${p.label}»`).join('، ');
-      const taken = before.permissions.filter((p) => !after.permissions.includes(p));
-      const given = after.permissions.filter((p) => !before.permissions.includes(p));
-      if (taken.length + given.length === 0) return null;
-      const n = await activeCount(eq(employees.role, name));
-      return `${people(n)} با سطح «${after.name}»: ${[given.length ? `${label(given)} داده می‌شود` : '', taken.length ? `${label(taken)} گرفته می‌شود` : ''].filter(Boolean).join('؛ ')}.`;
+      const change = permissionChange(before.permissions, after.permissions);
+      return change && `${people(await activeCount(eq(employees.role, name)))} با سطح «${after.name}»: ${change}.`;
     }
-    case 'org':
-    case 'caseRoles': {
-      if (!Array.isArray(value) || value.length > 0 || name === 'deputies') return null;
-      const [{ n }] = (await db.execute<{ n: number }>(sql`select count(*)::int as n from hr_requests where status = 'pending'`)).rows;
-      return `یکی از نقش‌ها بی‌صاحب می‌ماند و درخواست‌هایی که به آن برسند متوقف می‌شوند${n ? ` (الان ${toPersianDigits(n)} درخواست در جریان است)` : ''}.`;
+    case 'orgRole': {
+      const [before, after] = [was, value] as { name: string; permissions: string[] }[];
+      const change = permissionChange(before.permissions, after.permissions);
+      return change && `${people((await loadOrg()).holders(name).length)} با نقش «${after.name}»: ${change}.`;
     }
     case 'portal':
       if (name === 'guestAccess' && !value) return 'از این پس هر کسی باید وارد شود؛ هیچ صفحه‌ای بدون ورود باز نمی‌شود.';
@@ -286,7 +310,7 @@ const RENAMES = ['rename.departments', 'rename.locations'];
 
 /** The entries this person may see: those of the settings they may change; the administrator all of them. */
 function historyFilter(viewer: SessionUser): SQL | undefined {
-  if (viewer.role === 'admin') return inArray(auditLog.entity, ['settings', 'role']);
+  if (viewer.role === 'admin') return inArray(auditLog.entity, ['settings', 'role', 'org']);
   const scopes = scopesFor(viewer);
   return and(
     isNotNull(auditLog.settingKey),
@@ -367,9 +391,6 @@ settingsCentreRouter.post(
 
 // ——— Forms and their approval paths ———
 
-/** Which names of the settings a step's signer is, as the form builder writes them. */
-const SIGNER_ROLES: Record<string, string> = { hr: 'org.hrManagerIds', finance: 'org.financeManagerIds', payment: 'org.paymentIds', ceo: 'org.ceoIds', deputy: 'org.deputies' };
-
 /** Every form with who signs it, for the search box, the list of forms and «کجا به کار رفته» beside each role. */
 settingsCentreRouter.get(
   '/settings/forms',
@@ -381,7 +402,6 @@ settingsCentreRouter.get(
         const version = book.current(id, true) ?? book.versionsOf(id)[0];
         if (!version) return [];
         const { label, code, steps, remindAfter } = version.definition;
-        const who = new Set(steps.flatMap((s) => [...s.who, ...(s.parts ?? []).flatMap((p) => p.who)]));
         return [
           {
             id,
@@ -391,8 +411,8 @@ settingsCentreRouter.get(
             published: version.status !== 'draft',
             remindAfter: remindAfter ?? null,
             steps: steps.map((s) => ({ label: s.label, signer: s.signer })),
-            // The roles of the settings that sign it, by the key of the setting.
-            roles: [...who].flatMap((w) => SIGNER_ROLES[w] ?? (CASE_ROLES.some((r) => r.key === w) ? `caseRoles.${w}` : [])),
+            // The organisation's roles that sign it.
+            roles: formRoleIds(version.definition),
           },
         ];
       }),

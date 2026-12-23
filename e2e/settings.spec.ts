@@ -54,9 +54,10 @@ test('the search box opens the setting on its page', async ({ page }) => {
   await box.fill('مدیر مالی');
   const results = page.getByRole('region', { name: 'نتیجهٔ جست‌وجو' });
   await expect(results.getByRole('button', { name: /^فرم‌ها: [۰-۹]+ مسیر تأیید$/ })).toBeVisible();
-  await box.press('Enter');
+  await results.getByRole('button', { name: /: نقش مدیر مالی$/ }).click();
   await expect(page).toHaveURL(/#admin\/roles$/);
-  await expect(page.locator(at('org.financeManagerIds'))).toBeInViewport();
+  await expect(page.getByRole('dialog', { name: 'مدیر مالی' })).toBeVisible();
+  await page.keyboard.press('Escape');
 
   // A colleague's name is found where they were put, and nonsense is told as such.
   await box.fill('قلمبه‌سلمبه');
@@ -141,6 +142,28 @@ test('the access table shows what each level may do and saves a change', async (
   await bar.getByRole('button', { name: 'ذخیره' }).click();
   await dialog.getByRole('button', { name: 'ذخیره شود' }).click();
   await expect(bar).toHaveCount(0);
+});
+
+test('a role of the organisation gives a permission too, in its own column', async ({ page }) => {
+  await page.goto('/#admin/access');
+  await expect(page.getByRole('columnheader', { name: 'نقش سازمانی (افزون بر سطح)' })).toHaveCount(0);
+  await page.getByLabel('نقش سازمانی دیگر در جدول').click();
+  await page.getByRole('option', { name: 'کارشناس مالی' }).click();
+  await expect(page.getByRole('columnheader', { name: 'نقش سازمانی (افزون بر سطح)' })).toBeVisible();
+  const cell = page.getByRole('checkbox', { name: 'مشاهدهٔ گزارش‌ها برای کارشناس مالی' });
+  const bar = page.getByRole('region', { name: 'تغییرهای ذخیره‌نشده' });
+  await cell.check();
+  await expect(bar).toContainText('نقش «کارشناس مالی»');
+  await bar.getByRole('button', { name: 'ذخیره' }).click();
+  await page.getByRole('dialog', { name: 'پیش از ذخیره' }).getByRole('button', { name: 'ذخیره شود' }).click();
+  await expect(bar).toHaveCount(0);
+
+  await page.goto('/#admin/history');
+  page.on('dialog', (d) => void d.accept());
+  await page.getByRole('button', { name: 'برگرداندن نقش کارشناس مالی' }).first().click();
+  await expect(page.getByText('برگشت و در سابقه ثبت شد.')).toBeVisible();
+  await page.goto('/#admin/access');
+  await expect(page.getByRole('columnheader', { name: 'نقش سازمانی (افزون بر سطح)' })).toHaveCount(0);
 });
 
 test('old addresses of the settings open the new pages', async ({ page }) => {

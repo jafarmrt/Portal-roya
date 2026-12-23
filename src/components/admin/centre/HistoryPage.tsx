@@ -1,7 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { Loader2, Undo2 } from 'lucide-react';
 import toast from 'react-hot-toast';
-import { settingField } from '../../../../shared/settingsCentre';
 import { usePortal } from '../../../context/PortalContext';
 import { ApiError, api, errorMessage } from '../../../lib/api';
 import { formatDateTime, toPersianDigits } from '../../../lib/jalali';
@@ -72,7 +71,7 @@ export const HistoryPage: React.FC<{ onOpen: (key: string) => void }> = ({ onOpe
         {items?.map((e) => (
           <li key={e.id} className="py-3 flex flex-wrap items-start gap-x-4 gap-y-2 text-xs">
             <div className="flex-1 min-w-56 space-y-0.5">
-              {e.settingKey && settingField(e.settingKey) ? (
+              {e.settingKey && !e.settingKey.startsWith('rename.') ? (
                 <button type="button" onClick={() => onOpen(e.settingKey!)} className="font-bold text-ink hover:underline text-right">{e.title}</button>
               ) : (
                 <p className="font-bold text-ink">{e.title}</p>

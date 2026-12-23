@@ -871,6 +871,8 @@ export const settings = pgTable('settings', {
    * assignments, and what could not be matched then; null until `adoptOrg` (server/org.ts) has run.
    */
   orgAdoption: jsonb('org_adoption').$type<OrgAdoption | null>(),
+  /** The empty roles in an approval path the admins were told of already (server/orgVacancies.ts). */
+  orgVacantTold: jsonb('org_vacant_told').$type<string[]>().notNull().default([]),
 });
 
 /**

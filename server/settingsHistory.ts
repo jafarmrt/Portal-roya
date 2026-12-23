@@ -1,9 +1,7 @@
 import { AsyncLocalStorage } from 'async_hooks';
 import { inArray } from 'drizzle-orm';
 import type { AuditEntity } from '../shared/audit.js';
-import { COMMITTEES, type Committee, type CommitteeId } from '../shared/hiring.js';
 import { toPersianDigits } from '../shared/jalali.js';
-import type { Deputyship } from '../shared/recruitment.js';
 import { sameSetting, settingField, type SettingsScopeId, settingText } from '../shared/settingsCentre.js';
 import { fromTo } from './audit.js';
 import type { SessionUser } from './auth.js';
@@ -31,26 +29,11 @@ const isNames = (value: unknown): value is string[] => Array.isArray(value) && v
 function idsIn(key: string, value: unknown): string[] {
   const field = settingField(key);
   if (field?.kind === 'people') return value as string[];
-  if (key === 'org.deputies') return (value as Deputyship[]).flatMap((d) => (d.personId ? [d.personId] : []));
-  if (key === 'recruitment.committees') return Object.values(value as Record<string, Committee>).flatMap((c) => [c.chairId, c.secretaryId, ...c.memberIds].filter((id): id is string => Boolean(id)));
-  if (key === 'recruitment.itPersonId') return value ? [value as string] : [];
   return [];
 }
 
 /** What changed, in words. */
 function wording(key: string, was: unknown, now: unknown, nameOf: (id: string) => string): string {
-  if (key === 'org.deputies') {
-    const line = (d: Deputyship) => `${d.title}: ${d.personId ? nameOf(d.personId) : 'بدون معاون'} (${d.departments.join('، ') || 'بدون واحد'})`;
-    const before = (was as Deputyship[]).map(line);
-    return listChange(before, (now as Deputyship[]).map(line)).replace('اضافه:', 'اکنون:').replace('حذف:', 'پیش از این:');
-  }
-  if (key === 'recruitment.committees') {
-    const line = (c: Committee) =>
-      `رئیس ${c.chairId ? nameOf(c.chairId) : 'تعیین نشده'}، دبیر ${c.secretaryId ? nameOf(c.secretaryId) : 'تعیین نشده'}، اعضا ${c.memberIds.map(nameOf).join('، ') || 'هیچ‌کس'}`;
-    const [before, after] = [was, now] as Record<CommitteeId, Committee>[];
-    return COMMITTEES.filter((c) => !sameSetting(before[c.id], after[c.id])).map((c) => `${c.label}: ${fromTo(line(before[c.id]), line(after[c.id]))}`).join('؛ ');
-  }
-  if (key === 'recruitment.itPersonId') return fromTo(was ? nameOf(was as string) : '', now ? nameOf(now as string) : '');
   if (key === 'recruitment.onboardingTemplate') return listChange((was as { title: string }[]).map((t) => t.title), (now as { title: string }[]).map((t) => t.title)).replace(/^ترتیب$/, 'ویرایش آیتم‌ها');
   const field = settingField(key);
   if (!field) return '';

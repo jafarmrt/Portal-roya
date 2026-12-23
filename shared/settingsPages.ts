@@ -11,14 +11,17 @@ export const SETTINGS_SCOPES = {
   systems: ['systems.manage'],
   feature: ['settings.manage'],
   pilot: ['settings.manage'],
-  org: ['hr.manage'],
   hr: ['hr.manage'],
-  caseRoles: ['hr.manage'],
   recruitment: ['recruitment.manage'],
   meetings: ['meetings.manage'],
   rahkaran: ['users.manage'],
   /** Access levels; only the administrator changes who may do what. */
   role: [],
+  /** The organisation's roles: what one is called and lets its holders do. */
+  orgRole: [],
+  /** Who holds a role, and what a unit is under: changed on their own pages, and put back from the history. */
+  holder: ['hr.manage'],
+  unit: ['settings.manage'],
 } as const satisfies Record<string, readonly Permission[]>;
 export type SettingsScopeId = keyof typeof SETTINGS_SCOPES;
 
@@ -60,11 +63,10 @@ export interface SettingsPageInfo {
 
 /** Each page opens at its own address, #admin/<id>. Short pages: none is much longer than two screens. */
 export const SETTINGS_PAGES = [
-  { id: 'units', group: 'org', label: 'واحدها', hint: 'فهرست واحدهای سازمان، مسئول هر واحد و معاونتش', needs: ['settings.manage'] },
+  { id: 'units', group: 'org', label: 'واحدها', hint: 'هر واحد زیر کدام معاونت است و چه کسی مسئول آن است', keywords: 'واحد معاونت معاون شعبه مدیر واحد مسئول ساختار چارت زیر نظر', needs: ['settings.manage', 'hr.manage'] },
+  { id: 'unit-list', group: 'org', label: 'فهرست واحدها', hint: 'ترتیب، تغییر نام، ادغام و حذف واحدها', keywords: 'دپارتمان بخش', needs: ['settings.manage'] },
   { id: 'locations', group: 'org', label: 'محل‌های استقرار', hint: 'شعبه، انبار یا طبقه‌ای که همکاران در آن کار می‌کنند', needs: ['settings.manage'] },
-  { id: 'roles', group: 'org', label: 'نقش‌ها', hint: 'چه کسی درخواست‌ها را تأیید، پرداخت یا امضا می‌کند', needs: ['hr.manage'] },
-  { id: 'deputies', group: 'org', label: 'معاونت‌ها', hint: 'معاون‌ها و واحدهای زیر نظر هر کدام', needs: ['hr.manage'] },
-  { id: 'committees', group: 'org', label: 'کمیته‌ها', hint: 'رئیس، دبیر و اعضای کمیته‌های منابع انسانی', needs: ['recruitment.manage'] },
+  { id: 'roles', group: 'org', label: 'نقش‌ها', hint: 'هر همکار چه نقشی دارد و چه کسی درخواست‌ها را تأیید، پرداخت یا امضا می‌کند', keywords: 'نقش سمت تأییدکننده تایید مسیر تأیید معاون کمیته رئیس دبیر فروشنده میز فهرست بررسی بدون نقش', needs: ['hr.manage'] },
   { id: 'substitutes', group: 'org', label: 'جانشین‌ها', hint: 'جانشین همکارانی که در مرخصی‌اند', keywords: 'جانشین نماینده مرخصی تفویض اختیار', needs: ['hr.manage'] },
 
   { id: 'access', group: 'access', label: 'جدول دسترسی', hint: 'هر سطح دسترسی چه کاری می‌تواند بکند', keywords: 'نقش سطح دسترسی مجوز اجازه ادمین کاربر', needs: [] },
@@ -110,7 +112,7 @@ export type SettingsPageId = (typeof SETTINGS_PAGES)[number]['id'];
 export const HISTORY_PAGE = 'history';
 
 /** Addresses from before the centre, and those of the settings pages that moved into it. */
-const OLD_ADDRESSES: Record<string, SettingsPageId> = { general: 'look', lists: 'units' };
+const OLD_ADDRESSES: Record<string, SettingsPageId> = { general: 'look', lists: 'unit-list', org: 'roles', deputies: 'units', committees: 'roles' };
 
 export const pageInfo = (id: string | null | undefined): SettingsPageInfo | undefined => SETTINGS_PAGES.find((p) => p.id === ((id && OLD_ADDRESSES[id]) || id));
 export const mayOpenPage = (page: SettingsPageInfo, viewer: SettingsViewer) => viewer.isAdmin || page.needs.some((p) => viewer.can(p));

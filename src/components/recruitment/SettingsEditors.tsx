@@ -1,79 +1,7 @@
 import React, { useId, useState } from 'react';
 import { ChevronDown, Plus, Trash2 } from 'lucide-react';
-import { SearchableSelect } from '../common/SearchableSelect';
-import { inputClass, labelClass, secondaryButtonClass } from '../common/Modal';
-import { DEPUTY_TITLE_MAX, type Deputyship } from '../../../shared/recruitment';
-import { COMMITTEE_MEMBERS_MAX, type Committee } from '../../../shared/hiring';
+import { inputClass, labelClass } from '../common/Modal';
 import { ITEM_DETAILS_MAX, ITEM_TITLE_MAX, ITEMS_MAX, type Phase, PHASES, type Responsible, RESPONSIBLES, type TemplateItem } from '../../../shared/onboarding';
-import { PeoplePicker, useAccountHolders } from './parts';
-
-// The editors of the settings recruitment shares with the rest of the organisation, as «مرکز تنظیمات» shows them.
-
-export const newDeputyship = (): Deputyship => ({ id: `dep-${Date.now().toString(36)}`, title: '', personId: null, departments: [] });
-
-/** One deputyship: its name, its deputy and the units under it (a unit is under one deputyship at most). */
-export const DeputyEditor: React.FC<{
-  deputy: Deputyship;
-  departments: string[];
-  takenElsewhere: Map<string, string>;
-  disabled: boolean;
-  onChange: (d: Deputyship) => void;
-  onRemove: () => void;
-}> = ({ deputy, departments, takenElsewhere, disabled, onChange, onRemove }) => {
-  const id = useId();
-  const people = useAccountHolders();
-  return (
-    <div className="p-4 rounded-2xl border border-line bg-white space-y-3">
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-        <div>
-          <label htmlFor={`${id}-title`} className={labelClass}>نام معاونت</label>
-          <input id={`${id}-title`} value={deputy.title} onChange={(e) => onChange({ ...deputy, title: e.target.value })} maxLength={DEPUTY_TITLE_MAX} className={inputClass} disabled={disabled} />
-        </div>
-        <div>
-          <label htmlFor={`${id}-person`} className={labelClass}>معاون</label>
-          <SearchableSelect id={`${id}-person`} value={deputy.personId ?? ''} onChange={(e) => onChange({ ...deputy, personId: e.target.value || null })} className={inputClass} disabled={disabled}>
-            <option value="">تعیین نشده (این مرحله رد می‌شود)</option>
-            {people.map((p) => (
-              <option key={p.id} value={p.id}>
-                {p.firstName} {p.lastName} ({p.position || p.department})
-              </option>
-            ))}
-          </SearchableSelect>
-        </div>
-      </div>
-      <fieldset>
-        <legend className={labelClass}>واحدهای زیر نظر این معاونت</legend>
-        <div className="flex flex-wrap gap-2">
-          {departments.map((d) => {
-            const other = takenElsewhere.get(d);
-            const checked = deputy.departments.includes(d);
-            return (
-              <label
-                key={d}
-                title={other ? `زیر «${other}» است` : undefined}
-                className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border text-xs cursor-pointer ${checked ? 'border-red-600 bg-brand-soft font-bold' : 'border-line-strong'} ${other ? 'opacity-50 cursor-not-allowed' : ''}`}
-              >
-                <input
-                  type="checkbox"
-                  checked={checked}
-                  disabled={disabled || Boolean(other)}
-                  onChange={(e) => onChange({ ...deputy, departments: e.target.checked ? [...deputy.departments, d] : deputy.departments.filter((x) => x !== d) })}
-                  className="accent-red-700"
-                />
-                {d}
-              </label>
-            );
-          })}
-        </div>
-      </fieldset>
-      {!disabled && (
-        <button type="button" onClick={onRemove} className={`${secondaryButtonClass} text-danger-800`}>
-          <Trash2 className="w-4 h-4" /> حذف این معاونت
-        </button>
-      )}
-    </div>
-  );
-};
 
 /** The onboarding template (F-HR-033): the items every new plan starts from. */
 export const TemplateEditor: React.FC<{ value: TemplateItem[]; disabled: boolean; onChange: (v: TemplateItem[]) => void }> = ({ value, disabled, onChange }) => {
@@ -143,38 +71,6 @@ export const TemplateEditor: React.FC<{ value: TemplateItem[]; disabled: boolean
           </button>
         </div>
       )}
-    </div>
-  );
-};
-
-/** A committee: its chair (who approves the minutes), its secretary (who writes them) and members. */
-export const CommitteeEditor: React.FC<{ label: string; value: Committee; disabled: boolean; onChange: (c: Committee) => void }> = ({ label, value, disabled, onChange }) => {
-  const id = useId();
-  const people = useAccountHolders();
-  const select = (key: 'chairId' | 'secretaryId', title: string) => (
-    <div>
-      <label htmlFor={`${id}-${key}`} className={labelClass}>{title}</label>
-      <SearchableSelect id={`${id}-${key}`} value={value[key] ?? ''} onChange={(e) => onChange({ ...value, [key]: e.target.value || null })} className={inputClass} disabled={disabled}>
-        <option value="">تعیین نشده</option>
-        {people.map((p) => (
-          <option key={p.id} value={p.id}>
-            {p.firstName} {p.lastName} ({p.position || p.department})
-          </option>
-        ))}
-      </SearchableSelect>
-    </div>
-  );
-  return (
-    <div className="p-4 rounded-2xl border border-line bg-white space-y-3">
-      <h3 className="text-sm font-black text-ink">{label}</h3>
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-        {select('chairId', 'رئیس (تأیید صورتجلسه)')}
-        {select('secretaryId', 'دبیر (نوشتن صورتجلسه)')}
-      </div>
-      <div>
-        <span className={labelClass}>اعضا</span>
-        <PeoplePicker value={value.memberIds} onChange={(memberIds) => onChange({ ...value, memberIds })} max={COMMITTEE_MEMBERS_MAX} label={`اعضای ${label}`} disabled={disabled} />
-      </div>
     </div>
   );
 };

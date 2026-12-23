@@ -1,5 +1,4 @@
-import { DEFAULT_HR_SETTINGS, LIST_DAY_MAX, LIST_DAYS_MAX, MAX_PER_MONTH_LIMIT, ORG_ROLE_MAX, ORG_ROLES, PROBATION_MONTHS_MAX } from './hrServices.js';
-import { CASE_ROLE_MAX, CASE_ROLES } from './hrCases.js';
+import { DEFAULT_HR_SETTINGS, LIST_DAY_MAX, LIST_DAYS_MAX, MAX_PER_MONTH_LIMIT, PROBATION_MONTHS_MAX } from './hrServices.js';
 import { INSURANCE_PLANS_MAX, INSURANCE_TEXT_MAX } from './hrInsurance.js';
 import { DEFAULT_MEETING_SETTINGS, SCREEN_FOLLOW_UPS, WEEKDAYS } from './meetings.js';
 import { DEFAULT_RECRUITMENT_SETTINGS, REMIND_DAYS_MAX } from './recruitment.js';
@@ -60,18 +59,10 @@ const FEATURE_FIELDS: SettingField[] = FEATURES.filter((f) => f.key !== 'suggest
   options: FEATURE_STATES,
 }));
 
-const ROLE_FIELDS: SettingField[] = [
-  ...ORG_ROLES.map((r) => ({ key: `org.${r.key}`, page: 'roles' as const, section: 'تأیید و پرداخت درخواست‌ها', label: r.label, hint: r.hint, keywords: 'نقش تأییدکننده مدیر مسیر تأیید', kind: 'people' as const, count: ORG_ROLE_MAX })),
-  ...CASE_ROLES.map((r) => ({ key: `caseRoles.${r.key}`, page: 'roles' as const, section: 'فرم‌های مدیران', label: r.label, hint: r.hint, keywords: 'نقش امضا تسویه‌حساب جابه‌جایی تغییر حقوق', kind: 'people' as const, count: CASE_ROLE_MAX })),
-];
-
 export const SETTING_FIELDS: readonly SettingField[] = [
   // سازمان و نقش‌ها
-  { key: 'portal.departments', page: 'units', label: 'واحدهای سازمانی', keywords: 'واحد دپارتمان بخش فهرست تغییر نام ادغام', kind: 'custom' },
+  { key: 'portal.departments', page: 'unit-list', label: 'واحدهای سازمانی', keywords: 'واحد دپارتمان بخش فهرست تغییر نام ادغام', kind: 'custom' },
   { key: 'portal.locations', page: 'locations', label: 'محل‌های استقرار', keywords: 'محل شعبه انبار طبقه دفتر شیراز مشهد', kind: 'custom' },
-  ...ROLE_FIELDS,
-  { key: 'org.deputies', page: 'deputies', label: 'معاونت‌ها', keywords: 'معاون معاونت فروش واحدهای زیر نظر', kind: 'custom' },
-  { key: 'recruitment.committees', page: 'committees', label: 'کمیته‌های منابع انسانی', keywords: 'کمیته فنی عالی رئیس دبیر اعضا صورتجلسه', kind: 'custom' },
 
   // کاربران و دسترسی
   { key: 'portal.guestAccess', page: 'guest', section: 'دسترسی مهمان (بدون ورود)', label: 'نمایش پرتال به کاربران واردنشده', hint: 'اخبار و اطلاعیه‌های عمومی، نظرسنجی‌ها (بدون پاسخ‌های متنی)، اسناد، آموزش، تقویم و سامانه‌ها.', keywords: 'مهمان بدون ورود عمومی', kind: 'toggle' },
@@ -101,7 +92,6 @@ export const SETTING_FIELDS: readonly SettingField[] = [
   { key: 'recruitment.retentionYears', page: 'hiring', section: 'متقاضیان', label: 'مدت نگهداری اطلاعات متقاضیان', hint: 'این مدت پس از بسته شدن آخرین پرونده، نام، تماس، فایل‌ها و یادداشت‌ها خودکار پاک می‌شود. آمار می‌ماند و پروندهٔ استخدام‌شده‌ها پاک نمی‌شود.', keywords: 'حذف اطلاعات شخصی نگهداری سال', kind: 'number', min: RETENTION_YEARS_MIN, max: RETENTION_YEARS_MAX, unit: 'سال' },
   { key: 'recruitment.publicUrl', page: 'applicant-link', label: 'آدرس اینترنتی پرتال', hint: 'متقاضی فرم رزومهٔ سازمانی (F-HR-017) را با یک لینک شخصی از خانه پر می‌کند. اگر خالی بماند، لینک فقط از شبکهٔ داخلی شرکت کار می‌کند.', keywords: 'لینک متقاضی اینترنت بیرون دامنه', kind: 'text', max: 200, ltr: true, placeholder: 'https://portal.example.com' },
   { key: 'recruitment.linkDays', page: 'applicant-link', label: 'اعتبار هر لینک', keywords: 'لینک متقاضی اعتبار مهلت', kind: 'number', min: 1, max: LINK_DAYS_MAX, unit: 'روز' },
-  { key: 'recruitment.itPersonId', page: 'onboarding', label: 'مسئول انفورماتیک', hint: 'کارهای «انفورماتیک» هر برنامهٔ جامعه‌پذیری به او می‌رسد: رایانه، تلفن و حساب‌های همکار تازه.', keywords: 'انفورماتیک رایانه حساب همکار تازه', kind: 'custom' },
   { key: 'recruitment.onboardingTemplate', page: 'onboarding', label: 'الگوی جامعه‌پذیری (F-HR-033)', keywords: 'جامعه‌پذیری همکار تازه الگو برنامه آیتم', kind: 'custom' },
 
   // جلسه‌ها
@@ -177,7 +167,7 @@ const DEFAULTS: Partial<Record<SettingsScopeId, object>> = {
   rahkaran: DEFAULT_RAHKARAN_SETTINGS,
 };
 /** People have no default, and neither have the organisation's own lists. */
-const WITHOUT_DEFAULT = new Set(['recruitment.committees', 'recruitment.itPersonId', 'recruitment.deputies', 'recruitment.publicUrl', 'hr.attendanceUrl', 'hr.insurancePlans']);
+const WITHOUT_DEFAULT = new Set(['recruitment.publicUrl', 'hr.attendanceUrl', 'hr.insurancePlans']);
 
 /** The value a setting starts with; undefined where there is none to go back to. */
 export function defaultSetting(key: string): unknown {

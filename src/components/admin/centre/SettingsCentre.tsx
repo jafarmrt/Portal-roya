@@ -12,7 +12,7 @@ import { ConnectionsPage, RahkaranPage, SystemsPage } from './ConnectionPages';
 import { BoxesPage, CategoriesPage, EmojisPage, OccasionsPage, ThanksSettingsPage } from './CulturePages';
 import { HistoryPage } from './HistoryPage';
 import { DashboardPage, FeaturesPage, LookPage, PilotPage, WorkLinksPage } from './MenuPages';
-import { CommitteesPage, DeputiesPage, ManagedListPage, RolesPage, SubstitutesPage } from './OrgPages';
+import { ManagedListPage, RolesPage, SubstitutesPage, UnitsPage } from './OrgPages';
 import { FieldCards } from './parts';
 import { SaveBar } from './SaveBar';
 import { searchSettings, settingsIndex } from './search';
@@ -48,6 +48,10 @@ interface Target {
   at: number;
 }
 
+/** A role of the organisation is opened, not scrolled to. */
+const ROLE_TARGET = 'org-role.';
+const nameIn = (key: string) => key.slice(key.indexOf('.') + 1);
+
 interface Health {
   connectionErrors: number;
   server: 'ok' | 'warning' | null;
@@ -56,15 +60,13 @@ interface Health {
 function pageBody(id: SettingsPageId, target: Target | null, onChecked: () => void): React.ReactNode {
   switch (id) {
     case 'units':
+      return <UnitsPage />;
+    case 'unit-list':
       return <ManagedListPage key="units" list="departments" />;
     case 'locations':
       return <ManagedListPage key="locations" list="locations" />;
     case 'roles':
-      return <RolesPage />;
-    case 'deputies':
-      return <DeputiesPage />;
-    case 'committees':
-      return <CommitteesPage />;
+      return <RolesPage asked={target?.key.startsWith(ROLE_TARGET) ? { roleId: target.key.slice(ROLE_TARGET.length), at: target.at } : undefined} />;
     case 'substitutes':
       return <SubstitutesPage />;
     case 'access':
@@ -115,7 +117,7 @@ function pageBody(id: SettingsPageId, target: Target | null, onChecked: () => vo
 }
 
 const Centre: React.FC = () => {
-  const { can, isAdmin, focusId, setActiveTab } = usePortal();
+  const { can, isAdmin, focusId, setActiveTab, org } = usePortal();
   const centre = useCentre();
   const nameOf = useNameOf();
   const { forms } = useSettingsForms();
@@ -147,7 +149,12 @@ const Centre: React.FC = () => {
   const openKey = (key: string) => {
     const field = settingField(key);
     if (field) go(field.page, key);
-    else if (key.startsWith('role.')) go('access');
+    else if (key.startsWith('role.') || key.startsWith('orgRole.')) go('access');
+    else if (key.startsWith('holder.')) {
+      const [role, unit] = nameIn(key).split('@');
+      if (unit) go('units', `org-unit.${unit}`);
+      else go('roles', `${ROLE_TARGET}${role}`);
+    } else if (key.startsWith('unit.')) go('units', `org-unit.${nameIn(key)}`);
   };
 
   // The setting asked for is scrolled to and marked for a moment. Some come only once their data has
@@ -168,7 +175,7 @@ const Centre: React.FC = () => {
     return () => window.clearTimeout(timer);
   }, [target]);
 
-  const index = useMemo(() => settingsIndex({ pages, has: centre.has, value: centre.value, nameOf, forms, isAdmin }), [pages, centre, nameOf, forms, isAdmin]);
+  const index = useMemo(() => settingsIndex({ pages, has: centre.has, value: centre.value, nameOf, forms, isAdmin, org }), [pages, centre, nameOf, forms, isAdmin, org]);
   const results = useMemo(() => searchSettings(index, forms, query), [index, forms, query]);
   const asked = query.trim();
   const [all, setAll] = useState(false);
@@ -177,7 +184,7 @@ const Centre: React.FC = () => {
 
   if (!current) return null;
 
-  const changedOn = (p: SettingsPageInfo) => centre.changes.some((key) => (settingField(key)?.page ?? (key.startsWith('role.') ? 'access' : '')) === p.id);
+  const changedOn = (p: SettingsPageInfo) => centre.changes.some((key) => (settingField(key)?.page ?? (/^(role|orgRole)\./.test(key) ? 'access' : '')) === p.id);
   const badge = (id: SettingsGroupId) => {
     if (pages.some((p) => p.group === id && changedOn(p))) return <span className="w-2 h-2 rounded-full bg-amber-500" role="img" aria-label="ذخیره نشده" title="ذخیره نشده" />;
     if (id === 'connections' && health && health.connectionErrors > 0) return <span className="px-2 py-0.5 rounded-lg bg-danger-100 text-danger-800 text-xs font-bold">{toPersianDigits(health.connectionErrors)} خطا</span>;

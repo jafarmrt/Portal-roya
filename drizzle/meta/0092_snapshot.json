@@ -1,5 +1,5 @@
 {
-  "id": "129b8899-d9cd-430a-8b36-ecba2668dc56",
+  "id": "fc1e5459-5da6-4075-88a7-5633203690b8",
   "prevId": "407ce45c-bc77-4752-b95c-4a2a314cf6e9",
   "version": "7",
   "dialect": "postgresql",
@@ -492,30 +492,6 @@
           "notNull": true,
           "default": "''"
         },
-        "setting_key": {
-          "name": "setting_key",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "before": {
-          "name": "before",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "after": {
-          "name": "after",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "undo_of": {
-          "name": "undo_of",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": false
-        },
         "created_at": {
           "name": "created_at",
           "type": "timestamp with time zone",
@@ -551,27 +527,6 @@
             },
             {
               "expression": "entity_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "audit_log_setting_idx": {
-          "name": "audit_log_setting_idx",
-          "columns": [
-            {
-              "expression": "setting_key",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "id",
               "isExpression": false,
               "asc": true,
               "nulls": "last"
@@ -1732,44 +1687,6 @@
           "onUpdate": "no action"
         }
       },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {},
-      "isRLSEnabled": false
-    },
-    "public.connection_checks": {
-      "name": "connection_checks",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "text",
-          "primaryKey": true,
-          "notNull": true
-        },
-        "last_ok_at": {
-          "name": "last_ok_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "last_error_at": {
-          "name": "last_error_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "last_error": {
-          "name": "last_error",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "''"
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {},
       "compositePrimaryKeys": {},
       "uniqueConstraints": {},
       "policies": {},
@@ -14157,17 +14074,18 @@
           "notNull": true,
           "default": "'{}'::jsonb"
         },
-        "session_days": {
-          "name": "session_days",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": false
-        },
         "org_adoption": {
           "name": "org_adoption",
           "type": "jsonb",
           "primaryKey": false,
           "notNull": false
+        },
+        "org_vacant_told": {
+          "name": "org_vacant_told",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'[]'::jsonb"
         }
       },
       "indexes": {},
