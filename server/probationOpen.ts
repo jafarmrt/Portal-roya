@@ -3,9 +3,10 @@ import { toPersianDigits } from '../shared/jalali.js';
 import { REVIEWABLE, type ReviewerRole } from '../shared/probation.js';
 import type { RecruitmentSettings } from '../shared/recruitment.js';
 import { db } from './db/index.js';
-import { applications, departmentPages, onboardingPlans, recruitmentEvents } from './db/schema.js';
+import { applications, onboardingPlans, recruitmentEvents } from './db/schema.js';
 import { approvedPlan } from './hiringPlan.js';
 import { createNotifications } from './notify.js';
+import { loadOrg } from './org.js';
 import { type Engine, signsFor, withSubstitutes } from './processEngine.js';
 
 // Phase 4: who reviews a new colleague's probation, and opening the review. Kept apart from the routes so
@@ -15,9 +16,10 @@ type PlanRow = typeof onboardingPlans.$inferSelect;
 
 /** The reviewers of each role: F-HR-005's manager, deputy and HR manager, and F-HR-011's evaluators. */
 export async function reviewersOf(p: PlanRow, settings: RecruitmentSettings): Promise<Partial<Record<ReviewerRole, string[]>>> {
-  const [page] = await db.select({ headId: departmentPages.headId }).from(departmentPages).where(eq(departmentPages.department, p.department));
-  const manager = p.ownerId ?? page?.headId ?? null;
-  const deputy = settings.deputies.find((d) => d.departments.includes(p.department))?.personId ?? null;
+  const org = await loadOrg();
+  const unit = org.unitNamed(p.department)?.name ?? p.department;
+  const manager = p.ownerId ?? org.headOf(unit);
+  const deputy = settings.deputies.find((d) => d.departments.includes(unit))?.personId ?? null;
   let technical: string | null = null;
   let psych: string | null = null;
   if (p.applicationId) {

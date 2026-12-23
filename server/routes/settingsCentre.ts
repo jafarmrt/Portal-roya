@@ -3,7 +3,7 @@ import { Router } from 'express';
 import { z } from 'zod';
 import { FEATURES, featureState, isFeatureKey, switchable } from '../../shared/features.js';
 import { toPersianDigits } from '../../shared/jalali.js';
-import { CASE_ROLES, caseRoles } from '../../shared/hrCases.js';
+import { CASE_ROLES } from '../../shared/hrCases.js';
 import { effectivePermissions, PERMISSIONS } from '../../shared/permissions.js';
 import { rahkaranSettings } from '../../shared/rahkaran.js';
 import {
@@ -27,6 +27,7 @@ import { loadOrgStructure } from '../orgStructure.js';
 import { expiredCandidates } from '../recruitmentRetention.js';
 import { jobStatuses } from '../jobs.js';
 import { serverStatus } from '../maintenance.js';
+import { loadCaseRoles } from '../processEngine.js';
 import { loadForms } from '../processForms.js';
 import { ensureSettings } from '../settings.js';
 import { whileUndoing } from '../settingsHistory.js';
@@ -106,7 +107,7 @@ const SCOPES: Record<SettingsScopeId, Scope> = {
     },
     save: (viewer, hr) => saveHrSettings(viewer, { hr }),
   },
-  caseRoles: { read: async () => ({ ...caseRoles((await ensureSettings()).hrCaseRoles) }), save: saveCaseRoles },
+  caseRoles: { read: async () => ({ ...(await loadCaseRoles()) }), save: saveCaseRoles },
   recruitment: {
     read: async () => {
       // The deputyships and the approvers are the organisation's (scope `org`).

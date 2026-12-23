@@ -10,7 +10,6 @@ import {
   type CaseFormDef,
   caseNumber,
   type CaseRoles,
-  caseRoles,
   type CaseStatus,
   type CaseValues,
   checkValues,
@@ -27,7 +26,8 @@ import { can, type SessionUser } from '../auth.js';
 import { checkRoom, fileName, receiveFiles } from '../candidateFiles.js';
 import { isDayOff } from '../dayWeek.js';
 import { db } from '../db/index.js';
-import { employees, hrCases, hrEvents, settings } from '../db/schema.js';
+import { employees, hrCases, hrEvents } from '../db/schema.js';
+import { CASE_ROLE_IDS, saveHolders } from '../org.js';
 import { broadcastChange } from '../events.js';
 import { featureConfig } from '../features.js';
 import { HttpError, currentUser, newId, parse, route } from '../http.js';
@@ -49,6 +49,7 @@ import {
   stepSigners,
   waitingOn,
   withStanding,
+  loadCaseRoles,
 } from '../processEngine.js';
 import type { FormBook } from '../processForms.js';
 import { fullName } from '../serializers.js';
@@ -503,10 +504,11 @@ export async function saveCaseRoles(viewer: SessionUser, body: unknown) {
   for (const role of CASE_ROLES) {
     for (const id of input[role.key] ?? []) if (!people.has(id)) throw new HttpError(400, `«${role.label}» باید همکار فعال با حساب پرتال باشد.`);
   }
-  const before = caseRoles((await ensureSettings()).hrCaseRoles);
-  const roles = caseRoles({ ...before, ...input });
-  await db.update(settings).set({ hrCaseRoles: roles }).where(eq(settings.id, 'global'));
+  const before = await loadCaseRoles();
+  await saveHolders(viewer, Object.fromEntries(CASE_ROLES.map((r) => [CASE_ROLE_IDS[r.key], input[r.key]])));
+  const roles = await loadCaseRoles();
   await recordScope(viewer, 'caseRoles', before, roles);
+  broadcastChange('org');
   broadcastChange('hr');
   return { roles, canManage: true };
 }

@@ -23,7 +23,8 @@ import {
 } from '../../shared/candidates.js';
 import { todayJalali, toPersianDigits } from '../../shared/jalali.js';
 import { db } from '../db/index.js';
-import { applications, calendarEvents, candidates, departmentPages, interviewResults, interviews, recruitmentEvents, staffingRequests } from '../db/schema.js';
+import { applications, calendarEvents, candidates, interviewResults, interviews, recruitmentEvents, staffingRequests } from '../db/schema.js';
+import { loadOrg } from '../org.js';
 import { broadcastChange } from '../events.js';
 import { currentUser, HttpError, newId, parse, route } from '../http.js';
 import { createNotifications } from '../notify.js';
@@ -574,6 +575,6 @@ interviewsRouter.post(
 
 /** The unit's head, told of a hire for their unit. */
 async function unitHeadOf(r: RequestRow) {
-  const [page] = await db.select({ headId: departmentPages.headId }).from(departmentPages).where(eq(departmentPages.department, r.department));
-  return page?.headId ? [page.headId] : [];
+  const head = (await loadOrg()).headOf(r.department);
+  return head ? [head] : [];
 }

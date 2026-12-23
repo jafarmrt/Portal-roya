@@ -7,8 +7,9 @@ import { db } from './db/index.js';
 import { employees } from './db/schema.js';
 import { fromCompanyNetwork } from './network.js';
 import { guestSettings } from './settings.js';
+import type { HeldRole } from '../shared/org.js';
 import { ADMIN_ROLE_ID, type Permission } from '../shared/permissions.js';
-import { rolePermissions } from './roles.js';
+import { accessOfPerson } from './roles.js';
 
 export const SESSION_COOKIE = 'roya_session';
 const BCRYPT_ROUNDS = 12;
@@ -17,8 +18,8 @@ export const LOCK_MINUTES = 15;
 
 export type Employee = typeof employees.$inferSelect;
 
-/** The signed-in user together with the permissions their role grants. */
-export type SessionUser = Employee & { permissions: Permission[] };
+/** The signed-in user together with what they may do and their roles in the organisation today. */
+export type SessionUser = Employee & { permissions: Permission[]; orgRoles: HeldRole[] };
 
 export interface AuthedRequest extends Request {
   user?: SessionUser;
@@ -33,7 +34,7 @@ export function isAdmin(user: Pick<Employee, 'role'> | undefined | null) {
 }
 
 export async function withPermissions(user: Employee): Promise<SessionUser> {
-  return { ...user, permissions: await rolePermissions(user.role) };
+  return { ...user, ...(await accessOfPerson(user)) };
 }
 
 /**

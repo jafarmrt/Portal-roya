@@ -41,6 +41,7 @@ import type { RecognitionTutorial } from '../../shared/recognitionTutorial.js';
 import type { BatchStatus, Delegation, HrAction, HrFormId, HrSettings, HrStatus, StoredOrgStructure } from '../../shared/hrServices.js';
 import type { CaseFormDef, CaseRoles, CaseSignature, CaseStatus, CaseValues } from '../../shared/hrCases.js';
 import type { ActionStatus, Approval, Attendance, FileTextSource, FileTextStatus, MeetingKind, MeetingRole, MeetingScreenState, MeetingSettings, MeetingStatus, OwnerKind, Rsvp, SeriesRecurrence } from '../../shared/meetings.js';
+import type { Desk, OrgAdoption, OrgRoleKind, OrgRoleScope, UnitKind } from '../../shared/org.js';
 import type { MonthlySummary } from '../../shared/reports.js';
 import type { HonorStatus } from '../../shared/eventHonors.js';
 import type { EntryKind, EventEffects, EventLimits, EventOverall, EventPhase, EventStatus, EventTheme, Format, IdeaKind, QuizState, RankBy, ScheduleItem, Scoring, ScreenState, StagePolicy, TieRule, WishStatus } from '../../shared/specialEvents.js';
@@ -778,6 +779,7 @@ export const guideFeedback = pgTable(
 // A department's own page: who leads it and what colleagues can come to it for.
 export const departmentPages = pgTable('department_pages', {
   department: text('department').primaryKey(),
+  /** Not read since the unit's head became a role (org_assignments); kept for its data. */
   headId: text('head_id').references(() => employees.id, { onDelete: 'set null' }),
   // "What to come to us for", HTML from the editor, sanitized when saved.
   about: text('about').notNull().default(''),
@@ -842,23 +844,25 @@ export const settings = pgTable('settings', {
   recognitionValues: jsonb('recognition_values').$type<RecognitionValue[]>().notNull().default([]),
   /** Fairness flags the programme's owner has looked at («دیدم») (phase 2, 2.6). */
   recognitionFlagsSeen: jsonb('recognition_flags_seen').$type<string[]>().notNull().default([]),
-  /** «جذب و استخدام»: deputyships and the approvers of each step ({} = the defaults, see shared/recruitment.ts). */
+  /** «جذب و استخدام»'s own settings ({} = the defaults, see shared/recruitment.ts); the people it names are in org_assignments. */
   recruitment: jsonb('recruitment').$type<Partial<RecruitmentSettings>>().notNull().default({}),
   /** What happens to colleagues Rahkaran no longer lists ({} = the defaults, see shared/rahkaran.ts). */
   rahkaran: jsonb('rahkaran').$type<Partial<RahkaranSettings>>().notNull().default({}),
-  /**
-   * Who holds the roles the forms go through: deputyships, HR, the CEO, finance and payment ({} = taken
-   * from the recruitment settings, see shared/hrServices.ts `orgStructure`). Recruitment reads them from here.
-   */
+  /** Who held the forms' roles before org_assignments; read once by `adoptOrg` (server/org.ts) and kept for its data. */
   orgStructure: jsonb('org_structure').$type<StoredOrgStructure>().notNull().default({}),
   /** «اداری و منابع انسانی»: the attendance link, the advance list's days and limits ({} = the defaults). */
   hrServices: jsonb('hr_services').$type<Partial<HrSettings> & { lastListReminder?: string; delegations?: Delegation[] }>().notNull().default({}),
-  /** «ویژهٔ مدیران»: the roles only the managers' forms need (clearance units, committee); see shared/hrCases.ts. */
+  /** Who held the managers' forms' roles before org_assignments; read once by `adoptOrg` and kept for its data. */
   hrCaseRoles: jsonb('hr_case_roles').$type<Partial<CaseRoles>>().notNull().default({}),
   /** «صورت‌جلسات»: reminder days, extension and approval rules, number formats ({} = the defaults, see shared/meetings.ts). */
   meetings: jsonb('meetings').$type<Partial<MeetingSettings>>().notNull().default({}),
   /** Days a colleague stays signed in without opening the portal (null = SESSION_DAYS of .env). */
   sessionDays: integer('session_days'),
+  /**
+   * When the lists of names this portal kept its roles in (above, the unit pages and the form builder) became
+   * assignments, and what could not be matched then; null until `adoptOrg` (server/org.ts) has run.
+   */
+  orgAdoption: jsonb('org_adoption').$type<OrgAdoption | null>(),
 });
 
 /**
@@ -871,6 +875,69 @@ export const connectionChecks = pgTable('connection_checks', {
   lastErrorAt: timestamp('last_error_at', { withTimezone: true }),
   lastError: text('last_error').notNull().default(''),
 });
+
+// ——— «سازمان و نقش‌ها»: units, roles and who holds them (shared/org.ts, server/org.ts) ———
+
+/**
+ * The organisation's units. Records keep a unit's name; this table is what a name means: its fixed id, the
+ * names it had before, what it belongs to. `settings.departments` holds the names of the listed ones in order,
+ * and both are written together by server/departments.ts.
+ */
+export const orgUnits = pgTable(
+  'org_units',
+  {
+    id: text('id').primaryKey(),
+    name: text('name').notNull(),
+    parentId: text('parent_id').references((): AnyPgColumn => orgUnits.id, { onDelete: 'set null' }),
+    kind: text('kind').$type<UnitKind>().notNull().default('unit'),
+    /** In the list of units colleagues are placed in; a deputyship may only group others. */
+    listed: boolean('listed').notNull().default(true),
+    /** Names it had before, or that were merged into it: old records and files still find it. */
+    aliases: text('aliases').array().notNull().default([]),
+    position: integer('position').notNull().default(0),
+    archivedAt: timestamp('archived_at', { withTimezone: true }),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex('org_units_name_idx').on(t.name).where(sql`${t.archivedAt} is null`)],
+);
+
+/** What someone does in the organisation: a job (seller, unit head) or a duty in a process (a committee's chair). */
+export const orgRoles = pgTable('org_roles', {
+  id: text('id').primaryKey(), // a built-in's key (shared/org.ts) or 'role-<uuid>'
+  name: text('name').notNull(),
+  description: text('description').notNull().default(''),
+  kind: text('kind').$type<OrgRoleKind>().notNull().default('job'),
+  scope: text('scope').$type<OrgRoleScope>().notNull().default('company'),
+  /** One holder at a time (per unit, for a unit's role). */
+  single: boolean('single').notNull().default(false),
+  desk: text('desk').$type<Desk>().notNull().default(''),
+  /** What its holders may do, on top of their access level. */
+  permissions: text('permissions').array().notNull().default([]),
+  position: integer('position').notNull().default(1000),
+  archivedAt: timestamp('archived_at', { withTimezone: true }),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+});
+
+/** Who holds which role, where and from when to when. Ended ones stay, as the history. */
+export const orgAssignments = pgTable(
+  'org_assignments',
+  {
+    id: serial('id').primaryKey(),
+    personId: text('person_id').notNull().references(() => employees.id, { onDelete: 'cascade' }),
+    roleId: text('role_id').notNull().references(() => orgRoles.id, { onDelete: 'cascade' }),
+    unitId: text('unit_id').references(() => orgUnits.id, { onDelete: 'cascade' }),
+    /** Jalali days, both included; no last day = until further notice. */
+    fromDate: text('from_date').notNull(),
+    toDate: text('to_date'),
+    /** The role the colleague's home page comes from, when they hold more than one. */
+    isPrimary: boolean('is_primary').notNull().default(false),
+    /** Taken away before its last day, at once. */
+    endedAt: timestamp('ended_at', { withTimezone: true }),
+    createdById: text('created_by_id').references(() => employees.id, { onDelete: 'set null' }),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index('org_assignments_person_idx').on(t.personId), index('org_assignments_role_idx').on(t.roleId)],
+);
 
 /** Who created, changed or deleted what in the portal's content, accounts and settings, for the admin. */
 export const auditLog = pgTable(
@@ -2323,7 +2390,7 @@ export const processFormVersions = pgTable(
   (t) => [primaryKey({ columns: [t.formId, t.version] })],
 );
 
-/** The roles made in the form builder, next to those of «ساختار سازمانی»: a name and who holds it. */
+/** The roles made in the form builder before org_roles; read once by `adoptOrg` and kept for its data. */
 export const processRoles = pgTable('process_roles', {
   id: text('id').primaryKey(),
   label: text('label').notNull(),

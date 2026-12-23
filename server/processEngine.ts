@@ -1,12 +1,13 @@
-import { eq, isNotNull } from 'drizzle-orm';
+import { eq } from 'drizzle-orm';
 import { isSettlement } from '../shared/codedForms.js';
-import { type CaseRoles, caseRoles, type CaseSignature, type CaseStepDef, type CaseValues, type CaseWho, stepApplies, stepDef } from '../shared/hrCases.js';
+import { type CaseRoles, type CaseSignature, type CaseStepDef, type CaseValues, type CaseWho, stepApplies, stepDef } from '../shared/hrCases.js';
 import { activeDelegations, delegationsOf, type OrgStructure } from '../shared/hrServices.js';
 import { toJalali } from '../shared/jalali.js';
 import type { SessionUser } from './auth.js';
 import { db } from './db/index.js';
-import { departmentPages, settings } from './db/schema.js';
-import { loadOrgStructure } from './orgStructure.js';
+import { settings } from './db/schema.js';
+import { loadOrg, type Org } from './org.js';
+import { caseRolesOf, structureOf } from './orgStructure.js';
 import { activePeople, type People } from './people.js';
 import { type FormBook, loadForms } from './processForms.js';
 import { fullName } from './serializers.js';
@@ -39,17 +40,16 @@ export interface Engine {
   forms: Pick<FormBook, 'of' | 'roles'>;
   org: OrgStructure;
   roles: CaseRoles;
+  /** The units, for a request that has a unit's former name and for a role held per unit; a trial has none. */
+  units?: Pick<Org, 'unitNamed' | 'holdersFor'>;
   people: People;
-  /** Each unit's head (the «مسئول واحد» of its page), if they can still sign in. */
+  /** Each unit's head («مدیر واحد» or «مدیر شعبه»), if they can still sign in. */
   heads: Map<string, string>;
   /** Today's delegations («جانشین»): the away approver → their substitute. */
   substitutes: Map<string, string>;
 }
 
-export async function loadCaseRoles(): Promise<CaseRoles> {
-  const [row] = await db.select({ roles: settings.hrCaseRoles }).from(settings).where(eq(settings.id, 'global'));
-  return caseRoles(row?.roles);
-}
+export const loadCaseRoles = async (): Promise<CaseRoles> => caseRolesOf(await loadOrg());
 
 /** Who acts for whom today: each away approver's substitute, if both can still sign in. */
 async function loadSubstitutes(people: People, today: string) {
@@ -62,29 +62,31 @@ async function loadSubstitutes(people: People, today: string) {
 }
 
 export async function loadEngine(now = new Date()): Promise<Engine & { forms: FormBook }> {
-  const [forms, org, roles, people, pages] = await Promise.all([
-    loadForms(),
-    loadOrgStructure(),
-    loadCaseRoles(),
-    activePeople(),
-    db.select({ department: departmentPages.department, headId: departmentPages.headId }).from(departmentPages).where(isNotNull(departmentPages.headId)),
-  ]);
+  const org = await loadOrg(now);
+  const [forms, people] = await Promise.all([loadForms(org), activePeople()]);
   return {
     forms,
-    org,
-    roles,
+    org: structureOf(org),
+    roles: caseRolesOf(org),
+    units: org,
     people,
-    heads: new Map(pages.filter((p) => p.headId && people.has(p.headId)).map((p) => [p.department, p.headId!])),
+    heads: new Map([...org.heads()].filter(([, id]) => people.has(id))),
     substitutes: await loadSubstitutes(people, toJalali(now)),
   };
 }
 
 // ——— Who ———
 
-const deputyOf = (engine: Engine, department: string) => engine.org.deputies.find((d) => d.personId && d.departments.includes(department))?.personId;
+/** The name the unit has now: a request sent before a rename may still say the old one. */
+const nameNow = (engine: Engine, department: string) => engine.units?.unitNamed(department)?.name ?? department;
+const headOf = (engine: Engine, department: string) => engine.heads.get(nameNow(engine, department));
+const deputyOf = (engine: Engine, department: string) => {
+  const unit = nameNow(engine, department);
+  return engine.org.deputies.find((d) => d.personId && d.departments.includes(unit))?.personId;
+};
 
 /** The head and the deputy of a unit: either signs «مدیر/معاون واحد». */
-const unitManagers = (engine: Engine, department: string) => [engine.heads.get(department), deputyOf(engine, department)];
+const unitManagers = (engine: Engine, department: string) => [headOf(engine, department), deputyOf(engine, department)];
 
 /** Today's substitutes for this request: none on a form that has them switched off. */
 const NOBODY = new Map<string, string>();
@@ -120,7 +122,7 @@ function namedBy(engine: Engine, c: Shape, who: CaseWho): (string | null | undef
   const at = who.indexOf(':');
   if (at > 0) {
     const ref = who.slice(at + 1);
-    if (who.startsWith('role:')) return engine.forms.roles.get(ref)?.personIds ?? [];
+    if (who.startsWith('role:')) return engine.units?.holdersFor(ref, c.department) ?? engine.forms.roles.get(ref)?.personIds ?? [];
     if (who.startsWith('personIn:')) return [typeof data[ref] === 'string' ? (data[ref] as string) : null];
     // The unit in the field, or the unit the person in it was in when the form was sent.
     return unitManagers(engine, String(data[`${ref}Department`] ?? data[ref] ?? ''));
@@ -129,7 +131,7 @@ function namedBy(engine: Engine, c: Shape, who: CaseWho): (string | null | undef
     case 'head':
       return unitManagers(engine, c.department);
     case 'unitHead':
-      return [engine.heads.get(c.department)];
+      return [headOf(engine, c.department)];
     case 'deputy':
       return [deputyOf(engine, c.department)];
     case 'owner':

@@ -1762,7 +1762,10 @@ export async function saveHrSettings(viewer: SessionUser, body: unknown) {
       for (const id of ids) if (!people.has(id)) throw new HttpError(400, `«${role.label}» باید همکار فعال با حساب پرتال باشد.`);
       changes[role.key] = [...new Set(ids)];
     }
-    if (Object.keys(changes).length > 0) org = await saveOrgStructure(changes);
+    if (Object.keys(changes).length > 0) {
+      org = await saveOrgStructure(viewer, changes);
+      broadcastChange('org');
+    }
   }
   const { lastListReminder, delegations, ...hrBefore } = previous;
   let hr: HrSettings = hrBefore;

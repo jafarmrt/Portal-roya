@@ -2,13 +2,14 @@ import { and, eq, getTableColumns, gte, inArray, isNotNull, isNull, lte, ne, or,
 import { addJalaliDays } from '../shared/todos.js';
 import { jalaliToDate, toJalali, toPersianDigits } from '../shared/jalali.js';
 import { type MeetingSettings, meetingSettings, shorten } from '../shared/meetings.js';
-import { managerOf, unitHeads } from '../shared/profile.js';
+import { managerOf } from '../shared/profile.js';
 import { featureVisible } from '../shared/features.js';
 import { normalizeForSearch } from '../shared/search.js';
 import type { SessionUser } from './auth.js';
 import { can } from './auth.js';
 import { db } from './db/index.js';
-import { departmentPages, employees, meetingActionEvents, meetingActionOwners, meetingDecisions, meetingItems, meetingPeople, meetings, settings } from './db/schema.js';
+import { employees, meetingActionEvents, meetingActionOwners, meetingDecisions, meetingItems, meetingPeople, meetings, settings } from './db/schema.js';
+import { loadOrg } from './org.js';
 import { isDayOff } from './dayWeek.js';
 import { signalUser } from './events.js';
 import { newId } from './http.js';
@@ -180,7 +181,7 @@ export function daysBetween(from: string, to: string) {
 
 /** The head of every unit, from the units' pages. */
 export async function headsByUnit() {
-  return unitHeads(await db.select({ department: departmentPages.department, headId: departmentPages.headId }).from(departmentPages));
+  return (await loadOrg()).heads();
 }
 
 /** The texts a search looks through: everything written in the meeting, and apart from it the words of its files. */

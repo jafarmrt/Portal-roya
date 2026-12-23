@@ -1,9 +1,9 @@
 import { CODED_FORM_IDS, CODED_FORMS, type CodedFormId } from '../shared/codedForms.js';
 import { CASE_FORM_IDS, CASE_FORMS, type CaseFormDef, versionKey } from '../shared/hrCases.js';
 import { FORM_ROLES_MAX, type FormRole } from '../shared/processForms.js';
-import { asc } from 'drizzle-orm';
 import { db } from './db/index.js';
-import { processForms, processFormVersions, processRoles } from './db/schema.js';
+import { processForms, processFormVersions } from './db/schema.js';
+import { loadOrg, type Org } from './org.js';
 
 // The forms of the process engine and their versions. A request keeps to the version it started with, so
 // every rule about a request reads its form from here by that version, never from the code's own description.
@@ -80,17 +80,24 @@ async function addBuiltIns() {
   });
 }
 
-export async function loadForms(): Promise<FormBook> {
+/** The roles made in the portal for its forms: the duties of «سازمان و نقش‌ها» that are not the portal's own. */
+const formRoles = (org: Org): FormRole[] =>
+  [...org.roles.values()]
+    .filter((r) => r.kind === 'duty' && r.scope === 'company' && !r.builtIn)
+    .slice(0, FORM_ROLES_MAX)
+    .map((r) => ({ id: r.id, label: r.name, personIds: org.holders(r.id) }));
+
+export async function loadForms(known?: Org): Promise<FormBook> {
   const read = () => Promise.all([
       db.select().from(processForms),
       db.select().from(processFormVersions),
-      db.select().from(processRoles).orderBy(asc(processRoles.createdAt), asc(processRoles.id)).limit(FORM_ROLES_MAX),
     ]);
-  let [forms, versions, roles] = await read();
-  // Read again also when another page added them between the two reads.
+  const roles = formRoles(known ?? (await loadOrg()));
+  let [forms, versions] = await read();
+  // Two reads: another page's first load may have put the forms in between them.
   if (BUILT_IN.some(({ id }) => !forms.some((f) => f.id === id) || !versions.some((v) => v.formId === id && v.version === 1))) {
     await addBuiltIns();
-    [forms, versions, roles] = await read();
+    [forms, versions] = await read();
   }
   return new FormBook(forms, versions, roles);
 }

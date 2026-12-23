@@ -38,6 +38,7 @@ import {
 } from '../departments.js';
 import { broadcastChange, type ResourceName } from '../events.js';
 import { featureConfig } from '../features.js';
+import { lockOrg, syncUnits } from '../org.js';
 import { currentUser, HttpError, newId, parse, route, viewerOf } from '../http.js';
 import { serverStatus } from '../maintenance.js';
 import { ensureSettings } from '../settings.js';
@@ -286,7 +287,13 @@ export async function savePortalSettings(viewer: SessionUser, input: unknown) {
   // The built-in list is saved as empty, so a later change to it reaches this portal too.
   if (body.kudosEmojis && sameSetting(body.kudosEmojis, DEFAULT_KUDOS_EMOJIS)) body.kudosEmojis = [];
   if (Object.keys(body).length === 0) return before;
-  const [updated] = await db.update(settings).set(body).where(eq(settings.id, 'global')).returning();
+  const updated = await db.transaction(async (tx) => {
+    await lockOrg(tx);
+    const [row] = await tx.update(settings).set(body).where(eq(settings.id, 'global')).returning();
+    if (body.departments) await syncUnits(tx, body.departments);
+    return row;
+  });
+  if (body.departments) broadcastChange('org');
   if (body.sessionDays !== undefined) setSessionDays(updated.sessionDays);
   await recordChanges(
     viewer,

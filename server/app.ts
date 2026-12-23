@@ -22,6 +22,7 @@ import { settingsRouter } from './routes/settings.js';
 import { trainingsRouter } from './routes/trainings.js';
 import { uploadsRouter } from './routes/uploads.js';
 import { departmentPagesRouter } from './routes/departmentPages.js';
+import { orgRouter } from './routes/org.js';
 import { guidesRouter } from './routes/guides.js';
 import { searchRouter } from './routes/search.js';
 import { reportsRouter } from './routes/reports.js';
@@ -124,6 +125,7 @@ export function createApp() {
   api.use(documentsRouter);
   api.use(guidesRouter);
   api.use(departmentPagesRouter);
+  api.use(orgRouter);
   api.use(orgChartRouter);
   api.use(searchRouter);
   api.use(reportsRouter);
