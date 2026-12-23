@@ -29,6 +29,16 @@ interface ListUsage {
   polls: number;
   events: number;
   guides: number;
+  /** Requests, minutes, notices and deputyships that name it (units only). */
+  other?: number;
+}
+
+/** One kind of thing a unit is named in, with how many of them are still under way (GET …/departments/impact). */
+interface UnitImpact {
+  key: string;
+  label: string;
+  count: number;
+  open: number;
 }
 
 const LISTS = {
@@ -58,6 +68,7 @@ function usageText(u: ListUsage | undefined) {
   if (!u) return '';
   const parts = [u.activeEmployees ? `${fa(u.activeEmployees)} همکار` : '', u.employees > u.activeEmployees ? `${fa(u.employees - u.activeEmployees)} همکار غیرفعال` : ''];
   for (const { key, label } of KINDS) if (u[key]) parts.push(`${fa(u[key])} ${label}`);
+  if (u.other) parts.push(`${fa(u.other)} درخواست، صورت‌جلسه یا مورد دیگر`);
   return parts.filter(Boolean).join('، ');
 }
 
@@ -77,6 +88,7 @@ export const ManagedListPage: React.FC<{ list: keyof typeof LISTS }> = ({ list: 
   const [usage, setUsage] = useState<ListUsage[]>([]);
   const [draft, setDraft] = useState('');
   const [action, setAction] = useState<{ kind: 'rename' | 'merge'; name: string; to: string } | null>(null);
+  const [impact, setImpact] = useState<UnitImpact[] | null>(null);
   const [busy, setBusy] = useState(false);
   const deputies = centre.has('org.deputies') ? centre.value<Deputyship[]>('org.deputies') : null;
 
@@ -85,6 +97,20 @@ export const ManagedListPage: React.FC<{ list: keyof typeof LISTS }> = ({ list: 
     api.get<ListUsage[]>(`/api/settings/${listKey}`).then(setUsage, (err) => toast.error(errorMessage(err)));
   }, [listKey]);
   useEffect(load, [load, saved]);
+  // Everything that names the unit, the requests and minutes on their way too, before it is renamed or moved.
+  const acting = action?.name;
+  useEffect(() => {
+    setImpact(null);
+    if (!acting || listKey !== 'departments') return;
+    let live = true;
+    api
+      .get<{ items: UnitImpact[] }>(`/api/settings/departments/impact?name=${encodeURIComponent(acting)}`)
+      .then((r) => live && setImpact(r.items))
+      .catch(() => undefined);
+    return () => {
+      live = false;
+    };
+  }, [acting, listKey]);
   const usageOf = (name: string) => usageText(usage.find((u) => u.name === name));
 
   const add = () => {
@@ -171,7 +197,7 @@ export const ManagedListPage: React.FC<{ list: keyof typeof LISTS }> = ({ list: 
                     <AlertTriangle className="w-4 h-4 shrink-0" /> {action.kind === 'rename' ? `پیش از تغییر نام «${item}»` : `«${item}» استفاده می‌شود`}
                   </p>
                   <p className="text-amber-950 leading-relaxed">
-                    {usageOf(item) ? `${usageOf(item)} به این ${noun} وصل‌اند. ` : `چیزی به این ${noun} وصل نیست. `}
+                    {impact?.length ? `${impact.map((i) => `${i.label}: ${fa(i.count)}${i.open > 0 && i.open < i.count ? ` (${fa(i.open)} در جریان)` : ''}`).join('، ')}. همه به این ${noun} وصل‌اند. ` : usageOf(item) ? `${usageOf(item)} به این ${noun} وصل‌اند. ` : `چیزی به این ${noun} وصل نیست. `}
                     {action.kind === 'rename'
                       ? other
                         ? `«${other}» از قبل در فهرست هست؛ همه به آن منتقل و این دو یکی می‌شوند. ادغام از سابقه برنمی‌گردد.`

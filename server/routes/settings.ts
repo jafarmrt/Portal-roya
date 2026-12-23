@@ -27,6 +27,7 @@ import { employees, news, settings } from '../db/schema.js';
 import {
   checkDepartmentList,
   checkLocationList,
+  departmentImpact,
   departmentList,
   departmentUsage,
   locationList,
@@ -42,6 +43,7 @@ import { serverStatus } from '../maintenance.js';
 import { ensureSettings } from '../settings.js';
 import { recordChanges } from '../settingsHistory.js';
 import { sameSetting } from '../../shared/settingsCentre.js';
+import { unitPlaceCounts } from '../unitPlaces.js';
 import { jalaliDateValue, requiredText } from '../validation.js';
 import { FIRST_WEEK_EXTRA_LENGTH, FIRST_WEEK_EXTRA_MAX } from '../../shared/firstWeek.js';
 
@@ -53,27 +55,11 @@ export const settingsRouter = Router();
  * newly introduced ones they have not opened yet. The pilot group is only for the settings page.
  */
 export function publicSettings(row: typeof settings.$inferSelect, viewer: SessionUser | null) {
-  // The push keys never leave the server (the public half is served by /push to those who use it).
-  // The rules and values of «سپاس» go only to those who see it, with their wallet (GET /recognitions/wallet).
-  const {
-    features: states,
-    featureLaunches,
-    pilotRoles,
-    pilotUserIds,
-    vapidPublicKey: _vapidPublic,
-    vapidPrivateKey: _vapidPrivate,
-    recognitionRules: _recognitionRules,
-    recognitionValues: _recognitionValues,
-    // The owner's fairness flags set aside: theirs, not every page's.
-    recognitionFlagsSeen: _recognitionFlagsSeen,
-    // Who approves recruitment requests is read by those who work on them (GET /recruitment/settings).
-    recruitment: _recruitment,
-    // Read by those who manage staff (GET /rahkaran/status).
-    rahkaran: _rahkaran,
-    sessionDays: _sessionDays,
-    ...rest
-  } = row;
-  const banner = rest.banner && new Date(rest.banner.expiresAt) > new Date() ? rest.banner : null;
+  // Only what the pages show goes out: a new column of the settings stays on the server until it is named here.
+  // Who approves what, the substitutes and each section's own rules are read from that section by those who
+  // work there (GET /hr/settings, /recruitment/settings, /meetings/settings, /recognitions/wallet, /rahkaran/status).
+  const { features: states, featureLaunches, pilotRoles, pilotUserIds } = row;
+  const banner = row.banner && new Date(row.banner.expiresAt) > new Date() ? row.banner : null;
   const config = { states, pilotRoles, pilotUserIds };
   const features: Partial<Record<FeatureKey, 'preview' | 'on'>> = {};
   const featureNews: { key: FeatureKey; badge: boolean; card: boolean }[] = [];
@@ -90,7 +76,23 @@ export function publicSettings(row: typeof settings.$inferSelect, viewer: Sessio
   }
   // Guests cannot switch the effect off, but can stop it each time it plays.
   return {
-    ...rest,
+    id: row.id,
+    departments: row.departments,
+    locations: row.locations,
+    newsCategories: row.newsCategories,
+    trainingCategories: row.trainingCategories,
+    documentCategories: row.documentCategories,
+    systems: row.systems,
+    guestAccess: row.guestAccess,
+    guestDirectory: row.guestDirectory,
+    dashboardCards: row.dashboardCards,
+    dashboardDefaultOrder: row.dashboardDefaultOrder,
+    logoUrl: row.logoUrl,
+    foundingDate: row.foundingDate,
+    foundingMessage: row.foundingMessage,
+    suggestionBoxNames: row.suggestionBoxNames,
+    kudosEmojis: row.kudosEmojis,
+    firstWeekSteps: row.firstWeekSteps,
     banner,
     features,
     featureNews,
@@ -363,9 +365,24 @@ settingsRouter.get(
   '/settings/departments',
   requirePermission('settings.manage'),
   route(async (_req, res) => {
-    const usage = await departmentUsage();
-    const list = await departmentList();
-    res.json(list.map((name) => ({ name, ...(usage.get(name) ?? { employees: 0, activeEmployees: 0, news: 0, documents: 0, polls: 0, events: 0, guides: 0 }) })));
+    const [usage, places, list] = await Promise.all([departmentUsage(), unitPlaceCounts(), departmentList()]);
+    res.json(
+      list.map((name) => ({
+        name,
+        ...(usage.get(name) ?? { employees: 0, activeEmployees: 0, news: 0, documents: 0, polls: 0, events: 0, guides: 0 }),
+        // Requests, minutes, notices and deputyships that name it (GET /settings/departments/impact has them by kind).
+        other: (places.get(name) ?? []).reduce((sum, p) => sum + p.count, 0),
+      })),
+    );
+  }),
+);
+
+/** What renaming or merging a department would touch, asked before it is done. */
+settingsRouter.get(
+  '/settings/departments/impact',
+  requirePermission('settings.manage'),
+  route(async (req, res) => {
+    res.json(await departmentImpact(parse(requiredText(100), req.query.name)));
   }),
 );
 

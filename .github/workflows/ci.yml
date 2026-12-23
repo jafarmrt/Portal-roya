@@ -31,6 +31,13 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
+      # A library the portal runs on with a known serious hole stops the build; everything else (lesser ones,
+      # and the build tools') is listed as a warning on the run. `npm audit fix` updates what it can.
+      - name: Check libraries for known vulnerabilities
+        run: |
+          npm audit --audit-level=low > audit.txt || echo "::warning title=npm audit::$(tail -n 8 audit.txt | grep vulnerabilit | head -1)"
+          cat audit.txt
+          npm audit --omit=dev --audit-level=high
       # Tesseract with Persian, and pdftoppm, so the reading of scanned minutes is tested for real.
       - name: Install OCR tools
         run: sudo apt-get update -q && sudo apt-get install -y -q --no-install-recommends tesseract-ocr tesseract-ocr-fas poppler-utils

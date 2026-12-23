@@ -197,4 +197,59 @@ describe('documents: versions, mandatory reading, owners and reviews', () => {
     const yesterday = toJalali(new Date(Date.now() - DAY_MS));
     await admin.post('/api/documents').send({ title: 'سند', category: 'فرم‌ها', file, reviewDate: yesterday }).expect(400);
   });
+
+  it('opens a file only for those who see its document, whoever has the link', async () => {
+    const guest = request(app);
+    const open = await upload(admin, 'open.pdf');
+    const secret = await upload(admin, 'design-only.pdf');
+    // A file just uploaded belongs to nothing yet: colleagues reach it, visitors do not.
+    await guest.get(secret.url).expect(401);
+    await admin.get(secret.url).expect(200);
+    await admin.post('/api/documents').send({ title: 'برای همه', category: 'فرم‌ها', file: open }).expect(201);
+    const doc = (await admin.post('/api/documents').send({ title: 'فقط طراحی', category: 'فرم‌ها', targetDepartments: ['طراحی'], file: secret }).expect(201)).body;
+
+    await guest.get(open.url).expect(200);
+    await sales.agent.get(open.url).expect(200);
+    expect((await design.agent.get(secret.url).expect(200)).headers['cache-control']).toContain('private');
+    await admin.get(secret.url).expect(200);
+    await sales.agent.get(secret.url).expect(404);
+    await sales.agent.get(secret.url.replace('/uploads/', '/uploads//')).expect(404);
+    await sales.agent.get(secret.url.replace('.pdf', '%2Epdf')).expect(404);
+    await guest.get(secret.url).expect(401);
+
+    // The earlier file of a new version follows the document too, and so does a change of its audience.
+    const second = await upload(admin, 'design-only-2.pdf');
+    await admin.post(`/api/documents/${doc.id}/versions`).send({ file: second, note: '' }).expect(201);
+    for (const url of [secret.url, second.url]) {
+      await sales.agent.get(url).expect(404);
+      await design.agent.get(url).expect(200);
+    }
+    await admin.put(`/api/documents/${doc.id}`).send({ title: 'فقط فروش', category: 'فرم‌ها', targetDepartments: ['فروش'] }).expect(200);
+    await sales.agent.get(second.url).expect(200);
+    await design.agent.get(second.url).expect(404);
+    await admin.delete(`/api/documents/${doc.id}`).expect(200);
+  });
+
+  it('keeps the files of targeted news and of courses the same way', async () => {
+    const guest = request(app);
+    const attached = await upload(admin, 'news.pdf');
+    const handout = await upload(admin, 'handout.pdf');
+    const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');
+    const picture = (await admin.post('/api/uploads').attach('file', png, { filename: 'a.png', contentType: 'image/png' }).expect(201)).body.url as string;
+    // A picture that belongs to nothing restricted (a face, a logo) stays open to whoever reads the portal.
+    await guest.get(picture).expect(200);
+    const item = { title: 'خبر طراحی', summary: 's', content: `<p>متن</p><img src="${picture}">`, category: 'اخبار', targetDepartments: ['طراحی'], attachments: [attached] };
+    await admin.post('/api/news').send(item).expect(201);
+    for (const url of [picture, attached.url]) {
+      await design.agent.get(url).expect(200);
+      await sales.agent.get(url).expect(404);
+      await guest.get(url).expect(401);
+    }
+    const course = (
+      await admin.post('/api/trainings').send({ title: 'دوره', instructor: 'مدرس', date: '1450/01/10', capacity: 10, description: 'd', category: 'ایمنی' }).expect(201)
+    ).body;
+    await admin.put(`/api/trainings/${course.id}/materials`).send({ materials: [handout] }).expect(200);
+    await sales.agent.get(handout.url).expect(200);
+    await guest.get(handout.url).expect(401);
+  });
 });

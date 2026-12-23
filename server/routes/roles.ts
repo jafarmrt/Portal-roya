@@ -114,7 +114,7 @@ export async function saveRole(actor: SessionUser, id: string, input: unknown) {
     role.description !== updated.description ? 'توضیح' : '',
   ].filter(Boolean);
   if (detail.length > 0) {
-    await recordChanges(actor, [{ key: `role.${role.id}`, before: roleValue(role), after: roleValue(updated), entity: 'role', entityId: role.id, title: updated.name, detail: detail.join('؛ ') }]);
+    await recordChanges(actor, [{ key: `role.${role.id}`, before: roleValue(role), after: roleValue(updated), entity: 'role', entityId: role.id, title: `سطح دسترسی: ${updated.name}`, detail: detail.join('؛ ') }]);
   }
   // Clients refetch their own permissions when roles change.
   broadcastChange('roles');

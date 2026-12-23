@@ -1,6 +1,6 @@
 import { useCallback, useMemo } from 'react';
 import { api } from '../../../lib/api';
-import { type CaseDecision, type CaseFormDef, type type CaseSignature, type CaseStatus, type CaseValues, versionKey } from '../../../../shared/hrCases';
+import { type CaseDecision, type CaseFormDef, type CaseSignature, type CaseStatus, type CaseValues, versionKey } from '../../../../shared/hrCases';
 import { type NamedPerson, useHrLive } from '../hrStore';
 
 export interface CaseSummary {

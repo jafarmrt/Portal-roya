@@ -169,7 +169,7 @@ export const FeaturesPage: React.FC = () => {
                   <details className="group text-xs">
                     <summary className="cursor-pointer list-none">
                       <span className="block font-bold text-ink">{f.label}</span>
-                      <span className="block text-muted mt-0.5 leading-relaxed line-clamp-1 group-open:line-clamp-none">{f.hint}</span>
+                      <span className="text-muted mt-0.5 leading-relaxed line-clamp-1 group-open:line-clamp-none">{f.hint}</span>
                     </summary>
                     {feature === 'occasionThemes' && <div className="mt-2"><DayThemePreview /></div>}
                   </details>

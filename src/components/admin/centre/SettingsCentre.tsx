@@ -177,7 +177,7 @@ const Centre: React.FC = () => {
 
   const changedOn = (p: SettingsPageInfo) => centre.changes.some((key) => (settingField(key)?.page ?? (key.startsWith('role.') ? 'access' : '')) === p.id);
   const badge = (id: SettingsGroupId) => {
-    if (pages.some((p) => p.group === id && changedOn(p))) return <span className="px-2 py-0.5 rounded-full bg-amber-100 text-amber-900 text-xs font-bold">ذخیره نشده</span>;
+    if (pages.some((p) => p.group === id && changedOn(p))) return <span className="w-2 h-2 rounded-full bg-amber-500" role="img" aria-label="ذخیره نشده" title="ذخیره نشده" />;
     if (id === 'connections' && health && health.connectionErrors > 0) return <span className="px-2 py-0.5 rounded-lg bg-danger-100 text-danger-800 text-xs font-bold">{toPersianDigits(health.connectionErrors)} خطا</span>;
     if (id === 'server' && health?.server === 'ok') return <span className="px-2 py-0.5 rounded-lg bg-emerald-100 text-emerald-800 text-xs font-bold">سالم</span>;
     if (id === 'server' && health?.server === 'warning') return <span className="px-2 py-0.5 rounded-lg bg-danger-100 text-danger-800 text-xs font-bold">هشدار</span>;

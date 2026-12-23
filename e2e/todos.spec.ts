@@ -214,6 +214,23 @@ test.describe('personal to-do notes', () => {
     await context.close();
   });
 
+  test('on a phone the buttons at the top stay clear of the title and its line', async ({ browser }) => {
+    const context = await browser.newContext({ storageState: 'e2e/.auth/employee.json', viewport: { width: 390, height: 844 } });
+    const page = await context.newPage();
+    await page.goto('/#todos');
+    const line = await page.getByText('فقط خودتان می‌بینید').boundingBox();
+    const count = await page.getByText(/یادداشت باز$/).boundingBox();
+    for (const name of ['آرشیو', 'یادداشت تازه']) {
+      const button = (await page.getByRole('main').getByRole('button', { name, exact: true }).first().boundingBox())!;
+      for (const text of [line!, count!]) {
+        const apart = button.x >= text.x + text.width || button.x + button.width <= text.x || button.y >= text.y + text.height || button.y + button.height <= text.y;
+        expect(apart, `${name} covers the line under the title`).toBe(true);
+      }
+    }
+    if (process.env.SHOT) await page.screenshot({ path: process.env.SHOT });
+    await context.close();
+  });
+
   test('is gone everywhere once the administrator switches it off', async ({ browser }) => {
     const admin = await asRole(browser, 'admin');
     expect((await admin.page.request.put('/api/settings/features/todos', { data: { state: 'off' } })).ok()).toBe(true);
