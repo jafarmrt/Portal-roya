@@ -83,7 +83,7 @@ test.describe('on a phone', () => {
     const bar = page.locator('#mobile-bottom-nav');
     await bar.getByRole('button', { name: 'منو' }).click();
     await expect(page).toHaveURL(/#menu$/);
-    for (const title of ['کار من', 'درخواست‌ها و فرم‌ها', 'سازمان', 'دانش', 'مدیریت']) await expect(page.locator('#main').getByRole('region', { name: title })).toBeVisible();
+    for (const title of ['کار من', 'درخواست‌ها و فرم‌ها', 'سازمان', 'دانش', 'مدیریت']) await expect(page.locator('#main').getByRole('region', { name: title, exact: true })).toBeVisible();
     await page.getByRole('region', { name: 'دانش' }).getByRole('button', { name: /اسناد و فرم‌ها/ }).click();
     await expect(page).toHaveURL(/#documents/);
     await expect(bar.getByRole('button', { name: 'منو' })).toHaveAttribute('aria-current', 'page');
