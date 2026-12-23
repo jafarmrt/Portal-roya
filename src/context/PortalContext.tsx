@@ -139,7 +139,11 @@ export type ProfileUpdate = Partial<
 >;
 
 /** A profile update from staff management, which may also make the colleague the head of their unit. */
-export type ManagedProfileUpdate = ProfileUpdate & { isUnitHead?: boolean };
+export type ManagedProfileUpdate = ProfileUpdate & {
+  isUnitHead?: boolean;
+  /** When switching someone off: who takes over their roles and open work, or null for nobody. */
+  handoverTo?: string | null;
+};
 
 export interface FirstProfile {
   firstName: string;
@@ -305,7 +309,7 @@ interface PortalContextType {
   /** Resolves to the one-time password (null when none is needed), or undefined when it failed. */
   addEmployee: (data: NewEmployeeInput) => Promise<{ temporaryPassword: string | null } | undefined>;
   grantAccess: (id: string, account: AccountInput) => Promise<{ temporaryPassword: string | null } | undefined>;
-  revokeAccess: (id: string) => Promise<boolean>;
+  revokeAccess: (id: string, handoverTo?: string | null) => Promise<boolean>;
   updateUserProfile: (id: string, update: ManagedProfileUpdate) => Promise<boolean>;
   resetEmployeePassword: (id: string) => Promise<string | null>;
   addWorkExperience: (userId: string, exp: Omit<WorkExperience, 'id'>) => Promise<void>;
@@ -1098,15 +1102,26 @@ export const PortalProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     return { temporaryPassword: result.temporaryPassword };
   };
 
-  const revokeAccess = async (id: string) => {
-    const updated = await attempt(() => api.delete<UserProfile>(`/api/employees/${id}/account`), 'حساب پرتال برداشته شد.');
-    if (updated) replaceEmployee(updated);
+  /** What a colleague who left still has open is said once, long enough to read. */
+  const sayWhatIsLeft = (updated: { handoverLeft?: string }) => {
+    if (updated.handoverLeft) toast(`سپرده نشد و دستی باید پیگیری شود: ${updated.handoverLeft}`, { duration: 12_000 });
+  };
+
+  const revokeAccess = async (id: string, handoverTo?: string | null) => {
+    const updated = await attempt(() => api.delete<UserProfile & { handoverLeft?: string }>(`/api/employees/${id}/account`, { handoverTo }), 'حساب پرتال برداشته شد.');
+    if (updated) {
+      replaceEmployee(updated);
+      sayWhatIsLeft(updated);
+    }
     return Boolean(updated);
   };
 
   const updateUserProfile = async (id: string, update: ManagedProfileUpdate) => {
-    const updated = await attempt(() => api.patch<UserProfile>(`/api/employees/${id}`, update), 'پروفایل ذخیره شد.');
-    if (updated) replaceEmployee(updated);
+    const updated = await attempt(() => api.patch<UserProfile & { handoverLeft?: string }>(`/api/employees/${id}`, update), 'پروفایل ذخیره شد.');
+    if (updated) {
+      replaceEmployee(updated);
+      sayWhatIsLeft(updated);
+    }
     return Boolean(updated);
   };
 

@@ -94,6 +94,15 @@ export const config = {
   privateDir: path.resolve(process.env.PRIVATE_DIR || path.join(path.dirname(path.resolve(process.env.UPLOAD_DIR || 'uploads')), 'private')),
   // Nightly backups; next to the uploads folder unless set (e.g. a mounted network share).
   backupDir: path.resolve(process.env.BACKUP_DIR || path.join(path.dirname(path.resolve(process.env.UPLOAD_DIR || 'uploads')), 'backups')),
+  // An encrypted copy of the backups outside this server; see deploy/BACKUP.md. Off while OFFSITE_BACKUP_TO is
+  // empty. A wrong setting shows on the server page instead of stopping the portal.
+  offsite: {
+    to: (process.env.OFFSITE_BACKUP_TO || '').trim(),
+    key: process.env.OFFSITE_BACKUP_KEY || '',
+    keepDb: Number(process.env.OFFSITE_BACKUP_KEEP_DB || 30),
+    keepFiles: Number(process.env.OFFSITE_BACKUP_KEEP_FILES || 7),
+    testDays: Number(process.env.OFFSITE_BACKUP_TEST_DAYS || 30),
+  },
   maxUploadMb: Number(process.env.MAX_UPLOAD_MB || 10),
   appUrl: process.env.APP_URL || `http://localhost:${process.env.PORT || 3000}`,
   ldap,
