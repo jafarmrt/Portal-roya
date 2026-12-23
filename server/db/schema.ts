@@ -39,6 +39,8 @@ import type {
 } from '../../shared/candidates.js';
 import type { RecognitionTutorial } from '../../shared/recognitionTutorial.js';
 import type { BatchStatus, Delegation, HrAction, HrFormId, HrSettings, HrStatus, StoredOrgStructure } from '../../shared/hrServices.js';
+import type { DeskSettings } from '../../shared/desks.js';
+import type { WorkSettings } from '../../shared/inbox.js';
 import type { CaseFormDef, CaseRoles, CaseSignature, CaseStatus, CaseValues } from '../../shared/hrCases.js';
 import type { ActionStatus, Approval, Attendance, FileTextSource, FileTextStatus, MeetingKind, MeetingRole, MeetingScreenState, MeetingSettings, MeetingStatus, OwnerKind, Rsvp, SeriesRecurrence } from '../../shared/meetings.js';
 import type { Desk, OrgAdoption, OrgRoleKind, OrgRoleScope, UnitKind } from '../../shared/org.js';
@@ -161,6 +163,8 @@ export const employees = pgTable('employees', {
   occasionEffects: boolean('occasion_effects').notNull().default(true),
   /** The colleague's own order of the dashboard cards ([] = the default order). */
   dashboardOrder: text('dashboard_order').array().notNull().default([]),
+  /** Up to five pages the person keeps at the top of the dashboard (ids of shared/modules.ts). */
+  pinnedPages: text('pinned_pages').array().notNull().default([]),
   /** The colleague appears in «همکاران آنلاین»; turning it off also hides the list from them. */
   showOnline: boolean('show_online').notNull().default(true),
   /** Colleagues may send them a ready-made emoji. */
@@ -824,6 +828,10 @@ export const settings = pgTable('settings', {
   // Who sees parts in preview besides the administrator: whole roles and named colleagues.
   pilotRoles: text('pilot_roles').array().notNull().default([]),
   pilotUserIds: text('pilot_user_ids').array().notNull().default([]),
+  // «کار من»: the morning summary (see shared/inbox.ts); null = the defaults.
+  myWork: jsonb('my_work').$type<Partial<WorkSettings>>(),
+  // «میز نقش»: the links of each desk the administrator arranged (see shared/desks.ts); null = the defaults.
+  desks: jsonb('desks').$type<DeskSettings>(),
   // The names an administrator gave the suggestion boxes, e.g. { management: { label: 'صندوق مدیرعامل', to: 'مدیرعامل' } }.
   suggestionBoxNames: jsonb('suggestion_box_names').$type<SuggestionBoxNames>().notNull().default({}),
   // The order of the dashboard cards for everyone who has not arranged their own ([] = the built-in order).
@@ -2779,3 +2787,14 @@ export const meetingFileTexts = pgTable(
   },
   (t) => [uniqueIndex('meeting_file_texts_meeting_file_uq').on(t.meetingId, t.fileUrl), index('meeting_file_texts_status_idx').on(t.status)],
 );
+
+/**
+ * What waited on a colleague when «کار من» last looked: each row's key and where it opens. When a row is gone,
+ * the notifications that led to it are read too. Also the day (Jalali) of the last morning summary.
+ */
+export const inboxState = pgTable('inbox_state', {
+  userId: text('user_id').primaryKey().references(() => employees.id, { onDelete: 'cascade' }),
+  waiting: jsonb('waiting').$type<Record<string, string>>().notNull().default({}),
+  seenAt: timestamp('seen_at', { withTimezone: true }).notNull().defaultNow(),
+  digestDay: text('digest_day'),
+});

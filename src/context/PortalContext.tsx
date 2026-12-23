@@ -8,6 +8,7 @@ import { ApiError, api, errorMessage, setUnauthorizedHandler } from '../lib/api'
 import { buildSearchResults } from '../lib/search';
 import { systemLink } from '../../shared/systemLinks';
 import { type FeatureKey, featureOfTab } from '../../shared/features';
+import { isModuleId } from '../../shared/modules';
 import type { TodoStep } from '../../shared/todos';
 import type { TaskAnswer } from '../../shared/tasks';
 import { hasEvent, type SpecialEventPayload } from '../components/event/types';
@@ -72,6 +73,8 @@ export const RECRUITMENT_EVENT = 'portal:recruitment';
 export const HR_EVENT = 'portal:hr';
 /** «صورت‌جلسات» keeps its own lists (src/components/meetings/meetingsStore.ts). */
 export const MEETINGS_EVENT = 'portal:meetings';
+/** Any live signal, with the name of what changed («کار من» gathers from many parts). */
+export const LIVE_EVENT = 'portal:live';
 /** Pages spread their refetches after a live signal over this long, so they do not all ask at once. */
 const LIVE_SPREAD_MS = 800;
 // Inside or outside the company is checked again this often while the page is open (see below).
@@ -266,6 +269,8 @@ interface PortalContextType {
   setDayStartReminder: (on: boolean) => Promise<boolean>;
   /** Saves this person's order of the dashboard cards; an empty list puts the default order back. */
   setDashboardOrder: (order: string[]) => Promise<boolean>;
+  /** The pages kept at the top of the dashboard. */
+  setPinnedPages: (pages: string[]) => Promise<boolean>;
   /** Saves the ticked steps of «هفتهٔ اول من» (shown at once; put back if saving fails). */
   setFirstWeekDone: (done: string[]) => Promise<boolean>;
 
@@ -371,11 +376,6 @@ const NO_TASKS: TaskLists = { mine: [], given: [], recipients: null };
 
 const PortalContext = createContext<PortalContextType | undefined>(undefined);
 
-const VALID_TABS: ActiveTab[] = [
-  'dashboard', 'polls', 'colleagues', 'orgchart', 'departments', 'search', 'news', 'documents', 'guides',
-  'training', 'calendar', 'notifications', 'systems', 'reports', 'people', 'admin', 'audit', 'suggestions', 'todos', 'tasks', 'thanks', 'thanks-admin', 'day-admin', 'event', 'recruitment', 'hr', 'meetings',
-];
-
 /** Ids in the address are encoded, since a department's page is named by the department. */
 function decodeId(id: string | undefined) {
   if (!id) return null;
@@ -388,7 +388,7 @@ function decodeId(id: string | undefined) {
 
 function readHash(): { tab: ActiveTab; id: string | null } {
   const [tab, id] = window.location.hash.replace(/^#/, '').split('/');
-  return VALID_TABS.includes(tab as ActiveTab) ? { tab: tab as ActiveTab, id: decodeId(id) } : { tab: 'dashboard', id: null };
+  return isModuleId(tab) ? { tab, id: decodeId(id) } : { tab: 'dashboard', id: null };
 }
 
 export const DEFAULT_LOGIN_REASON = 'برای ثبت نظر، رأی، تبریک و سایر تعامل‌ها وارد حساب کاربری خود شوید.';
@@ -721,6 +721,7 @@ export const PortalProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     source.addEventListener('changed', (e) => {
       try {
         const { resource } = JSON.parse((e as MessageEvent).data) as { resource: string };
+        window.dispatchEvent(new CustomEvent(LIVE_EVENT, { detail: resource }));
         if (resource === 'roles' || resource === 'employees' || resource === 'org') refreshSoon('me');
         if (resource === 'presence') window.dispatchEvent(new Event(PRESENCE_EVENT));
         // «سپاس» keeps its own wallet and lists.
@@ -736,6 +737,7 @@ export const PortalProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     });
     source.addEventListener('notification', () => {
       void refresh('notifications');
+      window.dispatchEvent(new CustomEvent(LIVE_EVENT, { detail: 'notifications' }));
     });
     // The first thing on every connection, also the one made again after an update restarted the server.
     source.addEventListener('hello', (e) => {
@@ -871,6 +873,12 @@ export const PortalProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       () => api.put<AppSettings>('/api/settings/dashboard-order', { order }),
       order.length === 0 ? 'چیدمان پیش‌فرض داشبورد برگشت.' : 'چیدمان داشبورد ذخیره شد.',
     );
+    if (updated) setAppSettings(updated);
+    return Boolean(updated);
+  };
+
+  const setPinnedPages = async (pages: string[]) => {
+    const updated = await attempt(() => api.put<AppSettings>('/api/settings/pinned-pages', { pages }), 'صفحه‌های سنجاق‌شده ذخیره شد.');
     if (updated) setAppSettings(updated);
     return Boolean(updated);
   };
@@ -1522,6 +1530,7 @@ export const PortalProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         setOccasionEffects,
         setDayStartReminder,
         setDashboardOrder,
+        setPinnedPages,
         setFirstWeekDone,
         updateSettings,
         setBanner,

@@ -1,15 +1,21 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { usePortal } from '../../context/PortalContext';
-import { Search, Users, ExternalLink, Newspaper, Calendar, GraduationCap, Vote, PhoneCall, ArrowRight, X, FolderOpen, LifeBuoy, Building2, Banknote, Plane, FileSignature, UserPlus, ShieldPlus } from 'lucide-react';
+import { Search, ExternalLink, Newspaper, PhoneCall, ArrowRight, X, FolderOpen, LifeBuoy, Banknote, Plane, UserPlus, ShieldPlus } from 'lucide-react';
 import { HR_FORM_IDS, HR_FORMS } from '../../../shared/hrServices';
 import { matches } from '../../lib/search';
 import { tabOn } from '../../lib/features';
 import { useHrSection } from '../hr/hrSection';
+import { useModules } from '../../lib/useModules';
+import { ModuleIcon } from '../../moduleIcons';
+import { MODULES, type ModuleId, type ModuleInfo } from '../../../shared/modules';
 
 interface CommandPaletteProps {
   isOpen: boolean;
   onClose: () => void;
 }
+
+/** The pages offered before anything is typed. */
+const FIRST_PAGES: ModuleId[] = ['dashboard', 'systems', 'colleagues', 'calendar'];
 
 export const CommandPalette: React.FC<CommandPaletteProps> = ({ isOpen, onClose }) => {
   const {
@@ -28,6 +34,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({ isOpen, onClose 
   const [selectedIndex, setSelectedIndex] = useState(0);
   const inputRef = useRef<HTMLInputElement>(null);
   const section = useHrSection();
+  const offered = useModules();
 
   useEffect(() => {
     if (isOpen) {
@@ -175,20 +182,21 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({ isOpen, onClose 
     });
   }
 
-  const navigationResults = [
-    { id: 'nav-dashboard', type: 'ناوبری' as const, title: 'داشبورد اصلی', subtitle: 'مشاهده صفحه اصلی و رویدادهای روز', icon: <ArrowRight className="w-4 h-4 text-zinc-500" />, action: () => { setActiveTab('dashboard'); onClose(); } },
-    { id: 'nav-systems', type: 'ناوبری' as const, title: 'سامانه‌های سازمانی', subtitle: 'اتوماسیون، حضور غیاب، منابع انسانی', icon: <ExternalLink className="w-4 h-4 text-zinc-500" />, action: () => { setActiveTab('systems'); onClose(); } },
-    { id: 'nav-colleagues', type: 'ناوبری' as const, title: 'دفترچه همکاران و داخلی‌ها', subtitle: 'جستجوی شماره تلفن و داخلی پرسنل', icon: <Users className="w-4 h-4 text-zinc-500" />, action: () => { setActiveTab('colleagues'); onClose(); } },
-    { id: 'nav-calendar', type: 'ناوبری' as const, title: 'تقویم و رویدادها', subtitle: 'تعطیلات رسمی و برنامه‌های سازمانی', icon: <Calendar className="w-4 h-4 text-zinc-500" />, action: () => { setActiveTab('calendar'); onClose(); } },
-    { id: 'nav-training', type: 'ناوبری' as const, title: 'دوره‌های آموزشی', subtitle: 'ثبت‌نام و یادگیری درون‌سازمانی', icon: <GraduationCap className="w-4 h-4 text-zinc-500" />, action: () => { setActiveTab('training'); onClose(); } },
-    { id: 'nav-documents', type: 'ناوبری' as const, title: 'اسناد و فرم‌ها', subtitle: 'آیین‌نامه‌ها، فرم‌ها و دستورالعمل‌ها', icon: <FolderOpen className="w-4 h-4 text-zinc-500" />, action: () => { setActiveTab('documents'); onClose(); } },
-    { id: 'nav-guides', type: 'ناوبری' as const, title: 'راهنماها و پرسش‌های رایج', subtitle: 'چطور انجامش بدهم؟ با چه کسی تماس بگیرم؟', icon: <LifeBuoy className="w-4 h-4 text-zinc-500" />, action: () => { setActiveTab('guides'); onClose(); } },
-    { id: 'nav-departments', type: 'ناوبری' as const, title: 'واحدهای سازمان', subtitle: 'مسئول هر واحد و کارهایی که انجام می‌دهد', icon: <Building2 className="w-4 h-4 text-zinc-500" />, action: () => { setActiveTab('departments'); onClose(); } },
-    { id: 'nav-orgchart', type: 'ناوبری' as const, title: 'چارت سازمانی', subtitle: 'ساختار واحدها و مدیران', icon: <Users className="w-4 h-4 text-zinc-500" />, action: () => { setActiveTab('orgchart'); onClose(); } },
-    { id: 'nav-polls', type: 'ناوبری' as const, title: 'نظرسنجی‌ها', subtitle: 'مشارکت در تصمیم‌گیری‌ها', icon: <Vote className="w-4 h-4 text-zinc-500" />, action: () => { setActiveTab('polls'); onClose(); } },
-    ...(hrOn ? [{ id: 'nav-hr', type: 'ناوبری' as const, title: 'اداری و منابع انسانی', subtitle: 'مساعده، مأموریت و پیگیری درخواست‌ها', icon: <FileSignature className="w-4 h-4 text-zinc-500" />, action: () => { setActiveTab('hr'); onClose(); } }] : []),
-  ].filter(item => tabOn(appSettings, item.id.replace(/^nav-/, '')))
-    .filter(item => cleanQ ? hit(item.title, item.subtitle) : true).slice(0, cleanQ ? 3 : 4);
+  // Every page this person may open, from the list of pages (shared/modules.ts); a few of them before typing.
+  const navigationResults = MODULES.filter((m) => m.id !== 'search' && m.id !== 'menu' && offered(m.id))
+    .filter((m) => (cleanQ ? hit(m.label, m.hint, (m as ModuleInfo).words) : FIRST_PAGES.includes(m.id)))
+    .slice(0, 4)
+    .map((m) => ({
+      id: `nav-${m.id}`,
+      type: 'ناوبری' as const,
+      title: m.label,
+      subtitle: m.hint,
+      icon: <ModuleIcon id={m.id} className="w-4 h-4 text-zinc-500" />,
+      action: () => {
+        setActiveTab(m.id);
+        onClose();
+      },
+    }));
 
   const allResults = [...formResults, ...colleagueResults, ...systemResults, ...newsResults, ...documentResults, ...guideResults, ...navigationResults];
 

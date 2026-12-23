@@ -6,6 +6,7 @@ import { JALALI_MONTHS, JALALI_WEEKDAYS } from '../../data/holidays';
 import { daysUntilBirthday, toPersianDigits, todayJalali } from '../../lib/jalali';
 import { dayOccasions, formatHijri } from '../../lib/occasions';
 import { HeroMood } from '../daystart/HeroMood';
+import { useInbox } from '../../lib/inboxStore';
 import { greetingFor, todaySummary } from './todaySummary';
 
 const pillClass = 'px-3 py-2 sm:px-4 sm:py-2.5 bg-white/10 hover:bg-white/20 rounded-2xl border border-white/10 text-right transition-colors';
@@ -36,10 +37,12 @@ export const WelcomeHero: React.FC<{ canArrange: boolean; onArrange: () => void;
   const unreadNews = published.filter((n) => !n.isRead).length;
   const openPolls = polls.filter((p) => p.isActive && (isGuest || p.forMe) && !p.hasVoted).length;
   // Until the main lists have arrived the card says nothing about them (never "all read" by mistake).
-  const ready = isLoaded('news') && isLoaded('polls');
+  const inbox = useInbox();
+  const ready = isLoaded('news') && isLoaded('polls') && (!inbox || inbox.loaded);
 
   const parts = currentUser && ready
     ? todaySummary({
+        ...(inbox ? { waiting: inbox.count } : {}),
         pendingAcks: published.filter((n) => n.requiresAck && !n.acknowledgedAt).length,
         tasksWaiting: featureOn('tasks') ? tasks.mine.filter((t) => t.status === 'new').length : 0,
         tasksDue: featureOn('tasks')
@@ -56,7 +59,8 @@ export const WelcomeHero: React.FC<{ canArrange: boolean; onArrange: () => void;
     : [];
 
   const title = currentUser ? `${greetingFor(hour)}، ${currentUser.firstName} عزیز 👋` : 'خوش آمدید 👋';
-  const showPolls = featureOn('polls') && ready && openPolls > 0;
+  // An open poll is one of the things that wait in «کار من», so it is not said twice.
+  const showPolls = !inbox && featureOn('polls') && ready && openPolls > 0;
   const showNews = ready && (isGuest ? published.length > 0 : unreadNews > 0);
 
   return (

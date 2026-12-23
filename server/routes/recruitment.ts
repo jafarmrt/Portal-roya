@@ -219,7 +219,7 @@ export async function reviewDepartments(access: Access) {
 }
 
 /** HR's drafts of onboarding plans, and those the CEO sent back. */
-async function draftsWaiting(access: Access) {
+export async function draftsWaiting(access: Access) {
   if (!can(access.viewer, 'recruitment.manage') && !can(access.viewer, 'recruitment.view')) return 0;
   const rows = await db.select({ id: onboardingPlans.id }).from(onboardingPlans).where(inArray(onboardingPlans.status, ['draft', 'returned']));
   return rows.length;
@@ -286,7 +286,7 @@ export function shapeOf(r: PathRow): Placed {
 const currentStep = (access: Pick<Access, 'engine'>, r: RequestRow) => currentDef(access.engine, shapeOf(r));
 
 /** Who the request waits on now: those of its step who have not approved it yet, or its requester. */
-const waitingOn = (access: Pick<Access, 'engine'>, r: RequestRow) => engineWaitsOn(access.engine, shapeOf(r));
+export const waitingOn = (access: Pick<Access, 'engine'>, r: RequestRow) => engineWaitsOn(access.engine, shapeOf(r));
 
 export function serialize(r: RequestRow, access: Access, people: People, now = new Date()) {
   const { engine } = access;
