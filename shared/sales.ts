@@ -1,16 +1,27 @@
 import { JALALI_MONTH_NAMES, toPersianDigits } from './jalali.js';
 
 // «تارگت فروش»: how far the company, a sales unit and one salesperson are from their target. The figures come
-// from Rahkaran's views (deploy/RAHKARAN.md), in rials; the portal only adds them up and says where one should
-// be by today. Nobody is ranked, and a person's figures are for them and their managers only.
+// from Rahkaran's views (deploy/RAHKARAN.md); the portal only adds them up and says where one should be by today.
+// There are two targets side by side: by money (in rials) and by number. Nobody is ranked, and a person's figures
+// are for them and their managers only.
 
 export type Currency = 'toman' | 'rial';
+/** What a target counts: money, or how many. */
+export type Measure = 'amount' | 'quantity';
+export const MEASURES: readonly Measure[] = ['amount', 'quantity'];
+/** «تارگت ریالی» and «تارگت عددی», as the organisation calls them. What is counted is the views' business. */
+export const MEASURE_LABELS: Record<Measure, string> = { amount: 'ریالی', quantity: 'عددی' };
+/** The same thing by each measure that has a target or sales. */
+export type By<T> = Partial<Record<Measure, T>>;
+
 export type MomentRule = 'off' | 'full' | 'steps';
 
 export interface SalesSettings {
   /** What colleagues outside a sales unit see of it. */
   unitsForAll: 'none' | 'percent' | 'amount';
   currency: Currency;
+  /** The target that comes first and that the celebrations go by. */
+  main: Measure;
   /** This many percentage points around the plan still count as «طبق برنامه». */
   tolerance: number;
   /** During the day the views are read again every so many minutes, from one hour to another. */
@@ -32,6 +43,7 @@ export interface SalesSettings {
 export const DEFAULT_SALES_SETTINGS: SalesSettings = {
   unitsForAll: 'percent',
   currency: 'toman',
+  main: 'amount',
   tolerance: 3,
   everyMinutes: 60,
   fromHour: 7,
@@ -78,7 +90,7 @@ export interface Progress {
   pace: Pace | null;
 }
 
-/** What outsiders see of a unit: no amounts. */
+/** What outsiders see of a unit: neither money nor numbers. */
 export type Share = Pick<Progress, 'percent' | 'expected' | 'pace'>;
 
 const share = (part: number, whole: number) => (whole > 0 ? (part / whole) * 100 : null);
@@ -130,18 +142,38 @@ export function perMonth(p: Pick<Progress, 'remaining'>, month: number, days: Mo
 
 export const CURRENCY_LABELS: Record<Currency, string> = { toman: 'تومان', rial: 'ریال' };
 
-/** «۳٫۲ میلیارد تومان»: short enough for a card; two digits that matter are enough to act on. */
-export function salesAmount(rials: number, currency: Currency, withUnit = true): string {
-  const value = Math.round(currency === 'toman' ? rials / 10 : rials);
+const signed = (value: number, text: string) => `${value < 0 ? '−' : ''}${toPersianDigits(text).replace('.', '٫')}`;
+
+/** «۳٫۲ میلیارد»: two digits that matter are enough to act on. */
+function shortNumber(value: number): string {
   const size = Math.abs(value);
   // The size is chosen after rounding, so 999.96 million is «۱ میلیارد».
   const steps: [number, string][] = [[1e12, 'هزار میلیارد'], [1e9, 'میلیارد'], [1e6, 'میلیون'], [1e3, 'هزار']];
   const step = steps.find(([n]) => Math.round((size / n) * 10) / 10 >= 1);
   const scaled = step ? size / step[0] : size;
   const text = scaled >= 100 || !step ? String(Math.round(scaled)) : String(Math.round(scaled * 10) / 10);
-  const number = `${value < 0 ? '−' : ''}${toPersianDigits(text).replace('.', '٫')}`;
-  return [number, step?.[1], withUnit ? CURRENCY_LABELS[currency] : ''].filter(Boolean).join(' ');
+  return [signed(value, text), step?.[1]].filter(Boolean).join(' ');
 }
+
+/** «۳٫۲ میلیارد تومان»: short enough for a card. */
+export const salesAmount = (rials: number, currency: Currency, withUnit = true): string =>
+  [shortNumber(Math.round(currency === 'toman' ? rials / 10 : rials)), withUnit ? CURRENCY_LABELS[currency] : ''].filter(Boolean).join(' ');
+
+/** «۱۲٬۴۸۰ عدد»: a number of things is known exactly, so it is written whole up to a million. */
+export function salesQuantity(quantity: number, withUnit = true): string {
+  const size = Math.abs(quantity);
+  // Below ten a tenth still says something: «روزی ۲٫۵ عدد».
+  const rounded = size < 10 ? Math.round(size * 10) / 10 : Math.round(size);
+  const text = rounded >= 1e6 ? shortNumber(quantity) : signed(rounded === 0 ? 0 : quantity, String(rounded).replace(/\B(?=(\d{3})+$)/g, '٬'));
+  return withUnit ? `${text} عدد` : text;
+}
+
+/** A figure in the words of its measure. */
+export const salesFigure = (value: number, measure: Measure, currency: Currency, withUnit = true): string =>
+  measure === 'amount' ? salesAmount(value, currency, withUnit) : salesQuantity(value, withUnit);
+
+/** The measures something has, the main one first. */
+export const measuresOf = (by: By<unknown>, main: Measure): Measure[] => [main, ...MEASURES.filter((m) => m !== main)].filter((m) => by[m] !== undefined);
 
 export const monthName = (month: number) => JALALI_MONTH_NAMES[month - 1] ?? '';
 export const percentText = (percent: number | null) => (percent === null ? 'بدون تارگت' : `${toPersianDigits(percent)}٪`);
@@ -157,11 +189,11 @@ export interface MonthFigures {
 export interface UnitLine {
   code: string;
   name: string;
-  month: Share;
-  /** With amounts, for those who may see them. */
-  amounts: Progress | null;
-  /** Sold today; null where amounts are not shown. */
-  today: number | null;
+  month: By<Share>;
+  /** With the figures themselves, for those who may see them. */
+  figures: By<Progress> | null;
+  /** Sold today; null where the figures are not shown. */
+  today: By<number> | null;
   /** The viewer is one of its people or runs it. */
   mine: boolean;
   /** The viewer may open it and see its people. */
@@ -182,9 +214,16 @@ interface SalesNow {
   month: number;
   days: MonthDays;
   currency: Currency;
+  main: Measure;
   powerBiUrl: string;
 }
 
+export interface CompanyTarget {
+  year: Progress;
+  month: Progress;
+  months: MonthFigures[];
+  last: { month: number; percent: number } | null;
+}
 export interface OwnTarget {
   month: Progress;
   year: Progress;
@@ -192,9 +231,10 @@ export interface OwnTarget {
 }
 
 export interface SalesSummary extends SalesNow {
-  company: { year: Progress; month: Progress; months: MonthFigures[]; last: { month: number; percent: number } | null };
+  company: By<CompanyTarget>;
   units: UnitLine[];
-  mine: OwnTarget | null;
+  /** Null for someone without a target or sales of their own. */
+  mine: By<OwnTarget> | null;
   moments: SalesMoment[];
 }
 /** `hidden`: there is nothing to show (not switched on, no views yet, or figures too old). */
@@ -207,16 +247,16 @@ export interface PersonLine {
   name: string;
   /** Null for someone who is not in the portal. */
   employeeId: string | null;
-  month: Progress;
-  year: Progress;
+  month: By<Progress>;
+  year: By<Progress>;
 }
 
 export interface UnitDetail {
   code: string;
   name: string;
-  month: Progress;
-  year: Progress;
-  months: MonthFigures[];
+  month: By<Progress>;
+  year: By<Progress>;
+  months: By<MonthFigures[]>;
   people: PersonLine[];
 }
 

@@ -1,7 +1,7 @@
 import { and, eq, gte, inArray, isNull, lte, or, sql } from 'drizzle-orm';
 import moment from 'moment-jalaali';
 import { toJalali, toPersianDigits } from '../../shared/jalali.js';
-import { type MonthDays, type MonthFigures, monthProgress, type Progress, yearProgress } from '../../shared/sales.js';
+import { type By, type Measure, MEASURES, type MonthDays, type MonthFigures, monthProgress, type Progress, yearProgress } from '../../shared/sales.js';
 import { isDayOff } from '../dayWeek.js';
 import { db } from '../db/index.js';
 import { employees, rahkaranPeople, salesDaily, salesTargets, salesUnitMembers, salesUnits } from '../db/schema.js';
@@ -11,12 +11,13 @@ import type { TargetRow, UnitRow } from './views.js';
 // The year's targets and sales by month, as every page and card adds them up. Who may see which of it is
 // decided in answers.ts.
 
-interface Sold {
-  month: number;
+interface Counted {
   unitCode: string | null;
   partyId: number | null;
-  amount: number;
+  amount: number | null;
+  quantity: number | null;
 }
+type Sold = Counted & { month: number };
 
 export interface FiguresInput {
   year: number;
@@ -25,19 +26,74 @@ export interface FiguresInput {
   today: string;
   days: MonthDays;
   units: UnitRow[];
-  targets: TargetRow[];
+  targets: Omit<TargetRow, 'year'>[];
   sales: Sold[];
-  soldToday: Omit<Sold, 'month'>[];
+  soldToday: Counted[];
   /** Who is in which unit today. */
   members: { unitCode: string; partyId: number }[];
   people: Map<number, { name: string; employeeId: string | null }>;
 }
 
-const total = (list: { amount: number }[]) => list.reduce((sum, x) => sum + x.amount, 0);
+type Row = { month: number; unitCode: string | null; partyId: number | null; value: number };
+/** Rounded to the three decimals a quantity has, so many small parts still make a whole target. */
+const total = (list: { value: number }[]) => Math.round(list.reduce((sum, x) => sum + x.value, 0) * 1000) / 1000;
 const MONTHS = Array.from({ length: 12 }, (_, i) => i + 1);
 
+/** The targets and sales of one measure: only the rows that say something by it. */
+export class Tally {
+  private readonly targets: Row[];
+  private readonly sales: Row[];
+  private readonly todays: Row[];
+
+  constructor(readonly measure: Measure, private readonly input: FiguresInput) {
+    const rows = (list: (Counted & { month?: number })[]) =>
+      list.flatMap(({ month = input.month, unitCode, partyId, [measure]: value }): Row[] => (value === null ? [] : [{ month, unitCode, partyId, value }]));
+    [this.targets, this.sales, this.todays] = [rows(input.targets), rows(input.sales), rows(input.soldToday)];
+  }
+
+  /** A unit's own target where it has one, else its people's together. */
+  private unitTarget(code: string, month: number) {
+    const rows = this.targets.filter((t) => t.unitCode === code && t.month === month);
+    const own = rows.filter((t) => t.partyId === null);
+    return total(own.length ? own : rows);
+  }
+  /** The company's own target where it has one, else its units' together. */
+  private companyTarget(month: number) {
+    const own = this.targets.filter((t) => t.month === month && t.unitCode === null && t.partyId === null);
+    return total(own.length ? own : this.input.units.map((u) => ({ value: this.unitTarget(u.code, month) })));
+  }
+
+  company(): MonthFigures[] {
+    return MONTHS.map((month) => ({ month, target: this.companyTarget(month), achieved: total(this.sales.filter((s) => s.month === month)) }));
+  }
+  unit(code: string): MonthFigures[] {
+    return MONTHS.map((month) => ({ month, target: this.unitTarget(code, month), achieved: total(this.sales.filter((s) => s.month === month && s.unitCode === code)) }));
+  }
+  /** One person over all the units they sold in, or only in one of them. */
+  person(partyId: number, code?: string): MonthFigures[] {
+    const own = (list: Row[]) => list.filter((x) => x.partyId === partyId && (code === undefined || x.unitCode === code));
+    const [targets, sales] = [own(this.targets), own(this.sales)];
+    return MONTHS.map((month) => ({ month, target: total(targets.filter((t) => t.month === month)), achieved: total(sales.filter((s) => s.month === month)) }));
+  }
+  soldToday(code: string) {
+    return total(this.todays.filter((s) => s.unitCode === code));
+  }
+
+  monthOf(months: MonthFigures[], tolerance: number): Progress {
+    const m = months[this.input.month - 1];
+    return monthProgress(m.target, m.achieved, this.input.days, tolerance);
+  }
+  yearOf(months: MonthFigures[], tolerance: number): Progress {
+    return yearProgress(months, this.input.month, this.input.days, tolerance);
+  }
+}
+
 export class Figures {
-  constructor(private readonly input: FiguresInput) {}
+  readonly tallies: readonly Tally[];
+
+  constructor(private readonly input: FiguresInput) {
+    this.tallies = MEASURES.map((m) => new Tally(m, input));
+  }
 
   get year() { return this.input.year; }
   get month() { return this.input.month; }
@@ -45,11 +101,23 @@ export class Figures {
   get days() { return this.input.days; }
   get units() { return this.input.units; }
 
+  /** The measures the company has a target by this year. */
+  get targeted(): Measure[] {
+    return this.tallies.filter((t) => t.company().some((m) => m.target > 0)).map((t) => t.measure);
+  }
+
+  /** Something by each measure it has a target or sales in; a measure without any is left out. */
+  by<T>(months: (t: Tally) => MonthFigures[], make: (months: MonthFigures[], t: Tally) => T): By<T> {
+    const out: By<T> = {};
+    for (const t of this.tallies) {
+      const list = months(t);
+      if (list.some((m) => m.target !== 0 || m.achieved !== 0)) out[t.measure] = make(list, t);
+    }
+    return out;
+  }
+
   unitName(code: string) {
     return this.input.units.find((u) => u.code === code)?.name ?? code;
-  }
-  unitsOf(partyId: number) {
-    return [...new Set(this.input.members.filter((m) => m.partyId === partyId).map((m) => m.unitCode))];
   }
   isMember(code: string, partyId: number | null) {
     return partyId !== null && this.input.members.some((m) => m.unitCode === code && m.partyId === partyId);
@@ -61,53 +129,17 @@ export class Figures {
     return this.input.people.get(partyId) ?? { name: `شمارهٔ ${toPersianDigits(partyId)}`, employeeId: null };
   }
 
-  /** A unit's own target where it has one, else its people's together. */
-  private unitTarget(code: string, month: number) {
-    const rows = this.input.targets.filter((t) => t.unitCode === code && t.month === month);
-    const own = rows.filter((t) => t.partyId === null);
-    return total(own.length ? own : rows);
-  }
-  /** The company's own target where it has one, else its units' together. */
-  private companyTarget(month: number) {
-    const own = this.input.targets.filter((t) => t.month === month && t.unitCode === null && t.partyId === null);
-    return own.length ? total(own) : this.input.units.reduce((sum, u) => sum + this.unitTarget(u.code, month), 0);
-  }
-
-  company(): MonthFigures[] {
-    return MONTHS.map((month) => ({ month, target: this.companyTarget(month), achieved: total(this.input.sales.filter((s) => s.month === month)) }));
-  }
-  unit(code: string): MonthFigures[] {
-    return MONTHS.map((month) => ({ month, target: this.unitTarget(code, month), achieved: total(this.input.sales.filter((s) => s.month === month && s.unitCode === code)) }));
-  }
-  /** One person over all the units they sold in, or only in one of them. */
-  of(partyId: number, code?: string): MonthFigures[] {
-    const own = <T extends { partyId: number | null; unitCode: string | null }>(list: T[]) => list.filter((x) => x.partyId === partyId && (code === undefined || x.unitCode === code));
-    const [targets, sales] = [own(this.input.targets), own(this.input.sales)];
-    return MONTHS.map((month) => ({ month, target: total(targets.filter((t) => t.month === month)), achieved: total(sales.filter((s) => s.month === month)) }));
-  }
-  soldToday(code: string) {
-    return total(this.input.soldToday.filter((s) => s.unitCode === code));
-  }
-
   /** The people of a unit's page: in it now, or with a target or sales in it this year. */
   peopleOf(code: string): number[] {
     const with_ = [...this.input.targets, ...this.input.sales].filter((x) => x.unitCode === code && x.partyId !== null).map((x) => x.partyId!);
     return [...new Set([...this.members(code), ...with_])];
   }
   hasFigures(partyId: number) {
-    return [...this.input.targets, ...this.input.sales].some((x) => x.partyId === partyId && x.amount !== 0);
+    return [...this.input.targets, ...this.input.sales].some((x) => x.partyId === partyId && Boolean(x.amount || x.quantity));
   }
   /** Everyone the figures name. */
   parties(): number[] {
     return [...new Set([...this.input.targets, ...this.input.sales, ...this.input.members].map((x) => x.partyId).filter((p): p is number => p !== null))];
-  }
-
-  monthOf(months: MonthFigures[], tolerance: number): Progress {
-    const m = months[this.month - 1];
-    return monthProgress(m.target, m.achieved, this.days, tolerance);
-  }
-  yearOf(months: MonthFigures[], tolerance: number): Progress {
-    return yearProgress(months, this.month, this.days, tolerance);
   }
 }
 
@@ -138,16 +170,17 @@ export async function loadFigures(syncId: number, now = new Date()): Promise<Fig
   const key = `${syncId}|${today}`;
   if (kept?.key === key && Date.now() - kept.at < KEEP_MS) return kept.figures;
   const [year, month] = today.split('/').map(Number);
+  const summed = { amount: sql<number | null>`sum(${salesDaily.amount})`.mapWith(Number), quantity: sql<number | null>`sum(${salesDaily.quantity})`.mapWith(Number) };
   const monthPart = sql<number>`substr(${salesDaily.day}, 6, 2)::int`;
   const [units, targets, sales, soldToday, members, staff, listed, days] = await Promise.all([
     db.select().from(salesUnits),
     db.select().from(salesTargets).where(eq(salesTargets.year, year)),
     db
-      .select({ month: monthPart, unitCode: salesDaily.unitCode, partyId: salesDaily.partyId, amount: sql<number>`sum(${salesDaily.amount})`.mapWith(Number) })
+      .select({ month: monthPart, unitCode: salesDaily.unitCode, partyId: salesDaily.partyId, ...summed })
       .from(salesDaily)
       .where(and(gte(salesDaily.day, `${year}/01/01`), lte(salesDaily.day, `${year}/12/31`)))
       .groupBy(monthPart, salesDaily.unitCode, salesDaily.partyId),
-    db.select({ unitCode: salesDaily.unitCode, partyId: salesDaily.partyId, amount: salesDaily.amount }).from(salesDaily).where(eq(salesDaily.day, today)),
+    db.select({ unitCode: salesDaily.unitCode, partyId: salesDaily.partyId, amount: salesDaily.amount, quantity: salesDaily.quantity }).from(salesDaily).where(eq(salesDaily.day, today)),
     db
       .select({ unitCode: salesUnitMembers.unitCode, partyId: salesUnitMembers.partyId })
       .from(salesUnitMembers)
@@ -163,22 +196,29 @@ export async function loadFigures(syncId: number, now = new Date()): Promise<Fig
   return figures;
 }
 
-/** The company's result of last month in percent; in Farvardin it is last year's Esfand. */
-export async function lastMonth(figures: Figures): Promise<{ month: number; percent: number } | null> {
-  if (figures.month > 1) {
-    const m = figures.company()[figures.month - 2];
-    return m.target > 0 ? { month: m.month, percent: Math.floor((m.achieved / m.target) * 100) } : null;
+/** The company's result of last month in percent, by each measure; in Farvardin it is last year's Esfand. */
+export async function lastMonth(figures: Figures): Promise<By<{ month: number; percent: number }>> {
+  let from = figures;
+  let month = figures.month - 1;
+  if (month === 0) {
+    month = 12;
+    const year = figures.year - 1;
+    const [targets, [sold]] = await Promise.all([
+      db.select().from(salesTargets).where(and(eq(salesTargets.year, year), eq(salesTargets.month, 12))),
+      db
+        .select({ amount: sql<number | null>`sum(${salesDaily.amount})`.mapWith(Number), quantity: sql<number | null>`sum(${salesDaily.quantity})`.mapWith(Number) })
+        .from(salesDaily)
+        .where(and(gte(salesDaily.day, `${year}/12/01`), lte(salesDaily.day, `${year}/12/31`))),
+    ]);
+    const units = [...new Set(targets.map((t) => t.unitCode))].filter((c): c is string => c !== null).map((code) => ({ code, name: code }));
+    from = new Figures({ year, month, today: '', days: { passed: 0, left: 0 }, units, targets, sales: [{ month, unitCode: null, partyId: null, ...sold }], soldToday: [], members: [], people: new Map() });
   }
-  const year = figures.year - 1;
-  const targets = await db.select().from(salesTargets).where(and(eq(salesTargets.year, year), eq(salesTargets.month, 12)));
-  const [{ amount }] = await db
-    .select({ amount: sql<number>`coalesce(sum(${salesDaily.amount}), 0)`.mapWith(Number) })
-    .from(salesDaily)
-    .where(and(gte(salesDaily.day, `${year}/12/01`), lte(salesDaily.day, `${year}/12/31`)));
-  const units = [...new Set(targets.map((t) => t.unitCode))].filter((c): c is string => c !== null).map((code) => ({ code, name: code }));
-  const then = new Figures({ year, month: 12, today: '', days: { passed: 0, left: 0 }, units, targets, sales: [], soldToday: [], members: [], people: new Map() });
-  const { target } = then.company()[11];
-  return target > 0 ? { month: 12, percent: Math.floor((amount / target) * 100) } : null;
+  const out: By<{ month: number; percent: number }> = {};
+  for (const t of from.tallies) {
+    const { target, achieved } = t.company()[month - 1];
+    if (target > 0) out[t.measure] = { month, percent: Math.floor((achieved / target) * 100) };
+  }
+  return out;
 }
 
 /** The portal's colleagues behind some people of the views. */

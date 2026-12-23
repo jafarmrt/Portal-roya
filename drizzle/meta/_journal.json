@@ -687,6 +687,13 @@
       "when": 1798037829317,
       "tag": "0097_crm_follow_ups",
       "breakpoints": true
+    },
+    {
+      "idx": 98,
+      "version": "7",
+      "when": 1798051618926,
+      "tag": "0098_sales_quantity",
+      "breakpoints": true
     }
   ]
 }

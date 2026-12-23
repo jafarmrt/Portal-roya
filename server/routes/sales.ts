@@ -42,6 +42,7 @@ const settingsSchema = z
   .object({
     unitsForAll: z.enum(['none', 'percent', 'amount']),
     currency: z.enum(['toman', 'rial']),
+    main: z.enum(['amount', 'quantity']),
     tolerance: whole(SALES_LIMITS.tolerance),
     everyMinutes: whole(SALES_LIMITS.everyMinutes),
     fromHour: whole({ min: 0, max: 23 }),

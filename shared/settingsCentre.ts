@@ -7,7 +7,7 @@ import { RETENTION_YEARS_MAX, RETENTION_YEARS_MIN } from './hiring.js';
 import { LINK_DAYS_MAX } from './orgResume.js';
 import { DEFAULT_RAHKARAN_SETTINGS, RAHKARAN_LIMITS } from './rahkaran.js';
 import { CRM_LIMITS, DEFAULT_CRM_SETTINGS } from './crm.js';
-import { DEFAULT_SALES_SETTINGS, SALES_LIMITS } from './sales.js';
+import { DEFAULT_SALES_SETTINGS, MEASURE_LABELS, MEASURES, SALES_LIMITS } from './sales.js';
 import { FEATURE_STATES, FEATURES } from './features.js';
 import { DEFAULT_KUDOS_EMOJIS } from './kudos.js';
 import { DEFAULT_FIXED, DEFAULT_LAYOUTS, HOME_ROWS } from './homeCards.js';
@@ -157,8 +157,9 @@ export const SETTING_FIELDS: readonly SettingField[] = [
   { key: 'rahkaran.graceDays', onlyWith: 'rahkaran.autoDeactivate', page: 'rahkaran', label: 'مهلت پیش از غیرفعال شدن', hint: 'از اولین همگام‌سازی‌ای که همکار در آن نبود؛ همان روز به مدیران خبر داده می‌شود.', kind: 'number', ...RAHKARAN_LIMITS.graceDays, unit: 'روز' },
   { key: 'rahkaran.maxPeople', onlyWith: 'rahkaran.autoDeactivate', page: 'rahkaran', label: 'حداکثر چند نفر هم‌زمان', hint: 'اگر بیشتر از این تعداد یک‌باره نباشند، خطای راهکاران حساب می‌شود و کسی غیرفعال نمی‌شود.', kind: 'number', ...RAHKARAN_LIMITS.maxPeople, unit: 'نفر' },
   { key: 'rahkaran.maxDropPercent', onlyWith: 'rahkaran.autoDeactivate', page: 'rahkaran', label: 'حداکثر کوتاه شدن فهرست', hint: 'اگر فهرست راهکاران بیشتر از این کوتاه شده باشد، کسی غیرفعال نمی‌شود.', kind: 'number', ...RAHKARAN_LIMITS.maxDropPercent, unit: 'درصد' },
-  { key: 'sales.unitsForAll', page: 'sales', section: 'چه کسی چه می‌بیند', label: 'همکاران دیگر از هر واحد فروش چه ببینند', hint: 'اعضا و مدیران هر واحد همیشه مبلغ و درصد واحد خودشان را می‌بینند. تارگت هر نفر همیشه فقط برای خودش و مدیرانش است.', keywords: 'مبلغ درصد محرمانه', kind: 'select', options: [{ id: 'none', label: 'هیچ' }, { id: 'percent', label: 'فقط درصد' }, { id: 'amount', label: 'مبلغ و درصد' }] },
+  { key: 'sales.unitsForAll', page: 'sales', section: 'چه کسی چه می‌بیند', label: 'همکاران دیگر از هر واحد فروش چه ببینند', hint: 'اعضا و مدیران هر واحد همیشه مبلغ، تعداد و درصد واحد خودشان را می‌بینند. تارگت هر نفر همیشه فقط برای خودش و مدیرانش است.', keywords: 'مبلغ درصد محرمانه', kind: 'select', options: [{ id: 'none', label: 'هیچ' }, { id: 'percent', label: 'فقط درصد' }, { id: 'amount', label: 'مبلغ، تعداد و درصد' }] },
   { key: 'sales.managers', page: 'sales', label: 'مدیر هر واحد فروش', keywords: 'مدیر واحد فروش سرپرست', kind: 'custom' },
+  { key: 'sales.main', page: 'sales', section: 'نمایش', label: 'تارگت اصلی', hint: 'سازمان دو تارگت دارد و هر دو دیده می‌شوند. اصلی اول می‌آید و لحظه‌های جشن با آن حساب می‌شوند.', keywords: 'مبلغ تعداد ریالی عددی دو تارگت', kind: 'select', options: MEASURES.map((id) => ({ id, label: MEASURE_LABELS[id] })) },
   { key: 'sales.currency', page: 'sales', section: 'نمایش', label: 'واحد پول', hint: 'راهکاران ریالی است؛ پرتال تبدیل می‌کند.', keywords: 'تومان ریال', kind: 'select', options: [{ id: 'toman', label: 'تومان' }, { id: 'rial', label: 'ریال' }] },
   { key: 'sales.tolerance', page: 'sales', section: 'نمایش', label: 'تا چند درصد اختلاف «طبق برنامه» باشد', hint: 'بیشتر از این، «جلوتر از برنامه» یا «عقب‌تر از برنامه» است.', keywords: 'عقب جلو برنامه', kind: 'number', ...SALES_LIMITS.tolerance, unit: 'درصد' },
   { key: 'sales.powerBiUrl', page: 'sales', section: 'نمایش', label: 'لینک گزارش Power BI', hint: 'در صفحهٔ «تارگت فروش» برای جزئیات بیشتر می‌آید.', keywords: 'Power BI پاور بی آی گزارش', kind: 'text', max: 500, ltr: true, placeholder: 'https://' },

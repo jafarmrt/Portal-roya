@@ -15,13 +15,18 @@ test('the administrator sees the year, the units and their people, marked as mad
   await page.goto('/#sales');
   await expect(page.getByRole('heading', { name: 'تارگت فروش', level: 1 })).toBeVisible();
   await expect(page.getByText('نمونه', { exact: true })).toBeVisible();
-  await expect(page.getByRole('region', { name: 'مسیر سال' }).getByRole('meter')).toHaveCount(1);
+  await expect(page.getByRole('region', { name: 'مسیر سال' }).getByRole('meter')).toHaveCount(2);
   await expect(page.getByRole('region', { name: 'تارگت من' })).toContainText('فقط شما و مدیرانتان');
 
   // A month says its numbers when it is pointed at, and the table holds them all.
   await page.getByRole('region', { name: 'مسیر سال' }).getByRole('button', { name: /^مهر: فروش/ }).hover();
   await expect(page.getByRole('region', { name: 'مسیر سال' }).getByRole('status')).toContainText('مهر');
+  // Both targets are told by name; the bars are of one at a time.
+  await expect(page.getByRole('region', { name: 'مسیر سال' })).toContainText('از تارگت ریالی');
+  await page.getByRole('region', { name: 'مسیر سال' }).getByRole('button', { name: 'عددی' }).click();
+  await expect(page.getByRole('region', { name: 'مسیر سال' }).getByRole('button', { name: /^مهر: فروش .* عدد، تارگت/ })).toBeVisible();
   await page.getByText('عدد هر ماه').click();
+  await expect(page.getByRole('columnheader', { name: 'تارگت عددی' })).toBeVisible();
   await expect(page.getByRole('row')).toHaveCount(13);
 
   await page.getByRole('region', { name: /واحدهای فروش در/ }).getByRole('button', { name: /واحد نمونهٔ یک/ }).click();
