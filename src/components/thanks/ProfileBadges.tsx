@@ -4,36 +4,41 @@ import { api } from '../../lib/api';
 import { BadgeMedal, TIER_NAMES } from './Badge';
 import './thanks.css';
 
+export interface ProfileBadge {
+  key: string;
+  name: string;
+  about: string;
+  tier: BadgeTier;
+}
+
 /**
- * A colleague's «سپاس» badges in their profile (2.5): only the ones earned, and only if they chose to
- * show them in «گنجینهٔ من». Nothing at all otherwise, not even an empty line.
+ * A colleague's «سپاس» badges for their profile (2.5): only the ones earned, and only if they chose to
+ * show them in «گنجینهٔ من». Empty otherwise, and while loading.
  */
-export const ProfileBadges: React.FC<{ userId: string }> = ({ userId }) => {
-  const [badges, setBadges] = useState<{ key: string; name: string; about: string; tier: BadgeTier }[]>([]);
+export function useProfileBadges(userId: string, enabled: boolean): ProfileBadge[] {
+  const [loaded, setLoaded] = useState<{ userId: string; badges: ProfileBadge[] } | null>(null);
   useEffect(() => {
+    if (!enabled) return undefined;
     let alive = true;
     api
-      .get<{ badges: typeof badges }>(`/api/recognitions/badges/${encodeURIComponent(userId)}`)
-      .then((r) => alive && setBadges(r.badges))
+      .get<{ badges: ProfileBadge[] }>(`/api/recognitions/badges/${encodeURIComponent(userId)}`)
+      .then((r) => alive && setLoaded({ userId, badges: r.badges }))
       .catch(() => undefined);
     return () => {
       alive = false;
     };
-  }, [userId]);
-  if (badges.length === 0) return null;
-  return (
-    <ul className="flex flex-wrap gap-1" aria-label="نشان‌های سپاس">
-      {badges.map((b) => (
-        <li
-          key={b.key}
-          title={b.about}
-          className="inline-flex items-center gap-1 ps-0.5 pe-2 py-0.5 rounded-full bg-gold-soft border border-gold/50 text-[11px] font-bold text-ink"
-        >
-          <BadgeMedal tier={b.tier} size={18} />
-          {b.name}
-          {b.key !== 'values' && <span className="font-normal text-muted">{TIER_NAMES[b.tier]}</span>}
-        </li>
-      ))}
-    </ul>
-  );
-};
+  }, [userId, enabled]);
+  return enabled && loaded?.userId === userId ? loaded.badges : [];
+}
+
+export const ProfileBadges: React.FC<{ badges: ProfileBadge[] }> = ({ badges }) => (
+  <ul className="flex flex-wrap gap-1.5" aria-label="نشان‌های سپاس">
+    {badges.map((b) => (
+      <li key={b.key} title={b.about} className="inline-flex items-center gap-1.5 ps-1 pe-2.5 py-1 rounded-full bg-white border border-gold/50 text-xs font-bold text-ink">
+        <BadgeMedal tier={b.tier} size={20} />
+        {b.name}
+        {b.key !== 'values' && <span className="font-normal text-muted">{TIER_NAMES[b.tier]}</span>}
+      </li>
+    ))}
+  </ul>
+);

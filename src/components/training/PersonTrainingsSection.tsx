@@ -4,6 +4,7 @@ import { usePortal } from '../../context/PortalContext';
 import { api } from '../../lib/api';
 import { formatDate, todayJalali, toPersianDigits } from '../../lib/jalali';
 import type { PersonTrainings } from '../../types';
+import { Card } from '../colleagues/profile/parts';
 
 type Course = PersonTrainings['courses'][number];
 
@@ -19,7 +20,7 @@ const stateOf = (c: Course, today: string): { label: string; className: string }
  * «دوره‌های من» in a colleague's profile: the courses they signed up for (coming, passed, missed) and
  * the ones they taught. Shown to the colleague and to the people who run trainings.
  */
-export const PersonTrainingsSection: React.FC<{ userId: string; own: boolean; onOpen: (trainingId: string) => void }> = ({ userId, own, onOpen }) => {
+export const PersonTrainingsSection: React.FC<{ userId: string; own: boolean; onOpen: (trainingId: string) => void; className?: string }> = ({ userId, own, onOpen, className }) => {
   const { trainings } = usePortal();
   const [data, setData] = useState<PersonTrainings | null>(null);
   const today = todayJalali();
@@ -37,17 +38,20 @@ export const PersonTrainingsSection: React.FC<{ userId: string; own: boolean; on
   }, [userId, trainings]);
 
   if (!data) return null;
+  const none = data.courses.length === 0 && data.taught.length === 0;
+  // An empty list says something only to the colleague themself.
+  if (none && !own) return null;
   const passed = data.courses.filter((c) => c.status === 'enrolled' && c.attended === true).length;
 
   return (
-    <section className="mb-6 space-y-3" aria-labelledby={`trainings-${userId}`}>
-      <h3 id={`trainings-${userId}`} className="text-xs font-bold text-ink-soft flex items-center gap-1.5">
-        <GraduationCap className="w-4 h-4 text-red-600" />
-        <span>{own ? 'دوره‌های من' : 'دوره‌های آموزشی'} ({toPersianDigits(data.courses.length)}):</span>
-        {passed > 0 && <span className="font-normal text-muted">{toPersianDigits(passed)} دوره گذرانده</span>}
-      </h3>
-      {data.courses.length === 0 && data.taught.length === 0 ? (
-        <p className="text-xs text-faint italic">{own ? 'هنوز در دوره‌ای ثبت‌نام نکرده‌اید.' : 'در دوره‌ای ثبت‌نام نکرده است.'}</p>
+    <Card
+      title={own ? 'دوره‌های من' : 'دوره‌های آموزشی'}
+      icon={<GraduationCap />}
+      className={className}
+      action={passed > 0 && <span className="text-xs text-muted">{toPersianDigits(passed)} دوره گذرانده</span>}
+    >
+      {none ? (
+        <p className="text-xs text-muted">هنوز در دوره‌ای ثبت‌نام نکرده‌اید.</p>
       ) : (
         <ul className="space-y-1.5">
           {data.courses.map((c) => {
@@ -93,6 +97,6 @@ export const PersonTrainingsSection: React.FC<{ userId: string; own: boolean; on
           ))}
         </ul>
       )}
-    </section>
+    </Card>
   );
 };

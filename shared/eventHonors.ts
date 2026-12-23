@@ -19,6 +19,15 @@ const PLACE_ICONS = ['🏆', '🥈', '🥉'];
 const PLACE_NAMES = ['قهرمان', 'نایب‌قهرمان', 'مقام سوم'];
 const OVERALL_ICONS = ['🥇', '🥈', '🥉'];
 
+export type MedalKind = 'game' | 'title' | 'overall';
+
+/** The medal a badge is drawn as: a place in a competition, a title («ترین‌ها»), or a place among the overall winners. */
+export function medalOf(key: string): { kind: MedalKind; place: number } {
+  const [type, ...rest] = key.split(':');
+  if (type === 'award') return { kind: 'title', place: 1 };
+  return { kind: type === 'overall' ? 'overall' : 'game', place: Number(rest.at(-1)) || 1 };
+}
+
 export const isOverallHonor = (key: string) => key.startsWith('overall:');
 
 interface HonorMatch {

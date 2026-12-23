@@ -4,6 +4,8 @@ import { pool } from '../server/db/index';
 import { aboutMeAnswers, profileCompleteness } from '../shared/aboutMe';
 import { app, createEmployee, resetDatabase, setupAdmin } from './helpers';
 
+afterAll(() => pool.end());
+
 describe('«دربارهٔ من»', () => {
   let admin: Awaited<ReturnType<typeof setupAdmin>>;
   let sara: Awaited<ReturnType<typeof createEmployee>>;
@@ -16,10 +18,6 @@ describe('«دربارهٔ من»', () => {
     reza = await createEmployee(admin, { username: 'reza.about' });
     // The directory is open to visitors, to check what they get.
     await admin.put('/api/settings').send({ guestAccess: true, guestDirectory: true }).expect(200);
-  });
-
-  afterAll(async () => {
-    await pool.end();
   });
 
   it('a colleague answers some questions; empty answers are not kept', async () => {
@@ -53,6 +51,36 @@ describe('«دربارهٔ من»', () => {
     const card = list.find((e) => e.id === sara.id);
     expect(card).toBeDefined();
     expect(card?.aboutMe).toEqual({});
+  });
+});
+
+describe('skills and jobs in the profile', () => {
+  let admin: Awaited<ReturnType<typeof setupAdmin>>;
+  let sara: Awaited<ReturnType<typeof createEmployee>>;
+  let reza: Awaited<ReturnType<typeof createEmployee>>;
+  const job = { company: 'استودیو نقش', role: 'طراح', startYear: '۱۳۹۴', endYear: '۱۳۹۷', description: '' };
+
+  beforeAll(async () => {
+    await resetDatabase();
+    admin = await setupAdmin();
+    sara = await createEmployee(admin, { username: 'sara.job' });
+    reza = await createEmployee(admin, { username: 'reza.job' });
+  });
+
+  it('the colleague and user managers correct a job; others cannot', async () => {
+    const added = await sara.agent.post(`/api/employees/${sara.id}/experiences`).send(job).expect(200);
+    const url = `/api/employees/${sara.id}/experiences/${added.body.workExperiences[0].id}`;
+    const edited = await sara.agent.patch(url).send({ ...job, role: 'طراح ارشد' }).expect(200);
+    expect(edited.body.workExperiences).toEqual([{ ...job, id: added.body.workExperiences[0].id, role: 'طراح ارشد' }]);
+    await admin.patch(url).send({ ...job, endYear: '۱۳۹۸' }).expect(200);
+    await reza.agent.patch(url).send(job).expect(403);
+    await sara.agent.patch(url).send({ ...job, company: '' }).expect(400);
+    await sara.agent.patch(`/api/employees/${sara.id}/experiences/gone`).send(job).expect(404);
+  });
+
+  it('refuses a skill that is already there', async () => {
+    await sara.agent.post(`/api/employees/${sara.id}/skills`).send({ name: '3ds Max' }).expect(200);
+    await sara.agent.post(`/api/employees/${sara.id}/skills`).send({ name: ' 3DS max ' }).expect(409);
   });
 });
 

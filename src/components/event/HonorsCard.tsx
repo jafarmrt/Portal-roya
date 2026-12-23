@@ -3,29 +3,30 @@ import { Award, Check, X } from 'lucide-react';
 import { usePortal } from '../../context/PortalContext';
 import { primaryButtonClass, secondaryButtonClass } from '../common/Modal';
 import { toPersianDigits } from '../../lib/jalali';
-import type { Honor, HonorStatus } from '../../../shared/eventHonors';
+import { type Honor, type HonorStatus, medalOf } from '../../../shared/eventHonors';
+import type { EventTheme } from '../../../shared/specialEvents';
 import { PersonAvatar, api, useEventAction } from './eventUi';
+import { EventMedal } from './EventMedal';
 import type { EventPerson } from './types';
 import { forgetEventBadges } from './useEventBadges';
 
 type Item = Honor & { status: HonorStatus; outdated: boolean };
 interface HonorsPage {
-  events: { id: string; title: string; items: Item[] }[];
+  events: { id: string; title: string; theme: EventTheme; items: Item[] }[];
   people: Record<string, EventPerson>;
 }
 
 const smallButton = `${secondaryButtonClass} !px-2.5 !py-1.5 !text-xs`;
 
-const HonorRow: React.FC<{ item: Item; person: EventPerson | undefined; busy: boolean; onDecide: (status: 'approved' | 'declined') => void }> = ({ item, person, busy, onDecide }) => {
+const HonorRow: React.FC<{ item: Item; theme: EventTheme; person: EventPerson | undefined; busy: boolean; onDecide: (status: 'approved' | 'declined') => void }> = ({ item, theme, person, busy, onDecide }) => {
   const name = person?.name ?? 'همکار';
   return (
     <li className="flex flex-wrap items-center gap-2 py-2">
+      <EventMedal {...medalOf(item.key)} theme={theme} size={36} />
       <PersonAvatar person={person} className="w-8 h-8 rounded-full text-[11px]" />
       <span className="flex-1 min-w-[9rem]">
         <span className="block text-xs font-bold text-ink">{name}</span>
-        <span className="block text-[11px] text-muted">
-          <span aria-hidden>{item.icon}</span> {item.label}
-        </span>
+        <span className="block text-[11px] text-muted">{item.label}</span>
         {item.outdated && <span className="block text-[11px] text-amber-800">نتیجه بعد از تأیید عوض شده و این نشان دیگر با آن نمی‌خواند.</span>}
       </span>
       {item.status === 'approved' && <span className="text-[11px] font-bold text-emerald-800">در پروفایل</span>}
@@ -100,7 +101,7 @@ export const HonorsCard: React.FC = () => {
             )}
             <ul className="divide-y divide-line mt-1">
               {ev.items.map((item) => (
-                <HonorRow key={`${item.key}|${item.employeeId}`} item={item} person={page.people[item.employeeId]} busy={busy} onDecide={(status) => void decide(ev.id, [item], status)} />
+                <HonorRow key={`${item.key}|${item.employeeId}`} item={item} theme={ev.theme} person={page.people[item.employeeId]} busy={busy} onDecide={(status) => void decide(ev.id, [item], status)} />
               ))}
             </ul>
           </details>
