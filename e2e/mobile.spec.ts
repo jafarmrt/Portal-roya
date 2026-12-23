@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { withOldMenu } from './menu';
+import { endOldMenu, withOldMenu } from './menu';
 
 // Phones: every page fits the screen, forms do not pop the keyboard up by themselves, and the
 // small buttons are big enough for a finger. Runs in the "mobile" project (a touch-screen phone).
@@ -103,6 +103,7 @@ test.describe('on a phone', () => {
     await page.getByRole('button', { name: 'تغییر منوی همراه' }).click();
     await page.getByRole('dialog', { name: 'منوی پرتال' }).getByRole('button', { name: /تقویم/ }).click();
     await expect(page).toHaveURL(/#calendar/);
+    await endOldMenu(page);
     await context.close();
   });
 
