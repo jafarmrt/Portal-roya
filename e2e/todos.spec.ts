@@ -6,7 +6,7 @@ const asRole = async (browser: Browser, role: 'admin' | 'employee') => {
   return { context, page: await context.newPage() };
 };
 
-// «یادداشت‌های من» is on from the start and sits in the dashboard's side column under «منتظر اقدام شما».
+// «یادداشت‌های من» is on from the start and sits in the dashboard's side column under «منتظر من».
 // A colleague writes a note with a one-tap due date, adds a circular from the news page (a date is
 // required), ticks a note off and takes it back with «برگردان», and finds the note in the calendar.
 test.describe('personal to-do notes', () => {
@@ -20,7 +20,7 @@ test.describe('personal to-do notes', () => {
 
     // The apps come first; the two to-do cards head the narrow side column, next to the news.
     const systems = await page.getByRole('region', { name: 'سامانه‌های سازمان' }).boundingBox();
-    const tasks = await page.getByRole('region', { name: 'منتظر اقدام شما', exact: true }).boundingBox();
+    const tasks = await page.getByRole('region', { name: 'منتظر من', exact: true }).boundingBox();
     const notes = await card.boundingBox();
     const news = await page.getByRole('heading', { name: 'آخرین اخبار و اطلاعیه‌ها' }).boundingBox();
     expect(systems!.y).toBeLessThan(tasks!.y);
@@ -37,8 +37,11 @@ test.describe('personal to-do notes', () => {
     const row = card.getByRole('checkbox', { name: 'انجام شد: تمدید بیمهٔ تکمیلی' });
     await expect(row).toBeVisible();
     await expect(card.getByRole('group', { name: 'امروز' })).toContainText('تمدید بیمهٔ تکمیلی');
-    // Due today: counted next to «داشبورد» in the menu.
-    await expect(page.getByRole('navigation', { name: 'منوی اصلی' }).getByRole('button', { name: /داشبورد/ })).toContainText('۱ یادداشت');
+    // Due today: a dot next to the page's name in the menu (only what waits on her has a number there).
+    const menu = page.getByRole('navigation', { name: 'منوی اصلی' });
+    await menu.getByRole('button', { name: /کار من/ }).click();
+    await expect(menu.getByRole('menuitem', { name: /یادداشت‌های من/ })).toContainText('یادداشت برای امروز');
+    await page.keyboard.press('Escape');
 
     // Starred, then postponed to tomorrow.
     await card.getByRole('button', { name: 'مهم: تمدید بیمهٔ تکمیلی' }).click();
@@ -236,9 +239,11 @@ test.describe('personal to-do notes', () => {
     expect((await admin.page.request.put('/api/settings/features/todos', { data: { state: 'off' } })).ok()).toBe(true);
     const { context, page } = await asRole(browser, 'employee');
     await page.goto('/#dashboard');
-    await expect(page.getByRole('region', { name: 'منتظر اقدام شما', exact: true })).toBeVisible();
+    await expect(page.getByRole('region', { name: 'منتظر من', exact: true })).toBeVisible();
     await expect(page.getByRole('region', { name: 'یادداشت‌های من' })).toHaveCount(0);
-    await expect(page.getByRole('navigation', { name: 'منوی اصلی' }).getByRole('button', { name: 'یادداشت‌های من' })).toHaveCount(0);
+    await page.getByRole('navigation', { name: 'منوی اصلی' }).getByRole('button', { name: /کار من/ }).click();
+    await expect(page.getByRole('menuitem', { name: /تقویم/ })).toBeVisible();
+    await expect(page.getByRole('menuitem', { name: /یادداشت‌های من/ })).toHaveCount(0);
     await page.goto('/#todos');
     await expect(page.getByRole('heading', { name: 'یادداشت‌های من' })).toHaveCount(0);
     await context.close();

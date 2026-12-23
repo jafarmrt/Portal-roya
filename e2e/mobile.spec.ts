@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { withOldMenu } from './menu';
 
 // Phones: every page fits the screen, forms do not pop the keyboard up by themselves, and the
 // small buttons are big enough for a finger. Runs in the "mobile" project (a touch-screen phone).
@@ -8,8 +9,8 @@ const COMMON_TABS = [
 ];
 const TABS = {
   admin: [...COMMON_TABS, 'work', 'work/given', 'work/requests', 'menu', 'menu/org', 'event', 'suggestions', 'suggestions/management', 'suggestions/hr', 'reports', 'people', 'admin', 'audit'],
-  employee: [...COMMON_TABS, 'suggestions', 'suggestions/mine', 'suggestions/track'],
-  guest: COMMON_TABS,
+  employee: [...COMMON_TABS, 'work', 'menu', 'suggestions', 'suggestions/mine', 'suggestions/track'],
+  guest: [...COMMON_TABS, 'menu'],
 };
 
 /** How many pixels the page can be scrolled sideways; 0 when it fits the screen. */
@@ -95,6 +96,7 @@ test.describe('on a phone', () => {
   test('a colleague without the new menu keeps the bottom bar and the drawer they know @mobile', async ({ browser }) => {
     const context = await browser.newContext({ storageState: 'e2e/.auth/employee.json' });
     const page = await context.newPage();
+    await withOldMenu(page);
     await page.goto('/#news');
     const bar = page.locator('#mobile-bottom-nav');
     await expect(bar.getByRole('button', { name: 'اخبار' })).toHaveAttribute('aria-current', 'page');

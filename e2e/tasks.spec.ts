@@ -1,4 +1,5 @@
 import { expect, test, type Browser } from '@playwright/test';
+import { workRow } from './menu';
 
 const asRole = async (browser: Browser, role: 'admin' | 'employee') => {
   const context = await browser.newContext({ storageState: `e2e/.auth/${role}.json` });
@@ -6,7 +7,7 @@ const asRole = async (browser: Browser, role: 'admin' | 'employee') => {
 };
 
 // «کارهای ارجاعی»: the administrator hands a task to a colleague in the pilot group; she accepts it
-// from the dashboard, finishes it on the page, and the administrator sees it done.
+// in «کار من», finishes it on the page, and the administrator sees it done.
 test.describe('assigned tasks', () => {
   test('a task goes to a colleague, who accepts and finishes it', async ({ browser }) => {
     const admin = await asRole(browser, 'admin');
@@ -40,16 +41,18 @@ test.describe('assigned tasks', () => {
 
     const { context, page } = await asRole(browser, 'employee');
     await page.goto('/#dashboard');
-    const strip = page.getByRole('group', { name: 'کارهای ارجاعی به من' });
-    await expect(strip).toContainText('گزارش فروش آبان');
-    await expect(strip).toContainText('ارجاعی');
-    // The welcome line counts it too, until she answers.
-    await expect(page.getByText(/۱ کار ارجاعی منتظر پاسخ شما/)).toBeVisible();
-    await strip.getByRole('button', { name: 'پذیرفتن گزارش فروش آبان' }).click();
-    await expect(strip.getByRole('checkbox', { name: 'انجام شد: گزارش فروش آبان' })).toBeVisible();
+    await expect(page.getByRole('region', { name: 'منتظر من' })).toContainText('گزارش فروش آبان');
+    // The welcome line counts it too.
+    await expect(page.getByText(/مورد منتظر شما/)).toBeVisible();
+    await page.goto('/#work');
+    const row = workRow(page, 'گزارش فروش آبان');
+    await expect(row).toContainText('کار ارجاعی تازه');
+    await row.getByRole('button', { name: 'می‌پذیرم: گزارش فروش آبان' }).click();
+    await expect(row.getByRole('button', { name: /^می‌پذیرم/ })).toHaveCount(0);
+    await expect(row.getByRole('button', { name: 'انجام شد: گزارش فروش آبان' })).toBeVisible();
 
-    // Tapping the title opens that task on the page.
-    await strip.getByRole('button', { name: /^گزارش فروش آبان/ }).click();
+    // Tapping the title opens that task on its page.
+    await row.getByRole('button', { name: 'گزارش فروش آبان', exact: true }).click();
     await expect(page).toHaveURL(/#tasks\//);
     const mine = page.getByRole('article', { name: 'گزارش فروش آبان' });
     await expect(mine).toContainText('نسخهٔ اکسل لازم است');

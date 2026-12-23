@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { withOldMenu } from './menu';
 
 const mainMenu = (page: Page) => page.getByRole('navigation', { name: 'منوی اصلی' });
 const sideways = (page: Page) => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
@@ -12,7 +13,7 @@ async function fits(page: Page, width: number) {
   }
 }
 
-// «منوی تازه» (in preview, so the administrator has it): the same groups in the same order on every screen,
+// «منوی تازه»: the same groups in the same order on every screen,
 // with nothing behind «بیشتر».
 test.describe('the menu with fixed groups', () => {
   test.use({ storageState: 'e2e/.auth/admin.json' });
@@ -70,6 +71,7 @@ test.describe('the menu with fixed groups', () => {
 // Until «منوی تازه» is on for a colleague, their menu measures itself: what does not fit goes into «بیشتر».
 test.describe('the menu of a colleague who does not have the new one yet', () => {
   test.use({ storageState: 'e2e/.auth/employee.json' });
+  test.beforeEach(({ page }) => withOldMenu(page));
 
   for (const width of [1024, 1366]) {
     test(`fits a ${width}px screen without scrolling sideways`, async ({ page }) => {
