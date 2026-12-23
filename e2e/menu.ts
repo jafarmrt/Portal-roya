@@ -19,5 +19,5 @@ export async function withOldMenu(page: Page) {
   });
 }
 
-/** Call it as the test ends: a settings request still open then would fail the test after it passed. */
+/** Ends `withOldMenu`: the page may still be reading the settings when the test is over, and its answer is then gone. */
 export const endOldMenu = (page: Page) => page.unrouteAll({ behavior: 'ignoreErrors' });
