@@ -6,8 +6,7 @@ import { config } from '../server/config';
 import { db, pool } from '../server/db/index';
 import { candidateFiles, notifications, recruitmentAccessLog } from '../server/db/schema';
 import { contactsInText, nameFromFileName, normalizeMobile } from '../shared/candidates';
-import { app, createEmployee, resetDatabase, setupAdmin } from './helpers';
-import request from 'supertest';
+import { createEmployee, resetDatabase, setupAdmin } from './helpers';
 
 type Agent = Awaited<ReturnType<typeof setupAdmin>>;
 type Person = Awaited<ReturnType<typeof createEmployee>>;
@@ -138,7 +137,7 @@ describe('«جذب و استخدام»: candidates and their resumes', () => {
     for (const file of files) {
       expect(fs.existsSync(path.join(config.privateDir, file.storedName))).toBe(true);
       expect(fs.existsSync(path.join(config.uploadDir, file.storedName))).toBe(false);
-      await request(app).get(`/uploads/${file.storedName}`).expect(404);
+      await admin.get(`/uploads/${file.storedName}`).expect(404);
     }
     await designHead.agent.post(`/api/recruitment/requests/${requestId}/applications/upload`).attach('files', PNG, 'x.png').expect(403);
   });
