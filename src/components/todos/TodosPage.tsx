@@ -126,7 +126,8 @@ const DaysView: React.FC<{ onArchive: () => void }> = ({ onArchive }) => {
         <div className="p-3 bg-brand-deep text-white rounded-2xl shadow-lg">
           <NotebookPen className="w-6 h-6" />
         </div>
-        <div className="flex-1 min-w-0">
+        {/* Wide enough for its two lines, so on a phone the buttons go to a row of their own instead of over it. */}
+        <div className="flex-1 basis-56 min-w-0">
           <h2 className="text-xl font-black text-ink flex items-center gap-2">
             یادداشت‌های من
             {featureInPreview(appSettings, 'todos') && <span className="px-2 py-0.5 text-xs font-bold bg-violet-100 text-violet-800 rounded-full">پیش‌نمایش</span>}

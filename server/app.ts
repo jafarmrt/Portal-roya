@@ -58,6 +58,7 @@ import { eventKidsRouter } from './routes/eventKids.js';
 import { eventTeamPhotosRouter } from './routes/eventTeamPhotos.js';
 import { eventClosingRouter } from './routes/eventClosing.js';
 import { eventScreenRouter } from './routes/eventScreen.js';
+import { isPicture, requireUploadAccess } from './uploadAccess.js';
 import { buildInfo, changelog } from './version.js';
 
 /** Builds the API application. The static/Vite front-end is attached in server/index.ts. */
@@ -160,16 +161,21 @@ export function createApp() {
 
   app.use('/api', api);
 
-  // Uploaded files (news images, document downloads) follow the same rule as the API.
+  // Uploaded files (news images, document downloads) follow the same rule as the API, and a file of a
+  // document, news item or course opens only for those who see that item.
   app.use(
     '/uploads',
     attachUser,
     requireUserOrGuest(isReadRequest),
+    requireUploadAccess,
     express.static(config.uploadDir, {
       index: false,
       dotfiles: 'deny',
       setHeaders: (res, filePath) => {
-        if (!/\.(jpe?g|png|webp|gif)$/i.test(filePath)) res.setHeader('Content-Disposition', 'attachment');
+        if (isPicture(filePath)) return;
+        res.setHeader('Content-Disposition', 'attachment');
+        // Nothing between the server and the reader keeps a copy for someone else.
+        res.setHeader('Cache-Control', 'private, no-cache');
       },
     }),
   );
