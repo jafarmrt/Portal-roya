@@ -1,5 +1,5 @@
 {
-  "id": "576fc803-3897-4bc0-aeb2-ccc00a39af57",
+  "id": "407ce45c-bc77-4752-b95c-4a2a314cf6e9",
   "prevId": "1652e6da-cb89-43d1-9d7a-9009344f9ba6",
   "version": "7",
   "dialect": "postgresql",
@@ -13957,6 +13957,12 @@
           "primaryKey": false,
           "notNull": false
         },
+        "desks": {
+          "name": "desks",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
+        },
         "suggestion_box_names": {
           "name": "suggestion_box_names",
           "type": "jsonb",
@@ -14073,13 +14079,6 @@
           "type": "jsonb",
           "primaryKey": false,
           "notNull": false
-        },
-        "org_vacant_told": {
-          "name": "org_vacant_told",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'[]'::jsonb"
         }
       },
       "indexes": {},

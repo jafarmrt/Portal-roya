@@ -1,11 +1,12 @@
 import React, { useState } from 'react';
-import { ArrowUp, Pin, X } from 'lucide-react';
+import { Pin } from 'lucide-react';
 import { mayPin, moduleInfo, type ModuleId, PINNED_MAX } from '../../../shared/modules';
 import { usePortal } from '../../context/PortalContext';
 import { toPersianDigits } from '../../lib/jalali';
 import { useMenu } from '../../lib/useMenu';
 import { useModules } from '../../lib/useModules';
 import { ModuleIcon } from '../../moduleIcons';
+import { LinkChooser } from '../common/LinkChooser';
 import { Modal, primaryButtonClass, secondaryButtonClass } from '../common/Modal';
 
 /** The pages this person keeps at the top of the dashboard, up to five, and the button that chooses them. */
@@ -50,13 +51,11 @@ const PinnedModal: React.FC<{ chosen: ModuleId[]; onClose: () => void }> = ({ ch
   const { groups } = useMenu();
   const [pages, setPages] = useState(chosen);
   const [saving, setSaving] = useState(false);
-  const full = pages.length >= PINNED_MAX;
   const save = async () => {
     setSaving(true);
     if (await setPinnedPages(pages)) onClose();
     else setSaving(false);
   };
-  const up = (i: number) => setPages(pages.map((id, at) => (at === i - 1 ? pages[i] : at === i ? pages[i - 1] : id)));
   return (
     <Modal
       title="صفحه‌های سنجاق‌شده"
@@ -75,46 +74,17 @@ const PinnedModal: React.FC<{ chosen: ModuleId[]; onClose: () => void }> = ({ ch
         </>
       }
     >
-      <div className="space-y-4">
-        {pages.length > 0 && (
-          <ol aria-label="ترتیب سنجاق‌ها" className="space-y-1.5">
-            {pages.map((id, i) => (
-              <li key={id} className="flex items-center gap-2 px-3 py-1.5 bg-surface rounded-xl text-xs font-bold text-ink">
-                <ModuleIcon id={id} />
-                <span className="flex-1">{moduleInfo(id).label}</span>
-                <button type="button" onClick={() => up(i)} disabled={i === 0} aria-label={`بالا بردن ${moduleInfo(id).label}`} className="p-2 rounded-lg hover:bg-white disabled:opacity-30">
-                  <ArrowUp className="w-4 h-4" />
-                </button>
-                <button type="button" onClick={() => setPages(pages.filter((p) => p !== id))} aria-label={`برداشتن ${moduleInfo(id).label}`} className="p-2 rounded-lg hover:bg-white">
-                  <X className="w-4 h-4" />
-                </button>
-              </li>
-            ))}
-          </ol>
-        )}
-        {full && <p className="text-xs text-muted">برای افزودن صفحهٔ دیگر، یکی را بردارید.</p>}
-        {groups.map((g) => {
-          const rest = g.items.filter((i) => mayPin(i.id) && !pages.includes(i.id));
-          return rest.length === 0 ? null : (
-            <section key={g.id} aria-label={g.label} className="space-y-1.5">
-              <h3 className="text-xs font-bold text-muted">{g.label}</h3>
-              <div className="flex flex-wrap gap-2">
-                {rest.map((i) => (
-                  <button
-                    key={i.id}
-                    type="button"
-                    disabled={full}
-                    onClick={() => setPages([...pages, i.id])}
-                    className="inline-flex items-center gap-2 px-3 min-h-9 bg-white border border-line rounded-xl text-xs font-bold text-ink-soft hover:border-brand disabled:opacity-40"
-                  >
-                    {i.icon} {moduleInfo(i.id).label}
-                  </button>
-                ))}
-              </div>
-            </section>
-          );
-        })}
-      </div>
+      <LinkChooser
+        chosen={pages}
+        groups={groups.map((g) => ({
+          id: g.id,
+          label: g.label,
+          options: g.items.filter((i) => mayPin(i.id) && !i.focus && !i.href && !(g.id === 'desk' && moduleInfo(i.id).group !== 'desk')).map((i) => ({ id: i.id, label: moduleInfo(i.id).label, icon: i.icon })),
+        }))}
+        max={PINNED_MAX}
+        fullNote="برای افزودن صفحهٔ دیگر، یکی را بردارید."
+        onChange={(next) => setPages(next.filter(mayPin))}
+      />
     </Modal>
   );
 };

@@ -1,9 +1,8 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { ChevronDown } from 'lucide-react';
-import type { ModuleId } from '../../../shared/modules';
 import { usePortal } from '../../context/PortalContext';
 import { useEscapeKey } from '../../lib/useEscapeKey';
-import { isDirect, type MenuGroup, useMenu } from '../../lib/useMenu';
+import { isDirect, type MenuGroup, type MenuItem, partsOf, placeOf, useMenu } from '../../lib/useMenu';
 import { CountPill, ItemEnd } from './parts';
 
 const buttonClass = (active: boolean) =>
@@ -24,7 +23,7 @@ const Face: React.FC<{ group: MenuGroup; count: number }> = ({ group, count }) =
 };
 
 /** One group and the list it opens. Arrow keys move in the list, Escape closes it and returns to the button. */
-const GroupMenu: React.FC<{ group: MenuGroup; count: number; current: ModuleId; alignEnd: boolean; onSelect: (id: ModuleId) => void }> = ({
+const GroupMenu: React.FC<{ group: MenuGroup; count: number; current: MenuItem | null; alignEnd: boolean; onSelect: (item: MenuItem) => void }> = ({
   group,
   count,
   current,
@@ -57,7 +56,7 @@ const GroupMenu: React.FC<{ group: MenuGroup; count: number; current: ModuleId; 
     rows[(at + (e.key === 'ArrowDown' ? 1 : at < 0 ? 0 : -1) + rows.length) % rows.length]?.focus();
   };
 
-  const active = group.items.some((i) => i.id === current);
+  const active = current !== null;
   const menuId = `menu-group-${group.id}`;
   return (
     <div ref={box} className="relative shrink-0" onKeyDown={move}>
@@ -81,24 +80,29 @@ const GroupMenu: React.FC<{ group: MenuGroup; count: number; current: ModuleId; 
           aria-label={group.label}
           className={`absolute top-full ${alignEnd ? 'left-0' : 'right-0'} mt-1.5 min-w-60 w-max max-h-[70vh] overflow-y-auto bg-white rounded-2xl shadow-xl border border-line p-1.5 z-50 text-right`}
         >
-          {group.items.map((item) => (
-            <button
-              key={item.id}
-              type="button"
-              role="menuitem"
-              onClick={() => {
-                setOpen(false);
-                onSelect(item.id);
-              }}
-              aria-current={item.id === current ? 'page' : undefined}
-              className={`w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-xs font-semibold transition-colors ${
-                item.id === current ? 'bg-brand-soft text-brand-strong' : 'text-ink hover:bg-surface'
-              }`}
-            >
-              {item.icon}
-              <span className="flex-1 text-right whitespace-nowrap">{item.label}</span>
-              <ItemEnd item={item} />
-            </button>
+          {partsOf(group).map((part) => (
+            <div key={part.label ?? ''} role="group" aria-label={part.label ?? undefined}>
+              {part.label && <p className="px-3 pt-2.5 pb-1 text-xs font-bold text-muted">{part.label}</p>}
+              {part.items.map((item) => (
+                <button
+                  key={item.key}
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    setOpen(false);
+                    onSelect(item);
+                  }}
+                  aria-current={item === current ? 'page' : undefined}
+                  className={`w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-xs font-semibold transition-colors ${
+                    item === current ? 'bg-brand-soft text-brand-strong' : 'text-ink hover:bg-surface'
+                  }`}
+                >
+                  {item.icon}
+                  <span className="flex-1 text-right whitespace-nowrap">{item.label}</span>
+                  <ItemEnd item={item} />
+                </button>
+              ))}
+            </div>
           ))}
         </div>
       )}
@@ -112,9 +116,9 @@ const GroupMenu: React.FC<{ group: MenuGroup; count: number; current: ModuleId; 
  * open page is named at the other end of the bar.
  */
 export const GroupBar: React.FC = () => {
-  const { activeTab, setActiveTab } = usePortal();
-  const { groups, count } = useMenu();
-  const openPage = groups.flatMap((g) => (g.items.length > 1 ? g.items.map((i) => ({ group: g, item: i })) : [])).find((p) => p.item.id === activeTab);
+  const { activeTab } = usePortal();
+  const { groups, count, open } = useMenu();
+  const here = placeOf(groups, activeTab);
   return (
     <nav className="hidden lg:block bg-brand-deep text-on-brand-muted border-b border-brand-deep shadow-inner relative z-30" aria-label="منوی اصلی">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
@@ -124,19 +128,19 @@ export const GroupBar: React.FC = () => {
               <button
                 key={group.id}
                 type="button"
-                onClick={() => setActiveTab(group.items[0].id)}
-                aria-current={group.items[0].id === activeTab ? 'page' : undefined}
-                className={`${buttonClass(group.items[0].id === activeTab)} shrink-0`}
+                onClick={() => open(group.items[0])}
+                aria-current={group.items[0] === here?.item ? 'page' : undefined}
+                className={`${buttonClass(group.items[0] === here?.item)} shrink-0`}
               >
                 <Face group={group} count={count} />
               </button>
             ) : (
-              <GroupMenu key={group.id} group={group} count={count} current={activeTab} alignEnd={group.id === 'manage'} onSelect={(id) => setActiveTab(id)} />
+              <GroupMenu key={group.id} group={group} count={count} current={here?.group === group ? here.item : null} alignEnd={group.id === 'manage'} onSelect={open} />
             ),
           )}
-          {openPage && (
+          {here && here.group.items.length > 1 && (
             <p className="hidden xl:block mr-auto min-w-0 truncate text-xs text-on-brand-muted/80">
-              {openPage.group.label} · <span className="font-bold text-white">{openPage.item.label}</span>
+              {here.group.label} · <span className="font-bold text-white">{here.item.label}</span>
             </p>
           )}
         </div>

@@ -1,7 +1,7 @@
 import React from 'react';
 import { ChevronLeft, ClipboardPlus, LogIn } from 'lucide-react';
 import { usePortal } from '../../context/PortalContext';
-import { type MenuGroup, type MenuItem, useMenu } from '../../lib/useMenu';
+import { type MenuGroup, type MenuItem, partsOf, useMenu } from '../../lib/useMenu';
 import { moduleInfo } from '../../../shared/modules';
 import { ModuleIcon } from '../../moduleIcons';
 import { Avatar } from '../common/Avatar';
@@ -29,13 +29,15 @@ const Row: React.FC<{ icon: React.ReactNode; label: string; onOpen: () => void; 
  */
 export const MenuPage: React.FC = () => {
   const { currentUser, isGuest, focusId, setActiveTab, requestLogin } = usePortal();
-  const { groups } = useMenu();
+  const { groups, open } = useMenu();
   const one = groups.find((g) => g.id === focusId);
   const apart: MenuItem[] = (['systems', 'notifications'] as const)
     .filter((id) => !isGuest && (id !== 'notifications' || Boolean(currentUser)))
-    .map((id) => ({ id, label: moduleInfo(id).label, hint: moduleInfo(id).hint, icon: <ModuleIcon id={id} /> }));
+    .map((id) => ({ key: id, id, label: moduleInfo(id).label, hint: moduleInfo(id).hint, icon: <ModuleIcon id={id} /> }));
   // «خانه» is on the bottom bar and above every page, so it takes no row here.
-  const shown: { id: string; label: string; items: MenuItem[] }[] = one ? [one] : [...groups.filter((g) => g.id !== 'home'), ...(apart.length ? [{ id: 'apart', label: 'سامانه‌ها و اعلان‌ها', items: apart }] : [])];
+  const shown: { id: string; label: string; items: MenuItem[] }[] = one ? [one] : [...groups
+          .filter((g) => g.id !== 'home')
+          .flatMap((g) => partsOf(g).map((part, i) => ({ id: i === 0 ? g.id : `${g.id}-${i}`, label: part.label ?? g.label, items: part.items }))), ...(apart.length ? [{ id: 'apart', label: 'سامانه‌ها و اعلان‌ها', items: apart }] : [])];
 
   return (
     <div className="max-w-2xl mx-auto space-y-5">
@@ -72,7 +74,7 @@ export const MenuPage: React.FC = () => {
           <ul className="bg-white border border-line rounded-3xl shadow-xs overflow-hidden divide-y divide-line">
             {g.id === 'requests' && <Row icon={<ClipboardPlus className="w-4 h-4" />} label="درخواست تازه" onOpen={() => setActiveTab('hr', 'new')} />}
             {g.items.map((item) => (
-              <Row key={item.id} icon={item.icon} label={g.id === 'requests' ? 'درخواست‌های من و پیگیری' : item.label} onOpen={() => setActiveTab(item.id)}>
+              <Row key={item.key} icon={item.icon} label={g.id === 'requests' ? 'درخواست‌های من و پیگیری' : item.label} onOpen={() => open(item)}>
                 <ItemEnd item={item} />
               </Row>
             ))}

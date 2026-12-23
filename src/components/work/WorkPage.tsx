@@ -10,6 +10,7 @@ import { useModules } from '../../lib/useModules';
 import { primaryButtonClass, secondaryButtonClass } from '../common/Modal';
 import { PageHeader } from '../common/PageHeader';
 import { EmptyState, SkeletonRows } from '../common/Placeholder';
+import { DesksModal } from './DesksModal';
 import { DuePill, InboxRow, RowFrame } from './InboxRow';
 import { TONES } from './tones';
 import { UnitView } from './UnitView';
@@ -222,6 +223,7 @@ export const WorkPage: React.FC = () => {
       )}
 
       {focusId === 'settings' && settings && <WorkSettingsModal onClose={() => setActiveTab('work')} />}
+      {focusId === 'desks' && settings && <DesksModal onClose={() => setActiveTab('work')} />}
     </div>
   );
 };
