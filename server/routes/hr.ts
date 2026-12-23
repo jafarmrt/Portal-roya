@@ -870,6 +870,26 @@ export async function openRequestsOf(access: Access) {
   return rows.filter((r) => r.status !== 'approved' || (r.form === 'advance' && !r.paidAt)).map((r) => serialize(r, access, batches));
 }
 
+/**
+ * For «واحد من»: the open requests of a unit its head reads (and no others), and its colleagues' missions of
+ * today. The head's own are left out; they are in «درخواست‌های من».
+ */
+export async function unitRequestsOf(access: Access, department: string, today: string) {
+  const [rows, acted] = await Promise.all([
+    db.select().from(hrRequests).where(and(eq(hrRequests.department, department), inArray(hrRequests.status, ['pending', 'returned', 'approved', 'done']))),
+    actedOn(access.viewer.id),
+  ]);
+  const seen = rows.filter((r) => r.subjectId !== access.viewer.id && sees(access, r, acted));
+  const open = seen.filter((r) => r.status === 'pending' || r.status === 'returned');
+  const away = seen.filter((r) => {
+    const { fromDate, toDate } = r.data as Partial<MissionData>;
+    // Past the approvals: what is left of its path (paying, the report) does not say whether they travel.
+    const settled = r.status === 'approved' || r.status === 'done' || (r.status === 'pending' && Boolean(currentStep(access, r)?.task));
+    return r.form === 'mission' && settled && Boolean(fromDate && fromDate <= today && (toDate ?? fromDate) >= today);
+  });
+  return { open: open.map((r) => serialize(r, access, new Map())), away: away.map((r) => ({ id: r.id, name: r.subjectName, data: r.data as Partial<MissionData>, since: r.createdAt.toISOString() })) };
+}
+
 /** Approved advances not in a list yet, for HR to close the next one. */
 const advancePool = () =>
   db

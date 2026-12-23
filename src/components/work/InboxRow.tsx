@@ -47,13 +47,14 @@ export const DuePill: React.FC<{ due: string | null; since: string }> = ({ due, 
 
 /** The frame of a row in all three lists: what it is and its day, its title, and one line about it. */
 export const RowFrame: React.FC<{
-  item: Pick<InboxItem, 'module' | 'kind' | 'title' | 'detail' | 'link'>;
+  /** Without a link the row only tells: it is not this person's to open. */
+  item: Pick<InboxItem, 'module' | 'kind' | 'title' | 'detail'> & { link?: InboxItem['link'] };
   about?: string;
   pill: React.ReactNode;
   children?: React.ReactNode;
 }> = ({ item, about, pill, children }) => {
   const { setActiveTab } = usePortal();
-  const open = () => setActiveTab(item.link.tab, item.link.id);
+  const { link } = item;
   return (
     <li className="flex flex-col lg:flex-row lg:items-center gap-3 lg:gap-4 p-4 bg-white border border-line rounded-2xl shadow-xs hover:border-line-strong transition-colors">
       <div className="flex-1 min-w-0 flex gap-3">
@@ -68,9 +69,13 @@ export const RowFrame: React.FC<{
             </p>
             {pill}
           </div>
-          <button type="button" onClick={open} className="block w-full text-right text-sm font-bold text-ink hover:text-brand-strong leading-relaxed line-clamp-2">
-            {item.title}
-          </button>
+          {link ? (
+            <button type="button" onClick={() => setActiveTab(link.tab, link.id)} className="block w-full text-right text-sm font-bold text-ink hover:text-brand-strong leading-relaxed line-clamp-2">
+              {item.title}
+            </button>
+          ) : (
+            <p className="text-sm font-bold text-ink leading-relaxed line-clamp-2">{item.title}</p>
+          )}
           {item.detail && <p className="text-xs text-muted leading-relaxed line-clamp-2">{item.detail}</p>}
         </div>
       </div>

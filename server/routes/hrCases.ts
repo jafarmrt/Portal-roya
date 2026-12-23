@@ -423,6 +423,16 @@ export async function openCasesOf(viewer: SessionUser) {
   return rows.map((c) => ({ ...serialize(access, c), title: nameOf(access, c) }));
 }
 
+/** The open forms of a unit its head reads, for «واحد من». */
+export async function unitCasesOf(viewer: SessionUser, department: string) {
+  const [access, acted, rows] = await Promise.all([
+    accessOf(viewer),
+    actedOn(viewer.id),
+    db.select().from(hrCases).where(and(eq(hrCases.department, department), inArray(hrCases.status, ['pending', 'returned']))),
+  ]);
+  return rows.filter((c) => c.subjectId !== viewer.id && !isMine(access, c) && sees(access, c, acted)).map((c) => ({ ...serialize(access, c), title: nameOf(access, c) }));
+}
+
 /** What this person may start, and the units they start it for. */
 hrCasesRouter.get(
   '/hr/cases/summary',

@@ -33,9 +33,11 @@ const SOURCES: InboxSource[] = [
 
 type Part = 'waiting' | 'given' | 'requests';
 
+export const contextOf = async (viewer: SessionUser, now = new Date()): Promise<InboxContext> => ({ viewer, now, today: toJalali(now), hidden: await hiddenFeatures(viewer) });
+
 /** This person's lists, each part asked for its own. One that fails is named in `missing`; the others still show. */
-export async function inboxOf(viewer: SessionUser, now = new Date(), parts: Part[] = ['waiting', 'given', 'requests']): Promise<Inbox> {
-  const c: InboxContext = { viewer, now, today: toJalali(now), hidden: await hiddenFeatures(viewer) };
+export async function inboxOf(viewer: SessionUser, now = new Date(), parts: Part[] = ['waiting', 'given', 'requests']): Promise<Omit<Inbox, 'units'>> {
+  const c = await contextOf(viewer, now);
   const missing = new Set<ModuleId>();
   const sources = SOURCES.filter((s) => {
     const feature = moduleFeature(s.module);

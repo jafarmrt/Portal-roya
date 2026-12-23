@@ -77,15 +77,44 @@ export interface RequestItem extends InboxRow {
   stuck: boolean;
 }
 
+/** One row of «واحد من». It only opens where the head may already open it. */
+export interface UnitRow extends Omit<InboxRow, 'link'> {
+  /** The colleague of the unit it is about. */
+  who: string;
+  status: string;
+  tone: GivenItem['tone'] | 'plain';
+  link?: InboxRow['link'];
+}
+
+export const UNIT_PARTS = [
+  { id: 'away', label: 'مأموریت امروز' },
+  { id: 'requests', label: 'درخواست‌های در جریان' },
+  { id: 'tasks', label: 'کارهای ارجاعی باز' },
+  { id: 'actions', label: 'مصوبه‌های جلسه' },
+  { id: 'training', label: 'آموزش' },
+] as const;
+export type UnitPart = (typeof UNIT_PARTS)[number]['id'];
+
+/** «واحد من»: how the work of one unit stands, for its head. Never anyone's private notes or mood. */
+export interface UnitWork {
+  unit: string;
+  /** Colleagues in it, the head left out. */
+  people: number;
+  /** A part the head does not see, or that is switched off, is left out. */
+  parts: Partial<Record<UnitPart, UnitRow[]>>;
+}
+
 export interface Inbox {
   waiting: InboxItem[];
   given: GivenItem[];
   requests: RequestItem[];
   /** The parts whose list could not be read this time. */
   missing: ModuleId[];
+  /** The units this person heads or is the deputy of: each has a «واحد من». */
+  units: string[];
 }
 
-export const EMPTY_INBOX: Inbox = { waiting: [], given: [], requests: [], missing: [] };
+export const EMPTY_INBOX: Inbox = { waiting: [], given: [], requests: [], missing: [], units: [] };
 
 export const INBOX_GROUPS = [
   { id: 'overdue', label: 'عقب‌افتاده' },
@@ -126,10 +155,14 @@ export interface WorkSettings {
   digest: boolean;
   /** From this hour (server local time). */
   digestHour: number;
+  /** «واحد من»: heads of units see how the work and requests of their colleagues stand. */
+  unitView: boolean;
+  /** In it, the tasks others handed to their colleagues too (the title, the day and where it is). */
+  unitTasks: boolean;
 }
-export const DEFAULT_WORK_SETTINGS: WorkSettings = { digest: true, digestHour: 8 };
+export const DEFAULT_WORK_SETTINGS: WorkSettings = { digest: true, digestHour: 8, unitView: true, unitTasks: true };
 
 export function workSettings(stored: Partial<WorkSettings> | null | undefined): WorkSettings {
   const s = { ...DEFAULT_WORK_SETTINGS, ...(stored ?? {}) };
-  return { digest: Boolean(s.digest), digestHour: Number.isInteger(s.digestHour) && s.digestHour >= 0 && s.digestHour <= 23 ? s.digestHour : DEFAULT_WORK_SETTINGS.digestHour };
+  return { digest: Boolean(s.digest), unitView: Boolean(s.unitView), unitTasks: Boolean(s.unitTasks), digestHour: Number.isInteger(s.digestHour) && s.digestHour >= 0 && s.digestHour <= 23 ? s.digestHour : DEFAULT_WORK_SETTINGS.digestHour };
 }

@@ -11,21 +11,17 @@ import { primaryButtonClass, secondaryButtonClass } from '../common/Modal';
 import { PageHeader } from '../common/PageHeader';
 import { EmptyState, SkeletonRows } from '../common/Placeholder';
 import { DuePill, InboxRow, RowFrame } from './InboxRow';
+import { TONES } from './tones';
+import { UnitView } from './UnitView';
 import { WorkSettingsModal } from './WorkSettingsModal';
 
 const VIEWS = [
   { id: 'waiting', label: 'منتظر من' },
   { id: 'given', label: 'سپرده‌های من' },
   { id: 'requests', label: 'درخواست‌های من' },
+  { id: 'unit', label: 'واحد من' },
 ] as const;
 type View = (typeof VIEWS)[number]['id'];
-
-const TONES: Record<GivenItem['tone'], string> = {
-  wait: 'bg-amber-100 text-amber-900',
-  busy: 'bg-violet-100 text-violet-900',
-  late: 'bg-danger-100 text-danger-800',
-  stop: 'bg-danger-50 text-danger-700 ring-1 ring-danger-200',
-};
 
 const chip = (on: boolean) =>
   `shrink-0 inline-flex items-center gap-1.5 px-3 min-h-9 rounded-xl text-xs font-bold border transition-colors ${on ? 'bg-ink text-white border-ink' : 'bg-white text-ink-soft border-line hover:border-line-strong'}`;
@@ -83,7 +79,10 @@ export const WorkPage: React.FC = () => {
   const inbox = useInbox();
   const offered = useModules();
   const [part, setPart] = useState<ModuleId | 'standing' | null>(null);
-  const view: View = VIEWS.some((v) => v.id === focusId) ? (focusId as View) : 'waiting';
+  // «واحد من» is only for whoever heads a unit; its address may name one of several: #work/unit:فروش.
+  const views = VIEWS.filter((v) => v.id !== 'unit' || (inbox?.units.length ?? 0) > 0);
+  const asked = focusId?.split(':')[0];
+  const view: View = views.some((v) => v.id === asked) ? (asked as View) : 'waiting';
   const waiting = useMemo(() => inbox?.waiting ?? [], [inbox]);
   const parts = useMemo(() => {
     const counts = new Map<ModuleId, number>();
@@ -96,7 +95,7 @@ export const WorkPage: React.FC = () => {
   // A chosen part whose last row was answered falls back to the whole list.
   const chosen = part === 'standing' ? (standing ? part : null) : part && parts.some(([id]) => id === part) ? part : null;
   const shown = chosen === 'standing' ? waiting.filter((i) => i.standingFor) : chosen ? waiting.filter((i) => i.module === chosen) : waiting;
-  const counts: Record<View, number> = { waiting: inbox.count, given: inbox.given.length, requests: inbox.requests.length };
+  const counts: Record<View, number> = { waiting: inbox.count, given: inbox.given.length, requests: inbox.requests.length, unit: 0 };
   const settings = can('settings.manage');
 
   return (
@@ -121,7 +120,7 @@ export const WorkPage: React.FC = () => {
       </PageHeader>
 
       <div className="flex gap-2 overflow-x-auto no-scrollbar -mx-1 px-1 py-0.5" role="tablist" aria-label="کار من">
-        {VIEWS.map((v) => (
+        {views.map((v) => (
           <button
             key={v.id}
             type="button"
@@ -152,6 +151,8 @@ export const WorkPage: React.FC = () => {
 
       {!inbox.loaded ? (
         <SkeletonRows rows={4} tall />
+      ) : view === 'unit' ? (
+        <UnitView units={inbox.units} asked={focusId?.slice('unit:'.length) ?? ''} />
       ) : view === 'waiting' ? (
         waiting.length === 0 ? (
           <div className="bg-white border border-line rounded-3xl p-6">

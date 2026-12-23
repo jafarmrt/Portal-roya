@@ -10,8 +10,9 @@ import { isDayOff } from '../dayWeek.js';
 import { db } from '../db/index.js';
 import { employees, inboxState, settings } from '../db/schema.js';
 import { featureConfig } from '../features.js';
-import { currentUser, parse, route } from '../http.js';
-import { digestOf, dropOldDigests, inboxOf, settleNotifications } from '../inbox/index.js';
+import { currentUser, HttpError, parse, route } from '../http.js';
+import { contextOf, digestOf, dropOldDigests, inboxOf, settleNotifications } from '../inbox/index.js';
+import { unitsLedBy, unitWork } from '../inbox/unit.js';
 import { createNotifications } from '../notify.js';
 
 // «کار من»: one list of everything that waits on the person who asks (server/inbox/). Nobody reads another's.
@@ -27,10 +28,24 @@ inboxRouter.get(
   '/inbox',
   route(async (req, res) => {
     const viewer = currentUser(req);
-    const inbox = await inboxOf(viewer);
+    const [inbox, { unitView }] = await Promise.all([inboxOf(viewer), loadWorkSettings()]);
+    const units = unitView ? await unitsLedBy(viewer) : [];
     // What was done since the last look takes its unread notifications with it.
     await settleNotifications(viewer.id, inbox);
-    res.json(inbox);
+    res.json({ ...inbox, units });
+  }),
+);
+
+// «واحد من»: only for the head of the unit, or its deputy.
+inboxRouter.get(
+  '/inbox/unit',
+  route(async (req, res) => {
+    const viewer = currentUser(req);
+    const settings = await loadWorkSettings();
+    const units = settings.unitView ? await unitsLedBy(viewer) : [];
+    const { unit = units[0] } = parse(z.object({ unit: z.string().optional() }), req.query);
+    if (!unit || !units.includes(unit)) throw new HttpError(403, 'این نما فقط برای مدیر همان واحد است.');
+    res.json(await unitWork(await contextOf(viewer), unit, settings));
   }),
 );
 
@@ -46,16 +61,21 @@ inboxRouter.put(
   '/inbox/settings',
   requirePermission('settings.manage'),
   route(async (req, res) => {
-    const input = parse(z.object({ digest: z.boolean(), digestHour: z.number().int().min(0).max(23) }), req.body);
+    const input = parse(z.object({ digest: z.boolean(), digestHour: z.number().int().min(0).max(23), unitView: z.boolean(), unitTasks: z.boolean() }), req.body);
     const before = await loadWorkSettings();
     await db.update(settings).set({ myWork: input }).where(eq(settings.id, 'global'));
-    if (before.digest !== input.digest || before.digestHour !== input.digestHour) {
+    const unitText = (s: { unitView: boolean; unitTasks: boolean }) => (!s.unitView ? 'خاموش' : s.unitTasks ? 'روشن' : 'روشن، بدون کارهای ارجاعی');
+    const changes = [
+      (before.digest !== input.digest || before.digestHour !== input.digestHour) && `خلاصهٔ صبح: ${input.digest ? `روشن، از ساعت ${toPersianDigits(input.digestHour)}` : 'خاموش'}`,
+      unitText(before) !== unitText(input) && `واحد من: ${unitText(input)}`,
+    ].filter(Boolean);
+    if (changes.length) {
       await audit(currentUser(req), {
         action: 'update',
         entity: 'settings',
         id: 'global',
-        title: 'خلاصهٔ صبح «کار من»',
-        detail: input.digest ? `روشن، از ساعت ${toPersianDigits(input.digestHour)}` : 'خاموش',
+        title: 'تنظیم «کار من»',
+        detail: changes.join('، '),
       });
     }
     res.json(await loadWorkSettings());
