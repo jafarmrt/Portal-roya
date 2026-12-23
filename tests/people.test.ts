@@ -305,7 +305,7 @@ describe('unit heads from staff management', () => {
     // Moving with the box ticked makes them head of the new unit instead.
     await admin.patch(`/api/employees/${head.id}`).send({ department: 'طراحی', isUnitHead: true }).expect(200);
     expect(await headOf('طراحی')).toBe(head.id);
-    await admin.delete(`/api/employees/${head.id}/account`).expect(200);
+    await admin.delete(`/api/employees/${head.id}/account`).send({ handoverTo: null }).expect(200);
     expect(await headOf('طراحی')).toBeNull();
 
     const phoneBookOnly = await admin.post('/api/employees').send({ ...worker, hasAccount: false }).expect(201);
@@ -313,7 +313,7 @@ describe('unit heads from staff management', () => {
 
     const leaver = await createEmployee(admin, { username: 'head.leaver', department: 'تولید' });
     await admin.patch(`/api/employees/${leaver.id}`).send({ isUnitHead: true }).expect(200);
-    await admin.patch(`/api/employees/${leaver.id}`).send({ isActive: false }).expect(200);
+    await admin.patch(`/api/employees/${leaver.id}`).send({ isActive: false, handoverTo: null }).expect(200);
     expect(await headOf('تولید')).toBeNull();
   });
 });
