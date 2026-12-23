@@ -29,12 +29,20 @@ const isNames = (value: unknown): value is string[] => Array.isArray(value) && v
 function idsIn(key: string, value: unknown): string[] {
   const field = settingField(key);
   if (field?.kind === 'people') return value as string[];
+  if (key === 'sales.managers') return Object.values(value as Record<string, string[]>).flat();
   return [];
 }
 
 /** What changed, in words. */
 function wording(key: string, was: unknown, now: unknown, nameOf: (id: string) => string): string {
   if (key === 'recruitment.onboardingTemplate') return listChange((was as { title: string }[]).map((t) => t.title), (now as { title: string }[]).map((t) => t.title)).replace(/^ترتیب$/, 'ویرایش آیتم‌ها');
+  if (key === 'sales.managers') {
+    const lists = [was, now] as Record<string, string[]>[];
+    return [...new Set(lists.flatMap(Object.keys))]
+      .filter((unit) => !sameSetting(lists[0][unit] ?? [], lists[1][unit] ?? []))
+      .map((unit) => `واحد ${unit}: ${listChange((lists[0][unit] ?? []).map(nameOf), (lists[1][unit] ?? []).map(nameOf))}`)
+      .join('؛ ');
+  }
   const field = settingField(key);
   if (!field) return '';
   if (field.kind === 'people') return listChange((was as string[]).map(nameOf), (now as string[]).map(nameOf));

@@ -35,6 +35,8 @@ import { whileUndoing } from '../settingsHistory.js';
 import { loadHrSettings, saveHrSettings } from './hr.js';
 import { saveMeetingSettings } from './meetings.js';
 import { saveRahkaranInput } from './rahkaran.js';
+import { loadSalesSettings } from '../sales/store.js';
+import { saveSalesInput } from './sales.js';
 import { loadRecruitmentSettings, saveRecruitmentSettings } from './recruitment.js';
 import { saveRole } from './roles.js';
 import { portalValue, renameListed, saveFeature, savePilot, savePortalSettings } from './settings.js';
@@ -117,6 +119,7 @@ const SCOPES: Record<SettingsScopeId, Scope> = {
   },
   meetings: { read: async () => ({ ...(await loadMeetingSettings()) }), save: saveMeetingSettings },
   rahkaran: { read: async () => ({ ...rahkaranSettings((await ensureSettings()).rahkaran) }), save: saveRahkaranInput },
+  sales: { read: async () => ({ ...(await loadSalesSettings()) }), save: saveSalesInput },
   role: {
     read: async () =>
       Object.fromEntries((await db.select().from(roles)).map((r) => [r.id, { name: r.name, description: r.description, permissions: effectivePermissions(r.id, r.permissions) }])),

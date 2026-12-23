@@ -29,6 +29,7 @@ const WorkPage = named(() => import('./components/work/WorkPage'), 'WorkPage');
 const TodosPage = named(() => import('./components/todos/TodosPage'), 'TodosPage');
 const TasksPage = named(() => import('./components/tasks/TasksPage'), 'TasksPage');
 const RecruitmentPage = named(() => import('./components/recruitment/RecruitmentPage'), 'RecruitmentPage');
+const SalesPage = named(() => import('./components/sales/SalesPage'), 'SalesPage');
 const HrPage = named(() => import('./components/hr/HrPage'), 'HrPage');
 const MeetingsPage = named(() => import('./components/meetings/MeetingsPage'), 'MeetingsPage');
 const EventPage = named(() => import('./components/event/EventPage'), 'EventPage');
@@ -45,6 +46,7 @@ export const MODULE_PAGES: Record<ModuleId, React.ComponentType> = {
   todos: TodosPage,
   calendar: CalendarModule,
   recruitment: RecruitmentPage,
+  sales: SalesPage,
   hr: HrPage,
   news: NewsModule,
   colleagues: ColleaguesDirectory,

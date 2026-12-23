@@ -96,7 +96,7 @@ export function quoteViewName(view: string) {
 }
 
 /** Opens a connection for one job and closes it afterwards; any failure is a RahkaranUnavailableError. */
-async function withConnection<T>(job: (pool: mssql.ConnectionPool) => Promise<T>): Promise<T> {
+export async function withConnection<T>(job: (pool: mssql.ConnectionPool) => Promise<T>): Promise<T> {
   const c = rahkaranConfig();
   const pool = new mssql.ConnectionPool({
     server: c.server,

@@ -4,7 +4,7 @@ import { timeAgo, toPersianDigits } from '../../lib/jalali';
 import {
   Bell,
   Briefcase,
-  Sunrise,
+  Sunrise, Target,
   MessageSquareText,
   CheckCircle2,
   Trash2,
@@ -86,6 +86,8 @@ export const NotificationsInbox: React.FC = () => {
         return <NotebookPen className="w-4 h-4 text-teal-700" />;
       case 'dayStart':
         return <Sunrise className="w-4 h-4 text-amber-600" />;
+      case 'sales':
+        return <Target className="w-4 h-4 text-emerald-700" />;
       case 'notice':
         return <Megaphone className="w-4 h-4 text-amber-700" />;
       case 'event':
