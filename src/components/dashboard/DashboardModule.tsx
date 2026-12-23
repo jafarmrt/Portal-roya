@@ -17,6 +17,7 @@ import { dashboardOrder, DASHBOARD_LAYOUT, type DashboardCardKey } from '../../.
 import { MobileFold } from './MobileFold';
 import { MyTasksCard } from './MyTasksCard';
 import { InboxCard } from '../work/InboxCard';
+import { PinnedPages } from './PinnedPages';
 import { MyPostsCard } from '../recruitment/MyPostsCard';
 import { MyOnboardingCard } from '../recruitment/MyOnboardingCard';
 import { HrDashboardCard } from '../hr/HrDashboardCard';
@@ -82,6 +83,13 @@ export const DashboardModule: React.FC = () => {
     <div className="flex flex-col gap-6 [&>*:empty]:hidden">
       {/* Greeting for the time of day, today's date and one line about the person's day */}
       <WelcomeHero canArrange={canArrange} onArrange={() => setArranging(true)} mood={on('mood') && !isGuest && dayStart} />
+
+      {/* The pages this person goes to most, one tap away */}
+      {inboxOn && (
+        <div className="order-1">
+          <PinnedPages />
+        </div>
+      )}
 
       {/* «هفتهٔ من»: the colleague's own last week, on the first visit of a new week until they close it */}
       {on('mood') && !isGuest && dayStart && (

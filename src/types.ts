@@ -4,6 +4,7 @@ import type { WishDesign, WishOccasion } from '../shared/celebrations';
 import type { FeatureKey } from '../shared/features';
 import type { ModuleId } from '../shared/modules';
 import type { SuggestionBoxNames } from '../shared/suggestions';
+import type { HeldRole } from '../shared/org';
 import type { Permission } from '../shared/permissions';
 import type { TaskStatus } from '../shared/tasks';
 import type { TodoRemind, TodoRepeat, TodoSourceType, TodoStep } from '../shared/todos';
@@ -91,7 +92,10 @@ export interface CurrentUser extends UserProfile {
   mustChangePassword: boolean;
   /** An AD account that still has to give its name in Persian and its birthday (first sign-in). */
   needsProfile: boolean;
+  /** What their access level and their roles in the organisation allow together. */
   permissions: Permission[];
+  /** Their roles today, the main one first (shared/org.ts). */
+  orgRoles: HeldRole[];
 }
 
 export type PollQuestionType = 'single' | 'multiple' | 'rating' | 'text';
@@ -827,6 +831,8 @@ export interface AppSettings {
   occasionEffects: boolean;
   /** This person's own order of the dashboard cards ([] = the default order; see shared/dashboard.ts). */
   dashboardOrder: string[];
+  /** Up to five pages the person keeps at the top of the dashboard. */
+  pinnedPages: string[];
   /** The names the administrator gave the suggestion boxes (see boxNames in shared/suggestions.ts). */
   suggestionBoxNames: SuggestionBoxNames;
   /** The administrator's order of the cards for everyone who has not arranged their own ([] = the built-in order). */

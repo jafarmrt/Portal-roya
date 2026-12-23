@@ -1,9 +1,10 @@
-import { and, eq, inArray, isNotNull, isNull, ne } from 'drizzle-orm';
+import { and, eq, inArray, isNull, ne } from 'drizzle-orm';
 import { decidersOf } from '../shared/candidates.js';
 import { REVIEWABLE } from '../shared/probation.js';
 import type { RecruitmentSettings } from '../shared/recruitment.js';
 import { db } from './db/index.js';
-import { applications, candidates, committeeMeetings, departmentPages, hiringPlans, interviewResults, interviews, onboardingPlans, probationReviews, staffingRequests } from './db/schema.js';
+import { applications, candidates, committeeMeetings, hiringPlans, interviewResults, interviews, onboardingPlans, probationReviews, staffingRequests } from './db/schema.js';
+import { loadOrg } from './org.js';
 import { type Engine, withSubstitutes } from './processEngine.js';
 import { reviewersOf, standsInFor } from './probationOpen.js';
 
@@ -50,11 +51,8 @@ export function unitReviewers(heads: Map<string, string>, settings: Pick<Recruit
   return settings.deputies.filter((d) => d.personId && d.departments.includes(department)).map((d) => d.personId!);
 }
 
-/** Every unit's head, as its page names them. */
-export async function unitHeads() {
-  const rows = await db.select({ department: departmentPages.department, headId: departmentPages.headId }).from(departmentPages).where(isNotNull(departmentPages.headId));
-  return new Map(rows.map((r) => [r.department, r.headId!]));
-}
+/** Every unit's head. */
+export const unitHeads = async () => (await loadOrg()).heads();
 
 /** Those of these posts whose approved hiring plan gives the final decision to the HR high committee. */
 export async function committeeDecided(requestIds: string[]) {

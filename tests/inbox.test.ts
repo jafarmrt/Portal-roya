@@ -225,6 +225,15 @@ describe('«کار من»', () => {
     for (const i of (await inboxOf(seller)).waiting.filter((x) => x.module === 'tasks')) await answer(seller, i.key, 'done');
   });
 
+  it('keeps up to five pages at the top of the dashboard', async () => {
+    const put = (p: Person, pages: string[]) => p.agent.put('/api/settings/pinned-pages').send({ pages });
+    expect((await put(seller, ['documents', 'documents', 'dashboard', 'nonsense', 'tasks']).expect(200)).body.pinnedPages).toEqual(['documents', 'tasks']);
+    expect((await seller.agent.get('/api/settings').expect(200)).body.pinnedPages).toEqual(['documents', 'tasks']);
+    await put(seller, ['documents', 'tasks', 'news', 'polls', 'calendar', 'todos']).expect(400);
+    await put(outsider, ['documents']).expect(404);
+    expect((await put(seller, []).expect(200)).body.pinnedPages).toEqual([]);
+  });
+
   it('leaves out the parts that are switched off', async () => {
     await head.agent.post('/api/tasks').send({ title: 'کار تازه', dueDate: day(1), assigneeIds: [seller.id] }).expect(201);
     await admin.put('/api/settings/features/tasks').send({ state: 'off' }).expect(200);

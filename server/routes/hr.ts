@@ -1808,7 +1808,7 @@ hrRouter.put(
     for (const role of ORG_ROLES) {
       for (const id of input.org[role.key]) if (!people.has(id)) throw new HttpError(400, `«${role.label}» باید همکار فعال با حساب پرتال باشد.`);
     }
-    const org = await saveOrgStructure({
+    const org = await saveOrgStructure(viewer, {
       deputies: input.org.deputies.map((d) => ({ ...d, departments: [...new Set(d.departments)] })),
       hrManagerIds: [...new Set(input.org.hrManagerIds)],
       financeManagerIds: [...new Set(input.org.financeManagerIds)],
@@ -1838,6 +1838,7 @@ hrRouter.put(
     });
     broadcastChange('hr');
     broadcastChange('recruitment');
+    broadcastChange('org');
     res.json({ org, hr, departments: portal.departments, canManage: true });
   }),
 );

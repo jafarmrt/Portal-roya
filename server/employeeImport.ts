@@ -275,7 +275,7 @@ function checkUpdate(
       if (target.role === ADMIN_ROLE_ID) errors.push('سطح دسترسی ادمین را از ویرایش پروفایل تغییر دهید، نه از اکسل.');
       else if (role === ADMIN_ROLE_ID && !rules.isAdmin) errors.push('سطح دسترسی: فقط ادمین پرتال می‌تواند سطح ادمین بدهد');
       else if (target.id === rules.selfId && !rules.isAdmin) errors.push('سطح دسترسی: سطح دسترسی خودتان را نمی‌توانید تغییر دهید');
-      else if (!rules.covers(target.role)) errors.push('سطح دسترسی: این همکار دسترسی‌هایی دارد که شما ندارید؛ سطح دسترسی او را ادمین پرتال تغییر می‌دهد');
+      else if (!rules.coversPerson(target)) errors.push('سطح دسترسی: این همکار دسترسی‌هایی دارد که شما ندارید؛ سطح دسترسی او را ادمین پرتال تغییر می‌دهد');
       else if (!rules.covers(role)) errors.push(`سطح دسترسی: «${roleName(role)}» دسترسی‌هایی دارد که خودتان ندارید`);
       else {
         set.role = role;

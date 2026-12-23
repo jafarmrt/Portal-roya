@@ -27,7 +27,8 @@ import { REVIEWABLE } from '../../shared/probation.js';
 import { type Grade, REMIND_HOUR } from '../../shared/recruitment.js';
 import type { SessionUser } from '../auth.js';
 import { db } from '../db/index.js';
-import { departmentPages, employees, onboardingConcerns, onboardingItems, onboardingPlans, recruitmentEvents } from '../db/schema.js';
+import { employees, onboardingConcerns, onboardingItems, onboardingPlans, recruitmentEvents } from '../db/schema.js';
+import { loadOrg } from '../org.js';
 import { isDayOff } from '../dayWeek.js';
 import { broadcastChange } from '../events.js';
 import { approvedPlan } from '../hiringPlan.js';
@@ -118,10 +119,7 @@ export function templateItems(template: TemplateItem[], grade: Grade, start: str
     }));
 }
 
-async function unitHead(department: string) {
-  const [page] = await db.select({ headId: departmentPages.headId }).from(departmentPages).where(eq(departmentPages.department, department));
-  return page?.headId ?? null;
-}
+const unitHead = async (department: string) => (await loadOrg()).headOf(department);
 
 /**
  * The draft plan of a hire, made when HR records it: dates from the hire, people from the hiring plan

@@ -36,7 +36,7 @@ import { audit } from '../audit.js';
 import { can, type SessionUser } from '../auth.js';
 import { isDayOff } from '../dayWeek.js';
 import { db } from '../db/index.js';
-import { applications, departmentPages, interviewResults, interviews, onboardingPlans, recruitmentEvents, settings, staffingRequests } from '../db/schema.js';
+import { applications, interviewResults, interviews, onboardingPlans, recruitmentEvents, settings, staffingRequests } from '../db/schema.js';
 import { broadcastChange } from '../events.js';
 import { featureConfig } from '../features.js';
 import { HttpError, currentUser, newId, parse, route } from '../http.js';
@@ -67,8 +67,8 @@ import { reviewPlansOf } from '../probationOpen.js';
 import { unitHeads, unitReviewers, waitingItems, waitsOn } from '../recruitmentWaiting.js';
 import { fullName } from '../serializers.js';
 import { ensureSettings } from '../settings.js';
-import { saveOrgStructure } from '../orgStructure.js';
-import { orgStructure } from '../../shared/hrServices.js';
+import { loadOrg, saveHolders } from '../org.js';
+import { saveOrgStructure, structureOf } from '../orgStructure.js';
 
 // «جذب و استخدام», phase 1: the staffing request (F-HR-010). Only managers and the people of a request
 // see this part: unit heads (their own units), deputies (the units under them), the approvers named in
@@ -86,14 +86,26 @@ export const PLAN_RECORD = 'hiring_plan';
 type RequestRow = typeof staffingRequests.$inferSelect;
 
 /**
- * The recruitment settings. The deputyships, the HR manager and the CEO come from the organisation's
- * structure (server/orgStructure.ts), which «اداری و منابع انسانی» shares.
+ * The recruitment settings. Whoever they name (the deputies, HR's manager, the CEO, the committees, who
+ * prepares a newcomer's computer) comes from the organisation's roles (server/org.ts), which
+ * «اداری و منابع انسانی» shares.
  */
 export async function loadRecruitmentSettings(): Promise<RecruitmentSettings> {
-  const [row] = await db.select({ recruitment: settings.recruitment, org: settings.orgStructure }).from(settings).where(eq(settings.id, 'global'));
-  const own = recruitmentSettings(row?.recruitment);
-  const org = orgStructure(row?.org, row?.recruitment);
-  return { ...own, deputies: org.deputies, hrApproverIds: org.hrManagerIds, finalApproverIds: org.ceoIds };
+  const [[row], org] = await Promise.all([db.select({ recruitment: settings.recruitment }).from(settings).where(eq(settings.id, 'global')), loadOrg()]);
+  const structure = structureOf(org);
+  const committee = (id: CommitteeId): RecruitmentSettings['committees'][CommitteeId] => ({
+    chairId: org.holders(`${id}-chair`)[0] ?? null,
+    secretaryId: org.holders(`${id}-secretary`)[0] ?? null,
+    memberIds: org.holders(`${id}-member`),
+  });
+  return {
+    ...recruitmentSettings(row?.recruitment),
+    deputies: structure.deputies,
+    hrApproverIds: structure.hrManagerIds,
+    finalApproverIds: structure.ceoIds,
+    committees: { technical: committee('technical'), high: committee('high') },
+    itPersonId: org.holders('onboarding-it')[0] ?? null,
+  };
 }
 
 /**
@@ -137,8 +149,8 @@ export interface Access {
 
 export async function accessOf(viewer: SessionUser): Promise<Access> {
   const recruitment = await loadRecruitmentSettings();
-  const [pages, engine, features] = await Promise.all([
-    db.select({ department: departmentPages.department }).from(departmentPages).where(eq(departmentPages.headId, viewer.id)),
+  const [org, engine, features] = await Promise.all([
+    loadOrg(),
     staffingEngine(recruitment),
     featureConfig(),
   ]);
@@ -146,7 +158,7 @@ export async function accessOf(viewer: SessionUser): Promise<Access> {
   return {
     viewer,
     settings: recruitment,
-    headed: pages.map((p) => p.department),
+    headed: org.headedBy(viewer.id),
     deputyOf: recruitment.deputies.filter((d) => d.personId === viewer.id).flatMap((d) => d.departments),
     manage,
     engine,
@@ -921,9 +933,23 @@ recruitmentRouter.put(
         : previous.onboardingTemplate,
       remindAfterDays: input.remindAfterDays ?? previous.remindAfterDays,
     };
-    await db.update(settings).set({ recruitment: next }).where(eq(settings.id, 'global'));
-    await saveOrgStructure({ deputies: next.deputies, hrManagerIds: next.hrApproverIds, ceoIds: next.finalApproverIds });
+    await saveOrgStructure(viewer, { deputies: next.deputies, hrManagerIds: next.hrApproverIds, ceoIds: next.finalApproverIds });
+    const one = (id: string | null) => (id ? [id] : []);
+    await saveHolders(viewer, {
+      ...Object.fromEntries(
+        COMMITTEES.flatMap(({ id }) => [
+          [`${id}-chair`, one(next.committees[id].chairId)],
+          [`${id}-secretary`, one(next.committees[id].secretaryId)],
+          [`${id}-member`, next.committees[id].memberIds],
+        ]),
+      ),
+      'onboarding-it': one(next.itPersonId),
+    });
+    // The people named live in the organisation's roles; the rest are this part's own settings.
+    const { deputies: _deputies, hrApproverIds: _hr, finalApproverIds: _final, committees: _committees, itPersonId: _it, ...own } = next;
+    await db.update(settings).set({ recruitment: own }).where(eq(settings.id, 'global'));
     broadcastChange('hr');
+    broadcastChange('org');
     const names = (ids: string[]) => ids.map((id) => fullName(people.get(id)!)).join('، ') || 'هیچ‌کس';
     await audit(viewer, {
       action: 'update',
@@ -943,7 +969,7 @@ recruitmentRouter.put(
       ].join(' | '),
     });
     broadcastChange('recruitment');
-    res.json({ settings: next, departments: portal.departments, canManage: true });
+    res.json({ settings: await loadRecruitmentSettings(), departments: portal.departments, canManage: true });
   }),
 );
 

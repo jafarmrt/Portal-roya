@@ -13,7 +13,8 @@ import { addDepartments, departmentList, requireDepartment, requireLocation } fr
 import { checkRows, type ImportRow, importRowsSchema, type ImportUpdate, MAX_IMPORT_ROWS, newDepartments, rowsToRecords } from '../employeeImport.js';
 import type { ReactionCount } from '../../shared/reactions.js';
 import { dropReactions, reactionCounts } from './reactions.js';
-import { birthdayWishes, colleagueWishes, departmentPages, employees, newColleagues, roles } from '../db/schema.js';
+import { birthdayWishes, colleagueWishes, employees, newColleagues, roles } from '../db/schema.js';
+import { loadOrg } from '../org.js';
 import { broadcastChange } from '../events.js';
 import { currentUser, HttpError, newId, parse, route, viewerOf } from '../http.js';
 import { canListDirectory, DIRECTORY_PASSWORD_MESSAGE, DirectoryUnavailableError, isDirectoryEnabled, listDirectoryUsers } from '../ldap.js';
@@ -104,7 +105,7 @@ async function assertMayManageAccount(
   if (changesRole && target?.id === viewer.id) {
     throw new HttpError(403, 'سطح دسترسی خودتان را نمی‌توانید تغییر دهید؛ این کار با ادمین پرتال است.');
   }
-  if ((access || changesRole) && target && target.id !== viewer.id && !rules.covers(target.role)) {
+  if ((access || changesRole) && target && target.id !== viewer.id && !rules.coversPerson(target)) {
     throw new HttpError(403, 'این همکار دسترسی‌هایی دارد که شما ندارید؛ تغییر سطح دسترسی، رمز یا حساب او با ادمین پرتال است.');
   }
   if (changesRole && !rules.covers(role)) {
@@ -454,8 +455,7 @@ employeesRouter.patch(
     if (!updated.isActive || !updated.hasAccount) await clearUnitHead(viewer, updated.id);
     else if (updated.department !== target.department && target.department) await clearUnitHead(viewer, updated.id, target.department);
     if (isUnitHead !== undefined && updated.department) {
-      const [page] = await db.select({ headId: departmentPages.headId }).from(departmentPages).where(eq(departmentPages.department, updated.department));
-      const heads = page?.headId === updated.id;
+      const heads = (await loadOrg()).headOf(updated.department) === updated.id;
       if (isUnitHead && !heads) await setUnitHead(viewer, updated.department, updated.id);
       if (!isUnitHead && heads) await setUnitHead(viewer, updated.department, null);
     }

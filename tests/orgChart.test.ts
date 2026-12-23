@@ -3,6 +3,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import request from 'supertest';
 import { db, pool } from '../server/db/index';
 import { settings, staffingRequests } from '../server/db/schema';
+import { adoptOrg } from '../server/org';
 import { branchTitle, buildOrg, searchPeople, unitsLedBy } from '../shared/orgChart';
 import { app, createEmployee, resetDatabase, setupAdmin } from './helpers';
 
@@ -79,6 +80,8 @@ describe('GET /api/orgchart', () => {
     await db
       .update(settings)
       .set({
+        // As a portal from before the organisation's roles has it; the first start takes it over.
+        orgAdoption: null,
         recruitment: {
           deputies: [
             { id: 'sales', title: 'معاونت فروش', personId: deputy.id, departments: ['فروش'] },
@@ -88,6 +91,7 @@ describe('GET /api/orgchart', () => {
         },
       })
       .where(eq(settings.id, 'global'));
+    await adoptOrg();
     const base = { requesterName: 'x', requestDate: '1405/09/01', headcount: 2, reason: 'محرمانه', proposedGrade: 2 as const, formCode: 'F-HR-010', formRevision: '01' };
     await db.insert(staffingRequests).values([
       { ...base, id: 'r1', number: '1405/001', department: 'فروش', jobTitle: 'کارشناس فروش', status: 'approved' },

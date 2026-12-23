@@ -39,7 +39,8 @@ import {
 import { audit } from './audit.js';
 import type { SessionUser } from './auth.js';
 import { db } from './db/index.js';
-import { departmentPages, employees, reactions as reactionRows, recognitionReminders, recognitions, settings } from './db/schema.js';
+import { employees, reactions as reactionRows, recognitionReminders, recognitions, settings } from './db/schema.js';
+import { loadOrg } from './org.js';
 import { broadcastChange, signalUser } from './events.js';
 import { featureConfig } from './features.js';
 import { idsWithPermission } from './roles.js';
@@ -1290,7 +1291,7 @@ export async function recognitionFairness(now = new Date()) {
     .sort((a, b) => b.recognitions - a.recognitions);
 
   // «Up»: to the head of the giver's own unit.
-  const heads = new Map((await db.select({ department: departmentPages.department, headId: departmentPages.headId }).from(departmentPages)).map((d) => [d.department, d.headId]));
+  const heads = (await loadOrg(now)).heads();
   const upward = recent.filter((r) => r.from && heads.get(r.from) === r.toId && r.fromId !== r.toId).length;
 
   // Flags.

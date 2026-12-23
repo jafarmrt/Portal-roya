@@ -265,6 +265,8 @@ interface PortalContextType {
   setDayStartReminder: (on: boolean) => Promise<boolean>;
   /** Saves this person's order of the dashboard cards; an empty list puts the default order back. */
   setDashboardOrder: (order: string[]) => Promise<boolean>;
+  /** The pages kept at the top of the dashboard. */
+  setPinnedPages: (pages: string[]) => Promise<boolean>;
   /** Saves the ticked steps of «هفتهٔ اول من» (shown at once; put back if saving fails). */
   setFirstWeekDone: (done: string[]) => Promise<boolean>;
 
@@ -716,7 +718,7 @@ export const PortalProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       try {
         const { resource } = JSON.parse((e as MessageEvent).data) as { resource: string };
         window.dispatchEvent(new CustomEvent(LIVE_EVENT, { detail: resource }));
-        if (resource === 'roles' || resource === 'employees') refreshSoon('me');
+        if (resource === 'roles' || resource === 'employees' || resource === 'org') refreshSoon('me');
         if (resource === 'presence') window.dispatchEvent(new Event(PRESENCE_EVENT));
         // «سپاس» keeps its own wallet and lists.
         if (resource === 'recognition') window.dispatchEvent(new Event(THANKS_EVENT));
@@ -867,6 +869,12 @@ export const PortalProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       () => api.put<AppSettings>('/api/settings/dashboard-order', { order }),
       order.length === 0 ? 'چیدمان پیش‌فرض داشبورد برگشت.' : 'چیدمان داشبورد ذخیره شد.',
     );
+    if (updated) setAppSettings(updated);
+    return Boolean(updated);
+  };
+
+  const setPinnedPages = async (pages: string[]) => {
+    const updated = await attempt(() => api.put<AppSettings>('/api/settings/pinned-pages', { pages }), 'صفحه‌های سنجاق‌شده ذخیره شد.');
     if (updated) setAppSettings(updated);
     return Boolean(updated);
   };
@@ -1507,6 +1515,7 @@ export const PortalProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         setOccasionEffects,
         setDayStartReminder,
         setDashboardOrder,
+        setPinnedPages,
         setFirstWeekDone,
         updateSettings,
         setBanner,

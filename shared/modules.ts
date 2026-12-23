@@ -192,6 +192,11 @@ export function mayOpen(id: ModuleId, viewer: ModuleViewer): boolean {
   return viewer.isAdmin || viewer.can(access.permission);
 }
 
+/** How many pages a colleague keeps at the top of the dashboard. */
+export const PINNED_MAX = 5;
+/** Pages that make no sense there: the dashboard itself, and what is on every page anyway. */
+export const mayPin = (id: string): id is ModuleId => isModuleId(id) && !['dashboard', 'menu', 'search', 'notifications'].includes(id);
+
 /** The switch in «امکانات» a page belongs to, and the pages of a switch. */
 export const moduleFeature = (tab: string): FeatureKey | undefined => BY_ID.get(tab)?.feature;
 export const modulesOf = (key: FeatureKey): ModuleId[] => MODULES.filter((m) => (m as ModuleInfo).feature === key).map((m) => m.id);

@@ -1,11 +1,11 @@
 import { sql } from 'drizzle-orm';
 import { type CaseField, type CaseFormDef, formFields, groupFields } from '../shared/hrCases.js';
-import type { Deputyship } from '../shared/recruitment.js';
 import { db } from './db/index.js';
 
-// Where a unit's name is written besides colleagues, content and pages: the requests on their way, the plans
-// and minutes, the deputyships and the forms. A unit is known by its name, so when it is renamed or merged
-// every one of these must follow, or a request loses its approver. Used by server/departments.ts.
+// Where a unit's name is written besides colleagues, content and pages: the requests on their way, the plans,
+// the minutes and the forms. Records know a unit by its name, so when it is renamed or merged every one of these
+// follows. The unit itself, with its head and deputy, is changed by `renameUnit` (server/org.ts). Used by
+// server/departments.ts.
 
 export type UnitTx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 type Runner = Pick<typeof db, 'execute'>;
@@ -37,24 +37,12 @@ export async function unitPlaceCounts(run: Runner = db): Promise<Map<string, Uni
   );
   parts.push(
     `select 'notices', d, count(*)::int, (count(*) filter (where ends_at > now()))::int from notices, unnest(target_departments) as d group by 2`,
-    `select 'deputies', d, count(*)::int, count(*)::int from settings, jsonb_array_elements(coalesce(org_structure->'deputies', recruitment->'deputies', '[]'::jsonb)) as dep, jsonb_array_elements_text(coalesce(dep->'departments', '[]'::jsonb)) as d group by 2`,
   );
   const { rows } = await run.execute<{ key: string; name: string; count: number; open: number }>(sql.raw(parts.join(' union all ')));
-  const labels = new Map([...COLUMNS.map((c) => [c.key, c.label] as const), ['notices', 'پیام‌های تابلوی اعلانات'], ['deputies', 'معاونت بالادست']]);
+  const labels = new Map([...COLUMNS.map((c) => [c.key, c.label] as const), ['notices', 'پیام‌های تابلوی اعلانات']]);
   const out = new Map<string, UnitImpact[]>();
   for (const r of rows) out.set(r.name, [...(out.get(r.name) ?? []), { key: r.key, label: labels.get(r.key)!, count: r.count, open: r.open }]);
   return out;
-}
-
-/**
- * The deputyships with the unit under its new name. A unit is under one deputyship only, so when it is merged
- * into a unit that already has one, that one stays.
- */
-export function renameInDeputies(deputies: Deputyship[], from: string, to: string): Deputyship[] {
-  const placed = deputies.some((d) => d.departments.includes(to));
-  return deputies.map((d) =>
-    d.departments.includes(from) ? { ...d, departments: placed ? d.departments.filter((x) => x !== from) : d.departments.map((x) => (x === from ? to : x)) } : d,
-  );
 }
 
 /** A form's answers with the unit under its new name: unit fields, unit columns, and the unit kept beside a chosen person. */
@@ -104,17 +92,6 @@ async function moveStarters(tx: UnitTx, from: string, to: string) {
   `);
 }
 
-async function moveDeputies(tx: UnitTx, from: string, to: string) {
-  const { rows } = await tx.execute<{ org: Deputyship[] | null; recruitment: Deputyship[] | null }>(
-    sql`select org_structure->'deputies' as org, recruitment->'deputies' as recruitment from settings where id = 'global'`,
-  );
-  for (const [column, deputies] of [['org_structure', rows[0]?.org], ['recruitment', rows[0]?.recruitment]] as const) {
-    if (!Array.isArray(deputies) || !deputies.some((d) => d.departments?.includes(from))) continue;
-    const next = JSON.stringify(renameInDeputies(deputies, from, to));
-    await tx.execute(sql`update settings set ${sql.identifier(column)} = jsonb_set(${sql.identifier(column)}, '{deputies}', ${next}::jsonb) where id = 'global'`);
-  }
-}
-
 /** Moves everything listed above from one name to the other, in the transaction of the rename. */
 export async function moveUnitPlaces(tx: UnitTx, from: string, to: string) {
   // What is shown of a unit's action is the unit's name.
@@ -125,5 +102,4 @@ export async function moveUnitPlaces(tx: UnitTx, from: string, to: string) {
   }
   await moveAnswers(tx, from, to);
   await moveStarters(tx, from, to);
-  await moveDeputies(tx, from, to);
 }

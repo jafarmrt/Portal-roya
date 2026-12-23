@@ -32,17 +32,13 @@ const Part: React.FC<{ id: UnitPart; label: string; rows: UnitRow[] }> = ({ id, 
         {label} <span className="font-bold">({toPersianDigits(rows.length)})</span>
         {late > 0 && id !== 'training' && <span className="font-bold text-danger-700"> · {toPersianDigits(late)} مورد نیازمند پیگیری</span>}
       </h2>
-      {rows.length === 0 ? (
-        <p className="px-4 py-3 bg-white border border-line rounded-2xl text-xs text-muted">{EMPTY[id]}</p>
-      ) : (
-        <ul className="space-y-2">
-          {(all ? rows : rows.slice(0, SHOWN)).map((r) => (
-            <RowFrame key={r.key} item={r} about={r.who} pill={id === 'away' ? null : <DuePill due={r.due} since={r.since} />}>
-              <span className={`px-2.5 py-1 rounded-lg text-xs font-bold ${TONES[r.tone]}`}>{r.status}</span>
-            </RowFrame>
-          ))}
-        </ul>
-      )}
+      <ul className="space-y-2">
+        {(all ? rows : rows.slice(0, SHOWN)).map((r) => (
+          <RowFrame key={r.key} item={r} about={r.who} pill={id === 'away' ? null : <DuePill due={r.due} since={r.since} />}>
+            <span className={`px-2.5 py-1 rounded-lg text-xs font-bold ${TONES[r.tone]}`}>{r.status}</span>
+          </RowFrame>
+        ))}
+      </ul>
       {rows.length > SHOWN && (
         <button type="button" onClick={() => setAll((a) => !a)} className="tap-area text-xs font-bold text-brand hover:underline">
           {all ? 'نمایش کمتر' : `همهٔ ${toPersianDigits(rows.length)} مورد`}
@@ -82,7 +78,8 @@ export const UnitView: React.FC<{ units: string[]; asked: string }> = ({ units, 
 
   const shown = work?.unit === unit ? work : null;
   const parts = UNIT_PARTS.filter((p) => shown?.parts[p.id]);
-  const total = parts.reduce((n, p) => n + shown!.parts[p.id]!.length, 0);
+  const filled = parts.filter((p) => shown!.parts[p.id]!.length > 0);
+  const empty = parts.filter((p) => shown!.parts[p.id]!.length === 0);
   return (
     <div className="space-y-5">
       {units.length > 1 && (
@@ -110,14 +107,19 @@ export const UnitView: React.FC<{ units: string[]; asked: string }> = ({ units, 
         <SkeletonRows rows={4} tall />
       ) : (
         <>
-          {total === 0 && (
-            <p className="flex items-center gap-2 text-sm font-bold text-ink-soft">
-              <CheckCircle2 className="w-5 h-5 text-emerald-600" /> کار بازی در این واحد نیست.
-            </p>
-          )}
-          {parts.map((p) => (
+          {filled.map((p) => (
             <Part key={p.id} id={p.id} label={p.label} rows={shown.parts[p.id]!} />
           ))}
+          {/* Parts with nothing in them take one line together. */}
+          {empty.length > 0 && (
+            <ul className="p-4 bg-white border border-line rounded-2xl space-y-1.5">
+              {empty.map((p) => (
+                <li key={p.id} className="flex items-center gap-2 text-xs text-muted">
+                  <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" /> {EMPTY[p.id]}
+                </li>
+              ))}
+            </ul>
+          )}
         </>
       )}
     </div>

@@ -70,4 +70,39 @@ test.describe('«کار من»', () => {
     await expect(form).toHaveCount(0);
     await expect(page).toHaveURL(/#work$/);
   });
+
+  test('pages are pinned to the top of the dashboard', async ({ page }) => {
+    await page.goto('/#dashboard');
+    const pins = page.getByRole('navigation', { name: 'صفحه‌های سنجاق‌شده' });
+    await pins.getByRole('button', { name: 'انتخاب صفحه‌های سنجاق‌شده' }).click();
+    const form = page.getByRole('dialog', { name: 'صفحه‌های سنجاق‌شده' });
+    await form.getByRole('region', { name: 'دانش' }).getByRole('button', { name: 'اسناد و فرم‌ها' }).click();
+    await form.getByRole('region', { name: 'سازمان' }).getByRole('button', { name: 'دفتر تلفن' }).click();
+    await form.getByRole('button', { name: 'بالا بردن دفتر تلفن' }).click();
+    await form.getByRole('button', { name: 'ذخیره' }).click();
+    await expect(pins.getByRole('button')).toHaveText(['دفتر تلفن', 'اسناد و فرم‌ها', '']);
+    await pins.getByRole('button', { name: 'دفتر تلفن' }).click();
+    await expect(page).toHaveURL(/#colleagues/);
+  });
+
+  test('the head of a unit sees how its work stands, without private notes', async ({ browser }) => {
+    const admin = await browser.newContext({ storageState: 'e2e/.auth/admin.json' });
+    const people = (await (await admin.request.get('/api/employees')).json()) as { id: string; username: string }[];
+    const id = (username: string) => people.find((p) => p.username === username)!.id;
+    const unit = encodeURIComponent('فناوری اطلاعات');
+    expect((await admin.request.put(`/api/department_pages/${unit}`, { data: { headId: id('admin'), about: '' } })).ok()).toBe(true);
+    const page = await admin.newPage();
+    await page.goto('/#work');
+    await page.getByRole('tab', { name: 'واحد من' }).click();
+    await expect(page).toHaveURL(/#work\/unit$/);
+    await expect(page.getByText(/یادداشت‌های شخصی و حال‌وهوای همکاران به هیچ مدیری نشان داده نمی‌شود/)).toBeVisible();
+    await admin.close();
+    // A colleague who heads nothing has no such tab, and its address opens their own list.
+    const sara = await browser.newContext({ storageState: 'e2e/.auth/employee.json' });
+    const hers = await sara.newPage();
+    await hers.goto('/#work/unit');
+    await expect(hers.getByRole('tab', { name: /منتظر من/ })).toHaveAttribute('aria-selected', 'true');
+    await expect(hers.getByRole('tab', { name: 'واحد من' })).toHaveCount(0);
+    await sara.close();
+  });
 });

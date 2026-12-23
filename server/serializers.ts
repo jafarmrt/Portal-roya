@@ -78,5 +78,5 @@ export function serializeForGuest(e: Employee, managersById?: Map<string, Employ
 }
 
 export function serializeMe(e: SessionUser) {
-  return { ...serializeEmployee(e, e), mustChangePassword: e.mustChangePassword, needsProfile: needsProfile(e), permissions: e.permissions };
+  return { ...serializeEmployee(e, e), mustChangePassword: e.mustChangePassword, needsProfile: needsProfile(e), permissions: e.permissions, orgRoles: e.orgRoles };
 }

@@ -15,6 +15,7 @@ import {
   switchable,
 } from '../../shared/features.js';
 import { unitSeesTasks, workSettings } from '../../shared/inbox.js';
+import { mayPin, PINNED_MAX } from '../../shared/modules.js';
 import { boxNames, SUGGESTION_BOXES } from '../../shared/suggestions.js';
 import { dashboardOrder } from '../../shared/dashboard.js';
 import { KUDOS_EMOJI_MAX } from '../../shared/kudos.js';
@@ -38,6 +39,7 @@ import {
 } from '../departments.js';
 import { broadcastChange, type ResourceName } from '../events.js';
 import { featureConfig } from '../features.js';
+import { lockOrg, syncUnits } from '../org.js';
 import { currentUser, HttpError, newId, parse, route, viewerOf } from '../http.js';
 import { serverStatus } from '../maintenance.js';
 import { ensureSettings } from '../settings.js';
@@ -97,6 +99,8 @@ export function publicSettings(row: typeof settings.$inferSelect, viewer: Sessio
     occasionEffects: viewer?.occasionEffects ?? true,
     // The colleague's own card order, only while the switch for it is on; otherwise the default order.
     dashboardOrder: viewer && features.dashboardLayout ? viewer.dashboardOrder : [],
+    // The pages they keep at the top of the dashboard, with «منوی تازه و «کار من»».
+    pinnedPages: viewer && features.myWork ? viewer.pinnedPages.filter(mayPin) : [],
     // Whether a unit's head sees the tasks handed to their colleagues («واحد من»): written where tasks are handed out.
     unitSeesTasks: Boolean(viewer) && featureState(config, 'myWork') !== 'off' && unitSeesTasks(workSettings(row.myWork)),
     // The morning reminder of «شروع روز», for those who see it and asked for it.
@@ -263,11 +267,17 @@ settingsRouter.put(
     for (const system of systems ?? []) if (system.department) system.department = await requireDepartment(system.department);
     // A box left out keeps its names.
     if (body.suggestionBoxNames) body.suggestionBoxNames = { ...before.suggestionBoxNames, ...body.suggestionBoxNames };
-    const [updated] = await db.update(settings).set(body).where(eq(settings.id, 'global')).returning();
+    const updated = await db.transaction(async (tx) => {
+      await lockOrg(tx);
+      const [row] = await tx.update(settings).set(body).where(eq(settings.id, 'global')).returning();
+      if (body.departments) await syncUnits(tx, body.departments);
+      return row;
+    });
     for (const change of settingChanges(before, updated, Object.keys(body) as (keyof typeof SETTING_LABELS)[])) {
       await audit(viewer, { action: 'update', entity: 'settings', title: change.label, detail: change.detail });
     }
     broadcastChange('settings');
+    if (body.departments) broadcastChange('org');
     res.json(publicSettings(updated, viewerOf(req)));
   }),
 );
@@ -589,6 +599,19 @@ settingsRouter.put(
     const saved = [...new Set(done)];
     await db.update(employees).set({ firstWeekDone: saved }).where(eq(employees.id, viewer.id));
     res.json(publicSettings(await ensureSettings(), { ...viewer, firstWeekDone: saved }));
+  }),
+);
+
+/** The pages a colleague keeps at the top of the dashboard, in their order. */
+settingsRouter.put(
+  '/settings/pinned-pages',
+  route(async (req, res) => {
+    const viewer = currentUser(req);
+    if (!featureVisible(await featureConfig(), 'myWork', viewer)) throw new HttpError(404, 'مسیر یافت نشد.');
+    const { pages } = parse(z.object({ pages: z.array(z.string().max(50)).max(PINNED_MAX, `تا ${toPersianDigits(PINNED_MAX)} صفحه را می‌شود سنجاق کرد.`) }), req.body);
+    const saved = [...new Set(pages.filter(mayPin))];
+    await db.update(employees).set({ pinnedPages: saved }).where(eq(employees.id, viewer.id));
+    res.json(publicSettings(await ensureSettings(), { ...viewer, pinnedPages: saved }));
   }),
 );
 
