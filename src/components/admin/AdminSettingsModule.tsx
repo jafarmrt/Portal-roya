@@ -130,6 +130,8 @@ interface ListUsage {
   news: number;
   documents: number;
   polls: number;
+  /** Requests, minutes, notices and deputyships that name it (departments only). */
+  other?: number;
 }
 
 interface ManagedList {
@@ -180,7 +182,7 @@ const ManagedListEditor: React.FC<{ settings: AppSettings; config: ManagedList }
   const usageOf = (name: string) => usage.find((u) => u.name === name);
   const inUse = (name: string) => {
     const u = usageOf(name);
-    return Boolean(u && (u.employees || u.news || u.documents || u.polls));
+    return Boolean(u && (u.employees || u.news || u.documents || u.polls || u.other));
   };
 
   const run = async (action: () => Promise<unknown>) => {

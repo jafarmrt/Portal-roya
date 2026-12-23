@@ -1,7 +1,7 @@
 import { and, eq, isNotNull } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { db, pool } from '../server/db/index';
-import { notifications, orgAssignments, orgUnits, settings } from '../server/db/schema';
+import { meetings, notifications, orgAssignments, settings } from '../server/db/schema';
 import { loadOrg } from '../server/org';
 import { tellVacancies, vacancies } from '../server/orgVacancies';
 import { suggestJob, BUILT_IN_ORG_ROLES } from '../shared/org';
@@ -186,9 +186,13 @@ describe('the review list', () => {
   });
 
   it('says which unit an unknown name means', async () => {
-    await db.update(orgUnits).set({ aliases: [] });
+    await db.insert(meetings).values({ id: 'm-old', kind: 'internal', year: 1405, title: 'جلسه', hostDepartment: 'واحد فروش قدیم' });
+    const names = async () => (await admin.get('/api/org/review').expect(200)).body.names;
+    expect(await names()).toEqual([{ name: 'واحد فروش قدیم', count: 1 }]);
     await admin.post('/api/org/review/names').send({ name: 'واحد فروش قدیم', unit: SALES }).expect(200);
+    expect(await names()).toEqual([]);
     expect((await loadOrg()).unitNamed('واحد فروش قدیم')?.name).toBe(SALES);
+    expect((await db.select().from(meetings))[0].hostDepartment).toBe(SALES);
     await admin.post('/api/org/review/names').send({ name: 'نام دیگر', unit: 'واحدی که نیست' }).expect(400);
   });
 });

@@ -6,6 +6,7 @@ import { broadcastChange } from './events.js';
 import { HttpError } from './http.js';
 import { addUnitAlias, loadOrg, renameUnit, syncUnits } from './org.js';
 import { ensureSettings } from './settings.js';
+import { moveUnitPlaces, type UnitImpact, unitPlaceCounts } from './unitPlaces.js';
 
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 
@@ -46,6 +47,8 @@ interface ListKind {
   onLink?: (tx: Tx, name: string, entry: string) => Promise<void>;
   /** The present name of an entry by a name it had before. */
   formerName?: (value: string, tx?: Tx) => Promise<string | undefined>;
+  /** Names still written in records `usage` does not count; an entry of these cannot be dropped either. */
+  usedElsewhere?: () => Promise<Set<string>>;
   /** Resources whose data changes when a name is renamed. */
   renames: Parameters<typeof broadcastChange>[0][];
 }
@@ -144,8 +147,9 @@ function managedList(kind: ListKind) {
     }
     if (next.length === 0 && !kind.mayBeEmpty) throw new HttpError(400, `${kind.listName} نمی‌تواند خالی باشد.`);
     const current = await list();
-    const usage = await kind.usage();
-    const inUse = current.filter((d) => !findDepartment(next, d) && usage.has(d));
+    const dropped = current.filter((d) => !findDepartment(next, d));
+    const [usage, elsewhere] = dropped.length > 0 ? await Promise.all([kind.usage(), kind.usedElsewhere?.()]) : [];
+    const inUse = dropped.filter((d) => usage?.has(d) || elsewhere?.has(d));
     if (inUse.length > 0) {
       throw new HttpError(400, `${kind.noun} «${inUse[0]}» هنوز استفاده می‌شود ${kind.usedIn}؛ برای حذف، آن را در ${kind.noun} دیگری ادغام کنید.`);
     }
@@ -223,10 +227,10 @@ function managedList(kind: ListKind) {
   return { list, require, ensure, add, rename, checkList, reconcile, requireMany, link, usage: kind.usage };
 }
 
-/** Replaces `from` by `to` in an audience column of news, documents, polls and events, keeping each name once. */
+/** Replaces `from` by `to` in an audience column of news, documents, polls, events and notices, keeping each name once. */
 async function replaceInAudiences(tx: Tx, column: 'target_departments' | 'target_locations', from: string, to: string) {
   const col = sql.identifier(column);
-  for (const table of ['news', 'documents', 'polls', 'calendar_events']) {
+  for (const table of ['news', 'documents', 'polls', 'calendar_events', 'notices']) {
     await tx.execute(sql`
       update ${sql.identifier(table)}
       set ${col} = array(select distinct d from unnest(array_replace(${col}, ${from}, ${to})) as d)
@@ -254,7 +258,7 @@ const departments = managedList({
   noun: 'واحد',
   listName: 'فهرست واحدهای سازمان',
   mayBeEmpty: false,
-  usedIn: '(همکاران، اخبار، اسناد، راهنماها، نظرسنجی‌ها یا رویدادهای تقویم)',
+  usedIn: '(همکاران، اخبار، اسناد، راهنماها، نظرسنجی‌ها یا رویدادهای تقویم، یا درخواست‌ها، جلسه‌ها و تابلوی اعلانات)',
   usedNames: async (tx) => {
     const used = await tx.execute<{ name: string }>(sql`
       select department as name from employees where department <> ''
@@ -280,6 +284,7 @@ const departments = managedList({
         from jsonb_array_elements(systems) as s
       )
     `);
+    await moveUnitPlaces(tx, from, to);
   },
   usage: async () => {
     const usage = new Map<string, ListUsage>();
@@ -307,7 +312,8 @@ const departments = managedList({
     const unit = (await loadOrg(new Date(), tx)).unitNamed(value);
     return unit?.listed ? unit.name : undefined;
   },
-  renames: ['employees', 'news', 'documents', 'polls', 'calendar', 'guides', 'department_pages', 'settings', 'org'],
+  usedElsewhere: async () => new Set((await unitPlaceCounts()).keys()),
+  renames: ['employees', 'news', 'documents', 'polls', 'calendar', 'guides', 'department_pages', 'settings', 'notices', 'hr', 'recruitment', 'meetings', 'org'],
 });
 
 const locations = managedList({
@@ -330,6 +336,8 @@ const locations = managedList({
     if (from === to) return;
     await tx.execute(sql`update employees set location = ${to} where location = ${from}`);
     await replaceInAudiences(tx, 'target_locations', from, to);
+    await tx.execute(sql`update meetings set location = ${to} where location = ${from}`);
+    await tx.execute(sql`update meeting_series set location = ${to} where location = ${from}`);
   },
   usage: async () => {
     const usage = new Map<string, ListUsage>();
@@ -346,7 +354,7 @@ const locations = managedList({
     await audienceUsage('target_locations', entry);
     return usage;
   },
-  renames: ['employees', 'news', 'documents', 'polls', 'calendar'],
+  renames: ['employees', 'news', 'documents', 'polls', 'calendar', 'notices', 'meetings'],
 });
 
 /** The managed list of departments, in the order set in the portal settings. */
@@ -364,8 +372,33 @@ export const renameDepartment = departments.rename;
 export const linkDepartmentName = departments.link;
 /** Every department name written somewhere, with how many times. */
 export async function departmentNamesUsed(): Promise<Map<string, number>> {
-  const usage = await departmentUsage();
-  return new Map([...usage].map(([name, u]) => [name, u.employees + u.news + u.documents + u.polls + u.events + u.guides]));
+  const [usage, places] = await Promise.all([departmentUsage(), unitPlaceCounts()]);
+  const out = new Map([...usage].map(([name, u]) => [name, u.employees + u.news + u.documents + u.polls + u.events + u.guides]));
+  for (const [name, items] of places) out.set(name, items.reduce((sum, i) => sum + i.count, out.get(name) ?? 0));
+  return out;
+}
+/** What renaming a department (or merging it into another) would touch, by kind, the ones on their way counted apart. */
+export async function departmentImpact(name: string): Promise<{ name: string; items: UnitImpact[] }> {
+  const found = findDepartment(await departmentList(), name);
+  if (!found) throw new HttpError(404, `واحد «${cleanDepartmentName(name)}» در فهرست نیست.`);
+  const [usage, places, org] = await Promise.all([departmentUsage(), unitPlaceCounts(), loadOrg()]);
+  const above = Number(org.deputyships().some((d) => d.departments.includes(found)));
+  const used = usage.get(found) ?? emptyUsage();
+  const items: UnitImpact[] = [
+    { key: 'employees', label: 'همکاران', count: used.employees, open: used.activeEmployees },
+    ...(
+      [
+        ['news', 'خبرها'],
+        ['documents', 'اسناد'],
+        ['polls', 'نظرسنجی‌ها'],
+        ['events', 'رویدادهای تقویم'],
+        ['guides', 'راهنماها'],
+      ] as const
+    ).map(([key, label]) => ({ key, label, count: used[key], open: used[key] })),
+    ...(places.get(found) ?? []),
+    { key: 'deputies', label: 'معاونت بالادست', count: above, open: above },
+  ];
+  return { name: found, items: items.filter((i) => i.count > 0) };
 }
 export const checkDepartmentList = departments.checkList;
 export const reconcileDepartments = departments.reconcile;

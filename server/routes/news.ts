@@ -25,7 +25,7 @@ type NewsRow = typeof news.$inferSelect;
  * What a viewer without news.manage may see: published, not expired, and meant for them (see
  * shared/audience.ts). Visitors who are not signed in only see items addressed to everyone.
  */
-function visibleTo(viewer: SessionUser | null): SQL | undefined {
+export function visibleTo(viewer: SessionUser | null): SQL | undefined {
   if (can(viewer, 'news.manage')) return undefined;
   const now = new Date();
   const forMe = audienceIncludes(

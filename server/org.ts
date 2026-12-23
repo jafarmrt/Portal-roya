@@ -420,16 +420,20 @@ export async function renameUnit(tx: Tx, from: string, to: string, now = new Dat
     theirs.some((t) => (org.roles.get(a.roleId)?.single ? t.roleId === a.roleId || (HEAD_ROLES.includes(a.roleId) && HEAD_ROLES.includes(t.roleId)) : t.roleId === a.roleId && t.personId === a.personId));
   const [leave, move] = (await openAssignments(tx, unit.id)).reduce<[number[], number[]]>((out, a) => (out[taken(a) ? 0 : 1].push(a.id), out), [[], []]);
   await endAssignments(tx, leave, now);
-  if (move.length) await tx.update(orgAssignments).set({ unitId: target.id }).where(inArray(orgAssignments.id, move));
+  if (move.length) {
+    await tx.update(orgAssignments).set({ unitId: target.id }).where(inArray(orgAssignments.id, move));
+    await tx.update(orgAssignments).set({ roleId: headRoleOf(target) }).where(and(inArray(orgAssignments.id, move), inArray(orgAssignments.roleId, HEAD_ROLES)));
+  }
   await tx.update(orgUnits).set({ parentId: target.id }).where(and(eq(orgUnits.parentId, unit.id), sql`${orgUnits.id} <> ${target.id}`));
   await tx.update(orgUnits).set({ archivedAt: now, parentId: null }).where(eq(orgUnits.id, unit.id));
-  const under = org.above(target).includes(unit);
+  // One that was under nothing takes the other's place, so its requests keep the deputy's step.
+  const takesPlace = org.above(target).includes(unit) || (target.parentId === null && !org.above(unit).includes(target));
   await tx
     .update(orgUnits)
     .set({
       aliases: [...unit.aliases, ...target.aliases].reduce((all, a) => withAlias(all, a, target.name), withAlias([], unit.name, target.name)),
       ...(unit.kind === 'deputyship' ? { kind: 'deputyship' as const } : {}),
-      ...(under ? { parentId: unit.parentId } : {}),
+      ...(takesPlace ? { parentId: unit.parentId } : {}),
     })
     .where(eq(orgUnits.id, target.id));
 }
