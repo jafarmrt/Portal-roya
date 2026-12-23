@@ -1,6 +1,7 @@
 import fs from 'fs/promises';
 import os from 'os';
 import path from 'path';
+import { gunzipSync, gzipSync } from 'zlib';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { config } from '../server/config';
 import { pool } from '../server/db/index';
@@ -93,6 +94,16 @@ describe('the encrypted copy outside the server', () => {
     const later = (days: number) => offsiteDue(new Date(at.getTime() + days * DAY), options, from.backupDir);
     expect((await later(29)).test).toBe(false);
     expect((await later(30)).test).toBe(true);
+  });
+
+  it('restores a dump made by a newer pg_dump than the server', async () => {
+    const dump = 'newer.sql.gz';
+    const plain = gunzipSync(await fs.readFile(path.join(from.backupDir, await backupDatabase(from.backupDir, at)))).toString();
+    const newer = plain.includes('transaction_timeout') ? plain : plain.replace('SET lock_timeout = 0;', 'SET lock_timeout = 0;\nSET transaction_timeout = 0;');
+    expect(newer).toContain('SET transaction_timeout = 0;');
+    await fs.writeFile(path.join(from.backupDir, dump), gzipSync(newer));
+    await copyOffsite(dump, at, options, from);
+    expect(await testRestore(at, options, from.backupDir)).toMatchObject({ ok: true });
   });
 
   it('fails the test with another key or a damaged copy, and tries again the next day', async () => {

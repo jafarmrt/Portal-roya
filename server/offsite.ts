@@ -290,6 +290,29 @@ export function copyOffsite(dumpName: string, now = new Date(), o: OffsiteOption
 
 const quoted = (name: string) => `"${name.replaceAll('"', '""')}"`;
 
+const DUMP_HEADER_BYTES = 4096;
+/**
+ * A pg_dump newer than the server opens the dump with a setting the server does not know; it changes nothing
+ * for the data, but would stop a restore that stops at the first error. Only the head of the dump is looked at.
+ */
+function withoutNewerSettings() {
+  let head: Buffer | null = Buffer.alloc(0);
+  const clean = (b: Buffer) => Buffer.from(b.toString('latin1').replace(/^SET transaction_timeout = .*$/m, ''), 'latin1');
+  return new Transform({
+    transform(chunk: Buffer, _encoding, done) {
+      if (!head) return done(null, chunk);
+      head = Buffer.concat([head, chunk]);
+      if (head.length < DUMP_HEADER_BYTES) return done();
+      const out = clean(head);
+      head = null;
+      done(null, out);
+    },
+    flush(done) {
+      done(null, head ? clean(head) : undefined);
+    },
+  });
+}
+
 /** An empty database next to the portal's, never the portal's own: its name always ends in `_restore_test`. */
 async function scratchDatabase(databaseUrl: string) {
   const url = new URL(databaseUrl);
@@ -347,7 +370,7 @@ export function testRestore(now = new Date(), o: OffsiteOptions = config.offsite
         await scratch.empty();
         const psql = start('psql', ['-X', '-q', '-v', 'ON_ERROR_STOP=1', '-d', scratch.url]);
         discard(psql.stdout);
-        await take(store, o.key, dump, [createGunzip(), psql.stdin], [psql.done]);
+        await take(store, o.key, dump, [createGunzip(), withoutNewerSettings(), psql.stdin], [psql.done]);
         [{ tables }] = await scratch.query<{ tables: number }>(`select count(*)::int as tables from information_schema.tables where table_schema = 'public'`);
         [{ people }] = await scratch.query<{ people: number }>('select count(*)::int as people from employees');
       } finally {
