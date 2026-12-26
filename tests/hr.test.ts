@@ -13,14 +13,16 @@ type Person = Awaited<ReturnType<typeof createEmployee>>;
 const SALES = 'فروش';
 const DESIGN = 'طراحی';
 const MONTH = toJalali(new Date(), 'jYYYY/jMM');
+/** A day counted from today, so that a trip that is still ahead stays ahead whenever the tests run. */
+const inDays = (days: number) => toJalali(new Date(Date.now() + days * 86_400_000));
 
 const advance = (amount: number, extra: Record<string, unknown> = {}) => ({ form: 'advance', amount, month: MONTH, deductMonth: MONTH, note: '', ...extra });
 const mission = (extra: Record<string, unknown> = {}) => ({
   form: 'mission',
   destination: 'شیراز',
   purpose: 'بازدید از نمایندگی',
-  fromDate: '1405/10/01',
-  toDate: '1405/10/03',
+  fromDate: inDays(10),
+  toDate: inDays(12),
   costs: [
     { title: 'هزینهٔ ایاب و ذهاب', basis: 'بلیت هواپیما', amount: 40_000_000, note: '' },
     { title: 'هزینهٔ اقامت', basis: '', amount: 20_000_000, note: '' },
@@ -374,8 +376,8 @@ describe('«اداری و منابع انسانی»: the forms and their chains'
     await hrManager.agent.post(`/api/hr/requests/${created.id}/decision`).send({ decision: 'return', comment: 'تاریخ‌ها را اصلاح کنید' }).expect(200);
     const back = (await designer.agent.get(`/api/hr/requests/${created.id}`).expect(200)).body;
     expect(back).toMatchObject({ status: 'returned', waitingOnMe: true, can: { edit: true } });
-    await designer.agent.put(`/api/hr/requests/${created.id}`).send(mission({ toDate: '1405/09/30' })).expect(400);
-    const again = (await designer.agent.put(`/api/hr/requests/${created.id}`).send({ ...mission({ toDate: '1405/10/04' }), comment: 'اصلاح شد' }).expect(200)).body;
+    await designer.agent.put(`/api/hr/requests/${created.id}`).send(mission({ toDate: inDays(9) })).expect(400);
+    const again = (await designer.agent.put(`/api/hr/requests/${created.id}`).send({ ...mission({ toDate: inDays(13) }), comment: 'اصلاح شد' }).expect(200)).body;
     expect(again).toMatchObject({ status: 'pending', currentStep: 'hr' });
     await hrManager.agent.post(`/api/hr/requests/${created.id}/decision`).send({ decision: 'reject', comment: 'بودجه ندارد' }).expect(200);
     expect((await designer.agent.get(`/api/hr/requests/${created.id}`).expect(200)).body.status).toBe('rejected');

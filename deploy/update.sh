@@ -10,6 +10,9 @@
 #   .env  uploads/  backups/  logs/  releases/<tag>/  current -> releases/<tag>
 # Before each update the database is backed up. If the new version does not pass
 # the health check, the previous version is started again.
+#
+# While the repository on GitHub is private, .env needs PORTAL_GITHUB_TOKEN: a key that may only read
+# its contents (see deploy/INSTALL-PM2.md). While it is public, the script works with and without one.
 set -Eeuo pipefail
 
 REPO_SLUG="${PORTAL_REPO:-jafarmrt/Portal-roya}"
@@ -85,13 +88,53 @@ env_value() { { grep -E "^$1=" .env || true; } | tail -n1 | cut -d= -f2- | sed -
 PORT="$(env_value PORT)"; PORT="${PORT:-3000}"
 DATABASE_URL="$(env_value DATABASE_URL)"
 
-# Latest published build: its tag and download address.
-read -r TAG URL < <(curl -fsSL --max-time 30 "$RELEASE_API" | node -e '
+TOKEN="$(env_value PORTAL_GITHUB_TOKEN | tr -d '[:space:]"'\')"
+[[ "$TOKEN" =~ ^[A-Za-z0-9_]*$ ]] || die "PORTAL_GITHUB_TOKEN in .env is not a GitHub key. Copy it again."
+
+# curl, with the key when there is one. The key goes in through a file descriptor, because the arguments of a
+# program are visible to everybody on the server. curl does not pass it on when GitHub redirects to its storage.
+github() {
+  if [ -n "$TOKEN" ]; then
+    curl --config <(printf 'header = "Authorization: Bearer %s"\n' "$TOKEN") "$@"
+  else
+    curl "$@"
+  fi
+}
+
+# Sets RELEASE to GitHub's answer and STATUS to its code, 000 when there was no answer.
+read_release() {
+  RELEASE="$(github -sSL --max-time 30 -w '\n%{http_code}' "$RELEASE_API")" || true
+  STATUS="${RELEASE##*$'\n'}"
+  RELEASE="${RELEASE%$'\n'*}"
+}
+read_release
+KEY_PROBLEM=""
+if [ -n "$TOKEN" ]; then
+  case "$STATUS" in
+    401) KEY_PROBLEM="GitHub did not accept PORTAL_GITHUB_TOKEN; it is wrong or has expired. Make a new one and write it in $PORTAL_HOME/.env (see deploy/INSTALL-PM2.md)." ;;
+    403 | 404) KEY_PROBLEM="PORTAL_GITHUB_TOKEN may not read $REPO_SLUG. It needs this repository and the permission Contents: Read-only (see deploy/INSTALL-PM2.md)." ;;
+  esac
+  if [ -n "$KEY_PROBLEM" ]; then
+    # A public repository needs no key, so a bad one must not stop the updates.
+    TOKEN=""
+    read_release
+    [ "$STATUS" != 200 ] || log "WARNING: $KEY_PROBLEM"
+  fi
+fi
+if [ "$STATUS" != 200 ]; then
+  [ -z "$KEY_PROBLEM" ] || die "$KEY_PROBLEM Nothing was changed."
+  [ "$STATUS" != 404 ] || die "GitHub does not show $REPO_SLUG without a key. If it is private, write PORTAL_GITHUB_TOKEN in $PORTAL_HOME/.env (see deploy/INSTALL-PM2.md). Nothing was changed."
+  die "Could not read the latest release from GitHub (answer: ${STATUS:-none}). Nothing was changed."
+fi
+
+# Latest published build: its tag and download address. With a key the file comes from the API, because the
+# ordinary address of a private repository's file takes no key.
+read -r TAG URL < <(node -e '
   let s = ""; process.stdin.on("data", (d) => (s += d)).on("end", () => {
     const r = JSON.parse(s);
     const a = (r.assets || []).find((x) => x.name === process.argv[1]);
-    if (r.tag_name && a) console.log(r.tag_name, a.browser_download_url);
-  });' "$ASSET") || true
+    if (r.tag_name && a) console.log(r.tag_name, process.argv[2] ? a.url : a.browser_download_url);
+  });' "$ASSET" "${TOKEN:+with-key}" <<<"$RELEASE") || true
 [ -n "${TAG:-}" ] || die "Could not read the latest release from GitHub."
 
 CURRENT_TAG=""
@@ -103,6 +146,7 @@ if $SHOW_VERSION; then
     });' || true)"
   if [ -n "$CURRENT_TAG" ]; then log "Installed: $(describe "$CURRENT_TAG")"; else log "Installed: nothing yet"; fi
   log "Running:   ${RUNNING:-not responding on port $PORT}"
+  if [ -n "$TOKEN" ]; then log "GitHub:    read with the key in .env"; else log "GitHub:    read without a key"; fi
   [ "$TAG" = "$CURRENT_TAG" ] && log "This is the latest build." || log "Newer build on GitHub: $TAG (run update.sh to install it)."
   exit 0
 fi
@@ -125,7 +169,8 @@ fi
 
 log "Downloading $TAG${CURRENT_TAG:+ (installed now: $(describe "$CURRENT_TAG"))}"
 TMP="releases/.$TAG.tar.gz"
-curl -fsSL --retry 3 --max-time 600 -o "$TMP" "$URL" || die "Download failed."
+# The API gives the file itself only to whoever asks for it by this name.
+github -fsSL --retry 3 --max-time 600 ${TOKEN:+-H "Accept: application/octet-stream"} -o "$TMP" "$URL" || { rm -f "$TMP"; die "Download failed. Nothing was changed."; }
 rm -rf "releases/$TAG" && mkdir -p "releases/$TAG"
 tar -xzf "$TMP" -C "releases/$TAG" || { rm -rf "releases/$TAG" "$TMP"; die "The downloaded file is damaged."; }
 rm -f "$TMP"
