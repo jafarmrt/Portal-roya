@@ -82,6 +82,14 @@ curl -fsSL https://raw.githubusercontent.com/jafarmrt/Portal-roya/main/deploy/up
 bash /tmp/update.sh
 ```
 
+اگر مخزن در GitHub خصوصی است، اول [کلید فقط‌خواندنی](#کلید-github-برای-مخزن-خصوصی) را بسازید و در `.env` بنویسید. بعد به‌جای خط اول این را بزنید؛ کلید را می‌پرسد و روی صفحه نشان نمی‌دهد:
+
+```bash
+read -rsp 'GitHub key: ' KEY; echo
+curl -fsSL -H "Authorization: Bearer $KEY" -H "Accept: application/vnd.github.raw+json" \
+  https://api.github.com/repos/jafarmrt/Portal-roya/contents/deploy/update.sh -o /tmp/update.sh; unset KEY
+```
+
 این دستور آخرین نسخه را دانلود می‌کند، با PM2 اجرا می‌کند و سلامت آن را بررسی می‌کند. در پایان باید پیام `Done: build-… is running on port 8080` را ببینید. بررسی دستی:
 
 ```bash
@@ -143,6 +151,22 @@ sudo nginx -t && sudo systemctl reload nginx
 ```
 
 شمارهٔ نسخه و بیلد در پاورقی همهٔ صفحه‌های پرتال و در کادر «وضعیت سرور» تنظیمات هم دیده می‌شود؛ با زدن روی آن فهرست تغییرات باز می‌شود.
+
+### کلید GitHub برای مخزن خصوصی
+
+تا وقتی مخزن عمومی است، کلید لازم نیست. اگر مخزن خصوصی باشد، سرور فقط با یک کلید می‌تواند نسخهٔ تازه را بگیرد. بدون کلید پرتال کار می‌کند، ولی به‌روز نمی‌شود.
+
+1. در GitHub با حساب صاحب مخزن: **Settings**، **Developer settings**، **Personal access tokens**، **Fine-grained tokens**، **Generate new token**.
+2. در **Expiration** یک تاریخ پایان انتخاب کنید و همان روز را در تقویم یادداشت کنید. پس از آن به‌روزرسانی می‌ایستد تا کلید تازه‌ای بسازید.
+3. در **Repository access** گزینهٔ **Only select repositories** و فقط `Portal-roya` را انتخاب کنید.
+4. در **Permissions**، **Contents** را اضافه کنید و روی **Read-only** بگذارید. دسترسی دیگری ندهید.
+5. کلید را روی سرور در `/opt/roya-portal/.env` بنویسید. آن را در پیام یا مخزن نگذارید:
+
+```
+PORTAL_GITHUB_TOKEN=<کلید>
+```
+
+آزمایش، بدون به‌روزرسانی: `/opt/roya-portal/current/deploy/update.sh --version`. باید `read with the key in .env` را ببینید. تا مخزن عمومی است، این فقط نشان می‌دهد که کلید معتبر است؛ دسترسی آن به این مخزن پس از خصوصی شدن معلوم می‌شود، پس همان وقت یک بار دیگر آزمایش کنید.
 
 ### به‌روزرسانی خودکار (اختیاری)
 
