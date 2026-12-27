@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { usePortal } from '../context/PortalContext';
 import { useMeetingsSummary } from './meetings/meetingsStore';
 import { ActiveTab } from '../types';
@@ -43,6 +43,13 @@ import { unreadTotal, useSuggestionSummary } from '../lib/suggestionSummary';
 import { tabLabelBadge, tabOn } from '../lib/features';
 import { settingsVisible } from '../../shared/settingsPages';
 import { useHrSection } from './hr/hrSection';
+import { isGroup, MANAGE_GROUP, type MenuPageEntry, shownMenu } from '../../shared/menuLayout';
+import { moduleInfo, type ModuleId } from '../../shared/modules';
+import { groupIcon } from '../lib/menuIcons';
+import { eventInMenu } from '../lib/eventInMenu';
+import { useFittingCount } from '../lib/useFittingCount';
+import { useModules } from '../lib/useModules';
+import { ModuleIcon } from '../moduleIcons';
 
 interface NavigationProps {
   isMobileNavOpen: boolean;
@@ -75,8 +82,6 @@ interface NavSection {
  */
 type NavGroupEntry = { kind: 'group'; id: string; label: string; icon: React.ReactNode; sections: NavSection[]; more?: boolean };
 type NavEntry = { kind: 'item'; item: NavItem } | NavGroupEntry;
-
-const GAP_PX = 4; // gap-1 between the desktop buttons
 
 const desktopButtonClass = (isActive: boolean) =>
   `flex items-center gap-2 px-3 xl:px-3.5 py-2 rounded-xl text-xs font-semibold whitespace-nowrap transition-all ${
@@ -194,45 +199,18 @@ const NavGroup: React.FC<{ entry: NavGroupEntry; activeTab: ActiveTab; onSelect:
   );
 };
 
-/**
- * How many of the leading desktop entries fit on the bar. The bar measures an unseen copy of every button
- * (and of «بیشتر» and the pinned entries after it) and moves what does not fit into «بیشتر», so the
- * page never scrolls sideways, whatever the screen width, the badges or the person's pages.
- */
-function useFittingCount(count: number, signature: string) {
-  const rowRef = useRef<HTMLDivElement>(null);
-  const measureRef = useRef<HTMLDivElement>(null);
-  const [fitting, setFitting] = useState(count);
-  useLayoutEffect(() => {
-    const row = rowRef.current;
-    const measure = measureRef.current;
-    if (!row || !measure) return;
-    const fit = () => {
-      const widths = Array.from(measure.children, (child) => Math.ceil(child.getBoundingClientRect().width));
-      const pinned = widths.slice(count + 1).reduce((sum, width) => sum + GAP_PX + width, 0);
-      const available = row.clientWidth - pinned;
-      const lead = widths.slice(0, count);
-      const all = lead.reduce((sum, width, i) => sum + width + (i > 0 ? GAP_PX : 0), 0);
-      if (all <= available) {
-        setFitting(count);
-        return;
-      }
-      const more = widths[count] + GAP_PX;
-      let used = 0;
-      let n = 0;
-      while (n < count && used + (n > 0 ? GAP_PX : 0) + lead[n] + more <= available) {
-        used += (n > 0 ? GAP_PX : 0) + lead[n];
-        n += 1;
-      }
-      setFitting(n);
-    };
-    fit();
-    const observer = new ResizeObserver(fit);
-    observer.observe(row);
-    observer.observe(measure);
-    return () => observer.disconnect();
-  }, [count, signature]);
-  return { rowRef, measureRef, fitting: Math.min(fitting, count) };
+/** The phone drawer of a published menu: pages that follow one another share a section, and «سامانه‌ها» is always in the first. */
+function drawerSections(entries: { title?: string; items: NavItem[] }[], systems: NavItem) {
+  const sections: { title?: string; items: NavItem[] }[] = [];
+  for (const entry of entries) {
+    const last = sections[sections.length - 1];
+    if (!entry.title && last && !last.title) last.items.push(...entry.items);
+    else sections.push(entry);
+  }
+  const first = sections[0];
+  if (first && !first.title) first.items.splice(1, 0, systems);
+  else sections.unshift({ items: [systems] });
+  return sections;
 }
 
 export const Navigation: React.FC<NavigationProps> = ({ isMobileNavOpen, onCloseMobileNav }) => {
@@ -356,10 +334,10 @@ export const Navigation: React.FC<NavigationProps> = ({ isMobileNavOpen, onClose
         badgeColor: 'bg-amber-400 text-amber-950',
         compact: true
       }];
-  // «رویداد ویژه» (e.g. Yalda night): right after the dashboard while it is on; for those who manage events
-  // with nothing set up yet, at the end of the menu so they can start one.
+  // «رویداد ویژه» (e.g. Yalda night): right after the dashboard while it is on, a draft at the end of the menu.
+  // Once it is over nobody has it here; its results are in «مرکز تنظیمات».
   const eventInfo = specialEvent?.event ?? null;
-  const eventItem: NavItem[] = eventInfo || specialEvent?.canManage
+  const eventItem: NavItem[] = eventInMenu(specialEvent)
     ? [{
         id: 'event',
         label: eventInfo?.title ?? 'رویداد ویژه',
@@ -427,7 +405,19 @@ export const Navigation: React.FC<NavigationProps> = ({ isMobileNavOpen, onClose
   // pages share a drop-down, so every entry fits on one line even for admins.
   const groupOrItem = (id: string, label: string, icon: React.ReactNode, items: NavItem[]): NavEntry[] =>
     items.length === 0 ? [] : items.length === 1 ? [{ kind: 'item', item: items[0] }] : [{ kind: 'group', id, label, icon, sections: [{ items }] }];
-  const desktopEntries: NavEntry[] = [
+  // The menu published in «منوساز» takes the place of the built-in order; what an entry shows stays the same.
+  const offered = useModules();
+  const items = new Map<ModuleId, NavItem>([...shown([dashboard, ...eventItem, newsItem, pollsItem, ...hrItem, documents, guides, ...colleagueItems, training, calendar, ...todosItem, ...tasksItem, ...meetingsItem, ...thanksItem, ...suggestions]), ...adminItems].map((i) => [i.id, i]));
+  // Pages this bar has no entry of its own for.
+  for (const id of ['work', 'desk', 'sales', 'followups'] as const) {
+    if (offered(id)) items.set(id, shown([{ id, label: moduleInfo(id).label, icon: <ModuleIcon id={id} /> }])[0]);
+  }
+  const named = ({ page, name }: MenuPageEntry): NavItem => ({ ...items.get(page)!, ...(name ? { label: name, barLabel: undefined, compact: false } : {}) });
+  const published = appSettings?.menu ? shownMenu(appSettings.menu, (id) => items.has(id)) : null;
+  const publishedEntries: NavEntry[] = (published ?? []).flatMap((e): NavEntry[] => (isGroup(e) ? [{ kind: 'group', id: e.group, label: e.name, icon: groupIcon(e.group, e.pages[0]?.page), sections: [{ items: e.pages.map(named) }] }] : [{ kind: 'item', item: named(e) }]));
+  const lastEntry = published?.at(-1);
+  const managed = lastEntry && isGroup(lastEntry) && lastEntry.group === MANAGE_GROUP ? 1 : 0;
+  const desktopEntries: NavEntry[] = published ? publishedEntries.slice(0, publishedEntries.length - managed) : [
     { kind: 'item', item: dashboard },
     ...shown(eventFirst ? eventItem : []).map((item): NavEntry => ({ kind: 'item', item })),
     { kind: 'item', item: newsItem },
@@ -446,7 +436,7 @@ export const Navigation: React.FC<NavigationProps> = ({ isMobileNavOpen, onClose
     ...shown(eventFirst ? [] : eventItem).map((item): NavEntry => ({ kind: 'item', item })),
   ];
   // «مدیریت» always stays at the end of the bar; what does not fit goes into «بیشتر» just before it.
-  const pinnedEntries = groupOrItem('admin', 'مدیریت', <ShieldCheck className="w-4 h-4" />, adminItems);
+  const pinnedEntries = published ? publishedEntries.slice(publishedEntries.length - managed) : groupOrItem('admin', 'مدیریت', <ShieldCheck className="w-4 h-4" />, adminItems);
   const entryKey = (entry: NavEntry) => (entry.kind === 'item' ? entry.item.id : entry.id);
   const signature = [...desktopEntries, ...pinnedEntries]
     .map((entry) => (entry.kind === 'item' ? `${entry.item.id}:${entry.item.badge ?? ''}` : `${entry.id}:${groupItems(entry).map((i) => `${i.id}${i.badge ?? ''}`).join()}`))
@@ -470,7 +460,7 @@ export const Navigation: React.FC<NavigationProps> = ({ isMobileNavOpen, onClose
   }, []);
 
   // The phone drawer has room for everything, with management pages under their own heading.
-  const mobileSections: { title?: string; items: NavItem[] }[] = [
+  const mobileSections: { title?: string; items: NavItem[] }[] = published ? drawerSections(published.map((e) => (isGroup(e) ? { title: e.name, items: e.pages.map(named) } : { items: [named(e)] })), systems) : [
     { items: shown([dashboard, ...(eventFirst ? eventItem : []), systems, newsItem, pollsItem, documents, guides, ...colleagueItems, training, calendar, ...hrItem, ...todosItem, ...tasksItem, ...meetingsItem, ...thanksItem, ...suggestions, ...(eventFirst ? [] : eventItem)]) },
     ...(adminItems.length > 0 ? [{ title: 'مدیریت', items: adminItems }] : []),
   ];

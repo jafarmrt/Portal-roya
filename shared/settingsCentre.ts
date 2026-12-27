@@ -73,6 +73,7 @@ export const SETTING_FIELDS: readonly SettingField[] = [
   { key: 'portal.sessionDays', page: 'guest', section: 'مدت ورود', label: 'خروج خودکار پس از چند روز استفاده نکردن', hint: 'هر بار که همکار پرتال را باز می‌کند این مدت از نو شروع می‌شود. ورودهای فعلی با همان مدت قبلی می‌مانند تا نوبت تمدیدشان برسد.', keywords: 'مهلت خروج نشست ورود لاگین سشن', kind: 'number', min: 1, max: 365, unit: 'روز' },
 
   // منو، داشبورد و امکانات
+  { key: 'portal.menu', page: 'menu-builder', label: 'منوی پرتال', hint: 'ترتیب، نام، گروه و نمایش گزینه‌ها.', keywords: 'منو ترتیب نام گروه پنهان', kind: 'custom' },
   ...FEATURE_FIELDS,
   { key: 'pilot.roles', page: 'pilot', label: 'سطح‌های دسترسی گروه آزمایشی', keywords: 'پایلوت پیش‌نمایش آزمایش', kind: 'custom' },
   { key: 'pilot.people', page: 'pilot', label: 'همکاران گروه آزمایشی', keywords: 'پایلوت پیش‌نمایش آزمایش', kind: 'people', count: 300 },

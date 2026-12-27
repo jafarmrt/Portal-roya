@@ -1,8 +1,10 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { ChevronDown } from 'lucide-react';
+import { ChevronDown, Ellipsis } from 'lucide-react';
+import { MANAGE_GROUP } from '../../../shared/menuLayout';
 import { usePortal } from '../../context/PortalContext';
 import { useEscapeKey } from '../../lib/useEscapeKey';
-import { isDirect, type MenuGroup, type MenuItem, partsOf, placeOf, useMenu } from '../../lib/useMenu';
+import { useFittingCount } from '../../lib/useFittingCount';
+import { isDirect, isSingle, type MenuGroup, type MenuItem, partsOf, placeOf, useMenu } from '../../lib/useMenu';
 import { CountPill, ItemEnd } from './parts';
 
 const buttonClass = (active: boolean) =>
@@ -11,21 +13,21 @@ const buttonClass = (active: boolean) =>
   }`;
 
 /** A group's face on the bar: its own name, always; the number of «کار من», or a dot for something new. */
-const Face: React.FC<{ group: MenuGroup; count: number }> = ({ group, count }) => {
+const Face: React.FC<{ group: MenuGroup }> = ({ group }) => {
+  const count = group.items.find((i) => i.count)?.count ?? 0;
   const fresh = group.items.some((i) => i.news || i.mark?.tone === 'live');
   return (
     <>
       {group.icon}
       <span>{group.label}</span>
-      {group.id === 'work' ? <CountPill count={count} /> : fresh && <span className="w-2 h-2 rounded-full bg-amber-400" role="img" aria-label="چیز تازه‌ای هست" />}
+      {count > 0 ? <CountPill count={count} /> : fresh && <span className="w-2 h-2 rounded-full bg-amber-400" role="img" aria-label="چیز تازه‌ای هست" />}
     </>
   );
 };
 
 /** One group and the list it opens. Arrow keys move in the list, Escape closes it and returns to the button. */
-const GroupMenu: React.FC<{ group: MenuGroup; count: number; current: MenuItem | null; alignEnd: boolean; onSelect: (item: MenuItem) => void }> = ({
+const GroupMenu: React.FC<{ group: MenuGroup; current: MenuItem | null; alignEnd: boolean; onSelect: (item: MenuItem) => void }> = ({
   group,
-  count,
   current,
   alignEnd,
   onSelect,
@@ -70,7 +72,7 @@ const GroupMenu: React.FC<{ group: MenuGroup; count: number; current: MenuItem |
         aria-current={active ? 'page' : undefined}
         className={buttonClass(active)}
       >
-        <Face group={group} count={count} />
+        <Face group={group} />
         <ChevronDown className={`w-3.5 h-3.5 transition-transform ${open ? 'rotate-180' : ''}`} />
       </button>
       {open && (
@@ -92,9 +94,9 @@ const GroupMenu: React.FC<{ group: MenuGroup; count: number; current: MenuItem |
                     setOpen(false);
                     onSelect(item);
                   }}
-                  aria-current={item === current ? 'page' : undefined}
+                  aria-current={item.key === current?.key ? 'page' : undefined}
                   className={`w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-xs font-semibold transition-colors ${
-                    item === current ? 'bg-brand-soft text-brand-strong' : 'text-ink hover:bg-surface'
+                    item.key === current?.key ? 'bg-brand-soft text-brand-strong' : 'text-ink hover:bg-surface'
                   }`}
                 >
                   {item.icon}
@@ -113,18 +115,27 @@ const GroupMenu: React.FC<{ group: MenuGroup; count: number; current: MenuItem |
 /**
  * The menu of a computer: six fixed groups, and «مدیریت» at the end for those who manage something. The
  * groups never change place or name, so the bar never overflows and colleagues can direct each other; the
- * open page is named at the other end of the bar.
+ * open page is named at the other end of the bar. A menu published in «منوساز» may be longer than the bar:
+ * what does not fit goes into «بیشتر», before «مدیریت».
  */
 export const GroupBar: React.FC = () => {
-  const { activeTab } = usePortal();
-  const { groups, count, open } = useMenu();
-  const here = placeOf(groups, activeTab);
+  const { activeTab, appSettings } = usePortal();
+  const { groups: all, open } = useMenu();
+  const here = placeOf(all, activeTab);
+  const arranged = Boolean(appSettings?.menu);
+  const pinned = arranged && all.at(-1)?.id === MANAGE_GROUP ? all.slice(-1) : [];
+  const lead = all.slice(0, all.length - pinned.length);
+  const { rowRef, measureRef, fitting } = useFittingCount(lead.length, `${arranged}|` + all.map((g) => `${g.id}:${g.label}:${g.items.map((i) => `${i.count ?? ''}${i.news ? 1 : ''}${i.mark?.tone ?? ''}`).join()}`).join('|'));
+  const rest = arranged ? lead.slice(fitting) : [];
+  const more: MenuGroup = { id: 'more', label: 'بیشتر', icon: <Ellipsis className="w-4 h-4" />, items: rest.flatMap((g) => (isSingle(g) || g.id === 'home' ? g.items : g.items.map((i) => ({ ...i, desk: g.label })))) };
+  const groups = [...(rest.length > 0 ? [...lead.slice(0, fitting), more] : lead), ...pinned];
+  const holds = (group: MenuGroup) => (here && (group === here.group || (group.id === 'more' && rest.includes(here.group))) ? here.item : null);
   return (
     <nav className="hidden lg:block bg-brand-deep text-on-brand-muted border-b border-brand-deep shadow-inner relative z-30" aria-label="منوی اصلی">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-        <div className="flex items-center gap-1 xl:gap-2 py-1.5">
+        <div ref={rowRef} className={`relative flex items-center gap-1 py-1.5 ${arranged ? '' : 'xl:gap-2'}`}>
           {groups.map((group) =>
-            isDirect(group) ? (
+            isDirect(group) && group.id !== 'more' ? (
               <button
                 key={group.id}
                 type="button"
@@ -132,16 +143,29 @@ export const GroupBar: React.FC = () => {
                 aria-current={group.items[0] === here?.item ? 'page' : undefined}
                 className={`${buttonClass(group.items[0] === here?.item)} shrink-0`}
               >
-                <Face group={group} count={count} />
+                <Face group={group} />
               </button>
             ) : (
-              <GroupMenu key={group.id} group={group} count={count} current={here?.group === group ? here.item : null} alignEnd={group.id === 'manage'} onSelect={open} />
+              <GroupMenu key={group.id} group={group} current={holds(group)} alignEnd={group.id === MANAGE_GROUP || group.id === 'more'} onSelect={open} />
             ),
           )}
           {here && here.group.items.length > 1 && (
             <p className="hidden xl:block mr-auto min-w-0 truncate text-xs text-on-brand-muted/80">
               {here.group.label} · <span className="font-bold text-white">{here.item.label}</span>
             </p>
+          )}
+          {/* Unseen copies of every button, «بیشتر» and «مدیریت», measured to decide what fits. */}
+          {arranged && (
+            <div aria-hidden="true" inert className="absolute inset-0 overflow-hidden invisible pointer-events-none">
+              <div ref={measureRef} className="flex gap-1 w-max">
+                {[...lead, { ...more, items: [] }, ...pinned].map((g) => (
+                  <span key={g.id} className={buttonClass(false)}>
+                    <Face group={g} />
+                    {!(isDirect(g) && g.id !== 'more') && <ChevronDown className="w-3.5 h-3.5" />}
+                  </span>
+                ))}
+              </div>
+            </div>
           )}
         </div>
       </div>

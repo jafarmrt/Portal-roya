@@ -81,7 +81,7 @@ export const PinnedModal: React.FC<{ chosen: ModuleId[]; onClose: () => void }> 
         groups={groups.map((g) => ({
           id: g.id,
           label: g.label,
-          options: g.items.filter((i) => mayPin(i.id) && !i.focus && !i.href && !(g.id === 'desk' && moduleInfo(i.id).group !== 'desk')).map((i) => ({ id: i.id, label: moduleInfo(i.id).label, icon: i.icon })),
+          options: g.items.filter((i) => mayPin(i.id) && !i.focus && !i.href && !(i.linked && groups.some((o) => o.items.some((x) => x.id === i.id && !x.linked)))).map((i) => ({ id: i.id, label: moduleInfo(i.id).label, icon: i.icon })),
         }))}
         max={PINNED_MAX}
         fullNote="برای افزودن صفحهٔ دیگر، یکی را بردارید."

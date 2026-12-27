@@ -1,5 +1,6 @@
 import type { DeskExtras, DeskSettings } from '../shared/desks';
 import type { HomeLayouts, MyHome } from '../shared/homeCards';
+import type { MenuLayout } from '../shared/menuLayout';
 import type { OffsiteStatus } from '../shared/offsite';
 import type { AboutMe } from '../shared/aboutMe';
 import type { ReactionCount } from '../shared/reactions';
@@ -850,6 +851,8 @@ export interface AppSettings {
   deskExtras: DeskExtras;
   /** The home page of the roles and this person's changes to it (shared/homeCards.ts); null without «داشبورد نقش‌ها». */
   home: { layouts: HomeLayouts; fixed: string[]; rows: number; mine: MyHome } | null;
+  /** The menu published in «منوساز», without what is hidden in it; null = the built-in one. */
+  menu: MenuLayout | null;
   /** The names the administrator gave the suggestion boxes (see boxNames in shared/suggestions.ts). */
   suggestionBoxNames: SuggestionBoxNames;
   /** The administrator's order of the cards for everyone who has not arranged their own ([] = the built-in order). */

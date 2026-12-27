@@ -2,6 +2,8 @@ import React, { useEffect, useState } from 'react';
 import { Megaphone, RotateCcw } from 'lucide-react';
 import { DASHBOARD_LAYOUT, dashboardOrder } from '../../../../shared/dashboard';
 import { type FeatureKey, FEATURE_STATES, type FeatureState, introCardsAllowed } from '../../../../shared/features';
+import { hiddenInMenu, type MenuLayout } from '../../../../shared/menuLayout';
+import { modulesOf } from '../../../../shared/modules';
 import { ADMIN_ROLE_ID } from '../../../../shared/permissions';
 import { cleanCards, DEFAULT_LAYOUTS, EVERYONE, HOME_CARDS, HOME_ROWS, type HomeCardId, LAYOUT_OWNERS, roleLayout } from '../../../../shared/homeCards';
 import { fieldsOf, sameSetting } from '../../../../shared/settingsCentre';
@@ -148,6 +150,8 @@ export const FeaturesPage: React.FC = () => {
   const centre = useCentre();
   const [only, setOnly] = useState<FeatureState | null>(null);
   const fields = fieldsOf('features');
+  const { setActiveTab } = usePortal();
+  const menu = centre.value<MenuLayout | null>('portal.menu');
   const stateOf = (key: string) => centre.value<FeatureState>(key);
   return (
     <Card
@@ -180,6 +184,11 @@ export const FeaturesPage: React.FC = () => {
                 </div>
                 <div className="space-y-1">
                   <FeatureSwitch feature={feature} label={f.label} launchedAt={dates[feature]} />
+                  {menu && stateOf(f.key) !== 'off' && modulesOf(feature).some((id) => id !== 'menu' && hiddenInMenu(menu, id)) && (
+                    <button type="button" onClick={() => setActiveTab('admin', 'menu-builder')} className="block text-xs font-bold text-amber-800 hover:underline">
+                      در منو نیست؛ در «منوساز» جایش را بدهید
+                    </button>
+                  )}
                 </div>
               </li>
             );

@@ -1,7 +1,7 @@
 import React from 'react';
 import { ChevronLeft, ClipboardPlus, LogIn } from 'lucide-react';
 import { usePortal } from '../../context/PortalContext';
-import { type MenuGroup, type MenuItem, partsOf, useMenu } from '../../lib/useMenu';
+import { isSingle, type MenuGroup, type MenuItem, partsOf, useMenu } from '../../lib/useMenu';
 import { moduleInfo } from '../../../shared/modules';
 import { ModuleIcon } from '../../moduleIcons';
 import { Avatar } from '../common/Avatar';
@@ -23,6 +23,17 @@ const Row: React.FC<{ icon: React.ReactNode; label: string; onOpen: () => void; 
   </li>
 );
 
+/** Pages that stand by themselves in a published menu and follow one another make one list. */
+function joined(groups: MenuGroup[]): MenuGroup[] {
+  const lists: MenuGroup[] = [];
+  for (const group of groups) {
+    const last = lists[lists.length - 1];
+    if (isSingle(group) && last && isSingle(last)) last.items = [...last.items, ...group.items];
+    else lists.push({ ...group, ...(isSingle(group) ? { label: 'صفحه‌ها' } : {}) });
+  }
+  return lists;
+}
+
 /**
  * «منو» of a phone: the same groups as the bar of a computer, each under its title, with the person's own
  * card on top. #menu/org is one group alone, behind «سازمان» in the bottom bar.
@@ -35,8 +46,7 @@ export const MenuPage: React.FC = () => {
     .filter((id) => !isGuest && (id !== 'notifications' || Boolean(currentUser)))
     .map((id) => ({ key: id, id, label: moduleInfo(id).label, hint: moduleInfo(id).hint, icon: <ModuleIcon id={id} /> }));
   // «خانه» is on the bottom bar and above every page, so it takes no row here.
-  const shown: { id: string; label: string; items: MenuItem[] }[] = one ? [one] : [...groups
-          .filter((g) => g.id !== 'home')
+  const shown: { id: string; label: string; items: MenuItem[] }[] = one ? [one] : [...joined(groups.filter((g) => g.id !== 'home' && g.id !== 'page-systems'))
           .flatMap((g) => partsOf(g).map((part, i) => ({ id: i === 0 ? g.id : `${g.id}-${i}`, label: part.label ?? g.label, items: part.items }))), ...(apart.length ? [{ id: 'apart', label: 'سامانه‌ها و اعلان‌ها', items: apart }] : [])];
 
   return (
@@ -72,9 +82,9 @@ export const MenuPage: React.FC = () => {
             </h2>
           )}
           <ul className="bg-white border border-line rounded-3xl shadow-xs overflow-hidden divide-y divide-line">
-            {g.id === 'requests' && <Row icon={<ClipboardPlus className="w-4 h-4" />} label="درخواست تازه" onOpen={() => setActiveTab('hr', 'new')} />}
+            {g.id === 'requests' && g.items.some((i) => i.id === 'hr') && <Row icon={<ClipboardPlus className="w-4 h-4" />} label="درخواست تازه" onOpen={() => setActiveTab('hr', 'new')} />}
             {g.items.map((item) => (
-              <Row key={item.key} icon={item.icon} label={g.id === 'requests' ? 'درخواست‌های من و پیگیری' : item.label} onOpen={() => open(item)}>
+              <Row key={item.key} icon={item.icon} label={g.id === 'requests' && item.id === 'hr' && !item.renamed ? 'درخواست‌های من و پیگیری' : item.label} onOpen={() => open(item)}>
                 <ItemEnd item={item} />
               </Row>
             ))}

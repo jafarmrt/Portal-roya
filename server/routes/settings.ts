@@ -21,6 +21,7 @@ import { BUILT_IN_ORG_ROLES, DESKS } from '../../shared/org.js';
 import { mayPin, PINNED_MAX } from '../../shared/modules.js';
 import { dashboardOrder } from '../../shared/dashboard.js';
 import { allLayouts, changedLayouts, cleanCards, DEFAULT_FIXED, EMPTY_HOME, HOME_ROWS, isEmptyHome, isLayoutKey, LAYOUT_OWNERS } from '../../shared/homeCards.js';
+import { cleanLayout, layoutChange, layoutProblem, MENU_GROUPS_MAX, MENU_NAME_MAX, shownMenu } from '../../shared/menuLayout.js';
 import { DEFAULT_KUDOS_EMOJIS, KUDOS_EMOJI_MAX, kudosEmojis } from '../../shared/kudos.js';
 import { toPersianDigits } from '../../shared/jalali.js';
 import { markRecognitionStarts } from '../recognition.js';
@@ -113,6 +114,8 @@ export function publicSettings(row: typeof settings.$inferSelect, viewer: Sessio
     deskExtras: viewer && (features.myWork || features.roleHome) ? allExtras(row.deskExtras) : {},
     // The home page of the person's roles, and their own changes to it.
     home: viewer && features.roleHome ? { layouts: row.homeLayouts ?? {}, fixed: row.homeFixed ?? DEFAULT_FIXED, rows: row.homeRows ?? HOME_ROWS.default, mine: viewer.home ?? EMPTY_HOME } : null,
+    // The menu an administrator published, without what is hidden in it; null = the built-in one.
+    menu: row.menu && { entries: shownMenu(cleanLayout(row.menu), () => true, () => true) },
     // Whether a unit's head sees the tasks handed to their colleagues («واحد من»): written where tasks are handed out.
     unitSeesTasks: Boolean(viewer) && featureState(config, 'myWork') !== 'off' && unitSeesTasks(workSettings(row.myWork)),
     // The morning reminder of «شروع روز», for those who see it and asked for it.
@@ -167,6 +170,9 @@ const deskLinkList = (max: number, full: string) =>
     .max(max, full)
     .transform((links) => [...new Set(links)]);
 
+const menuName = z.string().trim().max(MENU_NAME_MAX, `هر نام در منو حداکثر ${toPersianDigits(MENU_NAME_MAX)} حرف است.`);
+const menuPage = z.object({ page: z.string().max(50), name: menuName.optional(), hidden: z.boolean().optional() });
+
 const updateSchema = z
   .object({
     departments: list,
@@ -214,6 +220,20 @@ const updateSchema = z
       .transform(changedLayouts),
     homeFixed: z.array(z.string().max(50)).max(100).transform(cleanCards),
     homeRows: z.number().int().min(HOME_ROWS.min).max(HOME_ROWS.max),
+    // The menu of «منوساز»; null puts the built-in one back.
+    menu: z
+      .object({
+        entries: z
+          .array(z.union([z.object({ group: z.string().regex(/^[a-z0-9-]{1,40}$/), name: menuName, hidden: z.boolean().optional(), pages: z.array(menuPage).max(100) }), menuPage]))
+          .max(200)
+          .refine((entries) => entries.filter((e) => 'group' in e).length <= MENU_GROUPS_MAX, `منو حداکثر ${toPersianDigits(MENU_GROUPS_MAX)} گروه دارد.`),
+      })
+      .transform((layout) => cleanLayout(layout, true))
+      .superRefine((layout, ctx) => {
+        const problem = layoutProblem(layout);
+        if (problem) ctx.addIssue({ code: 'custom', message: problem });
+      })
+      .nullable(),
     // The administrator's own steps in every new colleague's «هفتهٔ اول من».
     firstWeekSteps: z
       .array(z.string().trim().min(1).max(FIRST_WEEK_EXTRA_LENGTH, `هر مرحله حداکثر ${FIRST_WEEK_EXTRA_LENGTH} حرف است`))
@@ -245,6 +265,7 @@ const SETTING_LABELS: Record<keyof z.infer<typeof updateSchema>, string> = {
   homeLayouts: 'خانهٔ هر نقش',
   homeFixed: 'کارت‌های ثابت خانه',
   homeRows: 'ردیف‌های خانه',
+  menu: 'منوی پرتال',
   firstWeekSteps: 'مرحله‌های «هفتهٔ اول من»',
   sessionDays: 'مدت ورود بدون استفاده',
 };
@@ -266,6 +287,8 @@ export function portalValue(row: SettingsRow, key: keyof typeof SETTING_LABELS):
       return allLayouts(row.homeLayouts);
     case 'homeFixed':
       return row.homeFixed ?? DEFAULT_FIXED;
+    case 'menu':
+      return row.menu && cleanLayout(row.menu);
     case 'homeRows':
       return row.homeRows ?? HOME_ROWS.default;
     case 'suggestionBoxNames':
@@ -308,6 +331,8 @@ function settingChanges(before: SettingsRow, after: SettingsRow, keys: (keyof ty
         .filter((k) => JSON.stringify(old[k]) !== JSON.stringify(fresh[k]))
         .map((k) => LAYOUT_OWNERS.find((o) => o.id === k)?.label ?? 'چیدمان یک نقش')
         .join('، ');
+    } else if (key === 'menu') {
+      detail = layoutChange(before.menu, after.menu);
     } else if (key === 'homeRows') {
       detail = fromTo(String(before.homeRows ?? HOME_ROWS.default), String(after.homeRows ?? HOME_ROWS.default));
     } else if (key === 'kudosEmojis') {
