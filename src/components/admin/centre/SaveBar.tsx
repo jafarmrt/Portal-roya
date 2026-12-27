@@ -15,6 +15,8 @@ export const SaveBar: React.FC<{ onOpen: (key: string) => void }> = ({ onOpen })
   const { changes } = centre;
   if (changes.length === 0) return null;
   const nameOf = (key: string) => settingField(key)?.label ?? (/^(role|orgRole)\./.test(key) ? `${key.startsWith('role.') ? 'سطح' : 'نقش'} «${centre.value<{ name: string }>(key).name}»` : 'تنظیم');
+  // A menu is published, not just saved: everyone has it from then on.
+  const publishes = changes.length === 1 && changes[0] === 'portal.menu';
   const wrong = changes.filter((key) => centre.problem(key));
 
   const finish = async () => {
@@ -39,7 +41,7 @@ export const SaveBar: React.FC<{ onOpen: (key: string) => void }> = ({ onOpen })
     <>
       <div role="region" aria-label="تغییرهای ذخیره‌نشده" className="sticky bottom-20 lg:bottom-4 z-30 flex flex-wrap items-center gap-2 p-3 rounded-2xl bg-white border border-line-strong shadow-xl">
         <div className="flex-1 min-w-40 text-xs">
-          <p className="font-black text-ink">{toPersianDigits(changes.length)} تغییر ذخیره نشده</p>
+          <p className="font-black text-ink">{toPersianDigits(changes.length)} تغییر {publishes ? 'منتشر' : 'ذخیره'} نشده</p>
           {wrong.length > 0 ? (
             <button type="button" onClick={() => onOpen(wrong[0])} className="font-bold text-danger-700 hover:underline text-right">
               «{nameOf(wrong[0])}» را درست کنید
@@ -50,12 +52,12 @@ export const SaveBar: React.FC<{ onOpen: (key: string) => void }> = ({ onOpen })
         </div>
         <button type="button" onClick={centre.revertAll} disabled={busy} className={secondaryButtonClass}>انصراف</button>
         <button type="button" onClick={() => void start()} disabled={busy} className={primaryButtonClass}>
-          <Save className="w-4 h-4" /> {busy ? 'در حال ذخیره...' : 'ذخیره'}
+          <Save className="w-4 h-4" /> {busy ? 'در حال ذخیره...' : publishes ? 'انتشار منو' : 'ذخیره'}
         </button>
       </div>
       {lines && (
         <Modal
-          title="پیش از ذخیره"
+          title={publishes ? 'پیش از انتشار' : 'پیش از ذخیره'}
           subtitle="این تغییرها روی همکاران یا کارهای جاری اثر دارند"
           icon={<AlertTriangle className="w-5 h-5" />}
           size="md"
@@ -63,7 +65,7 @@ export const SaveBar: React.FC<{ onOpen: (key: string) => void }> = ({ onOpen })
           footer={
             <>
               <button type="button" onClick={() => setLines(null)} className={secondaryButtonClass}>انصراف</button>
-              <button type="button" onClick={() => void finish()} className={primaryButtonClass}>ذخیره شود</button>
+              <button type="button" onClick={() => void finish()} className={primaryButtonClass}>{publishes ? 'منتشر شود' : 'ذخیره شود'}</button>
             </>
           }
         >

@@ -2,6 +2,7 @@ import { toPersianDigits } from '../../../lib/jalali';
 import type { KudosEmoji } from '../../../../shared/kudos';
 import type { TemplateItem } from '../../../../shared/onboarding';
 import { validFormat, validOcrLanguages } from '../../../../shared/meetings';
+import { layoutProblem, type MenuLayout } from '../../../../shared/menuLayout';
 import { settingField } from '../../../../shared/settingsCentre';
 import type { ExternalSystem } from '../../../types';
 
@@ -40,6 +41,7 @@ export function problemWith(key: string, value: unknown): string | undefined {
   if (key === 'portal.kudosEmojis' && (value as KudosEmoji[]).some((e) => !e.emoji.trim() || !e.label.trim())) return 'هر ردیف یک ایموجی و یک برچسب می‌خواهد.';
   if (key === 'recruitment.onboardingTemplate' && (value as TemplateItem[]).some((t) => !t.title.trim())) return 'عنوان هر آیتم را بنویسید.';
   if (key === 'systems.systems' && (value as ExternalSystem[]).some((s) => !s.name.trim())) return 'نام هر سامانه را بنویسید.';
+  if (key === 'portal.menu' && value) return layoutProblem(value as MenuLayout) ?? undefined;
   if (key.startsWith('role.') && !(value as { name: string }).name.trim()) return 'نام سطح دسترسی را بنویسید.';
   return undefined;
 }

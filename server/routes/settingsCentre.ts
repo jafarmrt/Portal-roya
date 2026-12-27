@@ -81,6 +81,7 @@ const PORTAL_KEYS = [
   'homeLayouts',
   'homeFixed',
   'homeRows',
+  'menu',
 ] as const;
 
 const SCOPES: Record<SettingsScopeId, Scope> = {
@@ -288,6 +289,7 @@ async function impactOf(key: string, was: unknown, value: unknown): Promise<stri
     }
     case 'portal':
       if (name === 'guestAccess' && !value) return 'از این پس هر کسی باید وارد شود؛ هیچ صفحه‌ای بدون ورود باز نمی‌شود.';
+      if (name === 'menu') return value ? 'منوی همهٔ همکاران و مهمان‌ها با این چیدمان عوض می‌شود. تا انتشار بعدی، منو با هیچ به‌روزرسانی‌ای تغییر نمی‌کند.' : 'چیدمان منوساز برداشته می‌شود و همه به منوی اولیهٔ پرتال برمی‌گردند.';
       if (name === 'guestDirectory' && value) return 'نام، سمت، داخلی و ایمیل همکاران برای هر کس در شبکهٔ شرکت بدون ورود دیده می‌شود.';
       return null;
     case 'recruitment': {
@@ -324,7 +326,8 @@ function historyFilter(viewer: SessionUser): SQL | undefined {
   const scopes = scopesFor(viewer);
   return and(
     isNotNull(auditLog.settingKey),
-    or(...scopes.map((s) => sql`starts_with(${auditLog.settingKey}, ${`${s}.`})`), ...(can(viewer, 'settings.manage') ? [inArray(auditLog.settingKey, RENAMES)] : [])),
+    // Someone whose settings pages keep no values here (events, «سپاس») sees no one's changes.
+    or(sql`false`, ...scopes.map((s) => sql`starts_with(${auditLog.settingKey}, ${`${s}.`})`), ...(can(viewer, 'settings.manage') ? [inArray(auditLog.settingKey, RENAMES)] : [])),
   );
 }
 

@@ -8,6 +8,9 @@ import { usePortal } from '../../../context/PortalContext';
 import { toPersianDigits } from '../../../lib/jalali';
 import { JalaliDateInput } from '../../common/JalaliDateInput';
 import { inputClass, secondaryButtonClass } from '../../common/Modal';
+import { EventArchive } from '../../event/EventArchive';
+import { CreateEventForm } from '../../event/EventSettings';
+import { hasEvent } from '../../event/types';
 import { FeatureSwitch } from './MenuPages';
 import { Card, PageLinks, Setting, SettingFrame, SettingNote } from './parts';
 import { useSetting } from './store';
@@ -150,6 +153,35 @@ export const EmojisPage: React.FC = () => {
 };
 
 /** «سپاس» and «شروع روز» have pages of their own, with their reports beside their rules. */
+/** «رویدادهای ویژه»: where an event is found once it is over and out of everyone's menu, and where the next one starts. */
+export const EventsPage: React.FC = () => {
+  const { specialEvent, featureOn, setActiveTab } = usePortal();
+  if (!featureOn('specialEvents')) {
+    return (
+      <Card title="رویدادهای ویژه">
+        <p className="text-sm text-muted">«رویدادهای ویژه» در «بخش‌های پرتال» خاموش است. نتیجه‌های قبلی پاک نشده‌اند و با روشن کردن آن برمی‌گردند.</p>
+      </Card>
+    );
+  }
+  if (!specialEvent) return null;
+  if (!hasEvent(specialEvent)) return <CreateEventForm />;
+  const { event } = specialEvent;
+  const over = event.realPhase === 'ended';
+  return (
+    <>
+      <Card title={event.title} hint={over ? 'این رویداد تمام شده و لینکش در منوی هیچ‌کس نیست. نتیجه‌ها، جدول‌ها و عکس‌ها از همین‌جا باز می‌شوند.' : `لینک این رویداد تا ${toPersianDigits(event.showUntil)} در منوست و بعد خودش برداشته می‌شود.`}>
+        <PageLinks
+          pages={[
+            { title: over ? 'نتیجه‌ها و صفحهٔ رویداد' : 'صفحهٔ رویداد', hint: 'مسابقه‌ها، جدول‌ها، برنده‌ها، عکس تیم‌ها و تنظیم رویداد', open: () => setActiveTab('event') },
+            { title: 'میز برگزارکننده', hint: 'نتیجه‌ها، نشان‌های پروفایل و اعتراض‌ها', open: () => setActiveTab('event', 'honors') },
+          ]}
+        />
+      </Card>
+      <EventArchive view={specialEvent} />
+    </>
+  );
+};
+
 export const ThanksSettingsPage: React.FC = () => {
   const { can, setActiveTab } = usePortal();
   const pages = [

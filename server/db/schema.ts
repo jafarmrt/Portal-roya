@@ -44,6 +44,7 @@ import type { RecognitionTutorial } from '../../shared/recognitionTutorial.js';
 import type { BatchStatus, Delegation, HrAction, HrFormId, HrSettings, HrStatus, StoredOrgStructure } from '../../shared/hrServices.js';
 import type { DeskExtras, DeskSettings } from '../../shared/desks.js';
 import type { HomeLayouts, MyHome } from '../../shared/homeCards.js';
+import type { MenuLayout } from '../../shared/menuLayout.js';
 import type { WorkSettings } from '../../shared/inbox.js';
 import type { CaseFormDef, CaseRoles, CaseSignature, CaseStatus, CaseValues } from '../../shared/hrCases.js';
 import type { ActionStatus, Approval, Attendance, FileTextSource, FileTextStatus, MeetingKind, MeetingRole, MeetingScreenState, MeetingSettings, MeetingStatus, OwnerKind, Rsvp, SeriesRecurrence } from '../../shared/meetings.js';
@@ -845,6 +846,8 @@ export const settings = pgTable('settings', {
   homeLayouts: jsonb('home_layouts').$type<HomeLayouts>(),
   homeFixed: text('home_fixed').array(),
   homeRows: integer('home_rows'),
+  // «منوساز»: the menu an administrator published (see shared/menuLayout.ts); null = the built-in one.
+  menu: jsonb('menu').$type<MenuLayout>(),
   // The names an administrator gave the suggestion boxes, e.g. { management: { label: 'صندوق مدیرعامل', to: 'مدیرعامل' } }.
   suggestionBoxNames: jsonb('suggestion_box_names').$type<SuggestionBoxNames>().notNull().default({}),
   // The order of the dashboard cards for everyone who has not arranged their own ([] = the built-in order).

@@ -3,6 +3,7 @@ import { usePortal } from '../../context/PortalContext';
 import { LayoutDashboard, ExternalLink, Users, Newspaper, Calendar, LogIn, FileSignature } from 'lucide-react';
 import { useHrSection } from '../hr/hrSection';
 import { toPersianDigits } from '../../lib/jalali';
+import { hiddenInMenu } from '../../../shared/menuLayout';
 import { ActiveTab } from '../../types';
 import { Avatar } from './Avatar';
 
@@ -31,6 +32,9 @@ export const MobileBottomBar: React.FC = () => {
     ...(hrOn ? [{ id: 'hr' as ActiveTab, label: 'اداری', icon: <FileSignature className="w-5 h-5" />, badge: section.waiting }] : []),
     { id: 'news', label: 'اخبار', icon: <Newspaper className="w-5 h-5" /> },
   ];
+  // What was taken out of the menu in «منوساز» is not here either; «سامانه‌ها» is not one of its pages.
+  const menu = appSettings?.menu;
+  const shownButtons = navButtons.filter((b) => !menu || b.id === 'systems' || !hiddenInMenu(menu, b.id));
 
   return (
     <nav
@@ -39,7 +43,7 @@ export const MobileBottomBar: React.FC = () => {
       dir="rtl"
     >
       <div className="flex items-stretch justify-around">
-        {navButtons.map((btn) => {
+        {shownButtons.map((btn) => {
           const isActive = current === btn.id;
           return (
             <button

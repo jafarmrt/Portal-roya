@@ -74,6 +74,7 @@ export const SETTINGS_PAGES = [
   { id: 'access', group: 'access', label: 'جدول دسترسی', hint: 'هر سطح دسترسی چه کاری می‌تواند بکند', keywords: 'نقش سطح دسترسی مجوز اجازه ادمین کاربر', needs: [] },
   { id: 'guest', group: 'access', label: 'مهمان و مدت ورود', hint: 'دیدن پرتال بدون ورود، و اینکه هر ورود چند روز بماند', needs: ['settings.manage'] },
 
+  { id: 'menu-builder', group: 'menu', label: 'منوساز', hint: 'ترتیب، نام، گروه و نمایش گزینه‌های منو، با پیش‌نمایش پیش از انتشار', keywords: 'منو ساز نوار گزینه گروه ترتیب نام پنهان نمایش چیدمان انتشار', needs: ['settings.manage'] },
   { id: 'features', group: 'menu', label: 'بخش‌های پرتال', hint: 'هر بخش روشن، پیش‌نمایش یا خاموش است', needs: ['settings.manage'] },
   { id: 'pilot', group: 'menu', label: 'گروه آزمایشی', hint: 'چه کسانی بخش‌های «پیش‌نمایش» را می‌بینند', needs: ['settings.manage'] },
   { id: 'dashboard', group: 'menu', label: 'کارت‌های داشبورد', hint: 'کارت‌هایی که همه می‌بینند و ترتیب آن‌ها', needs: ['settings.manage'] },
@@ -98,6 +99,7 @@ export const SETTINGS_PAGES = [
   { id: 'boxes', group: 'culture', label: 'صندوق‌های پیشنهاد', hint: 'صندوق‌های انتقادات و پیشنهادات و نام آن‌ها', needs: ['settings.manage'] },
   { id: 'occasions', group: 'culture', label: 'مناسبت‌ها', hint: 'سالگرد تأسیس و هفتهٔ اول همکار تازه', needs: ['settings.manage'] },
   { id: 'emojis', group: 'culture', label: 'ایموجی‌ها', hint: 'ایموجی‌هایی که همکاران آنلاین برای هم می‌فرستند', needs: ['settings.manage'] },
+  { id: 'events', group: 'culture', label: 'رویدادهای ویژه', hint: 'نتیجه‌ها و آرشیو رویدادهای قبلی، و ساختن رویداد تازه', keywords: 'یلدا مسابقه جشن آرشیو نتیجه برنده رویداد نشان', needs: ['events.manage'] },
   { id: 'thanks', group: 'culture', label: 'سپاس و شروع روز', hint: 'قواعد سکه‌ها، ارزش‌ها و پرسش‌های روز', keywords: 'سکه ارزش قدردانی حال‌وهوا پرسش روز', needs: ['recognition.manage', 'mood.manage'] },
 
   { id: 'connections', group: 'connections', label: 'وضعیت اتصال‌ها', hint: 'راهکاران، حساب شبکه، ایمیل، اعلان گوشی و خواندن اسکن', keywords: 'SQL Server LDAP اکتیو دایرکتوری ایمیل SMTP اعلان گوشی OCR آزمایش وصل قطع', needs: ['settings.manage', 'users.manage'] },

@@ -55,6 +55,11 @@ test.describe('«کار من»', () => {
     await expect(page.getByRole('tab', { name: /منتظر من/ })).toHaveAttribute('aria-selected', 'true');
     await page.getByRole('button', { name: `رأی دادن: ${poll.title}` }).or(page.getByRole('listitem').filter({ hasText: poll.title }).getByRole('button').last()).first().click();
     await expect(page).toHaveURL(/#polls/);
+    // The link opens the answer form once the page has loaded; it covers the menu until it is closed.
+    const form = page.getByRole('dialog');
+    await expect(form).toContainText(poll.title);
+    await page.keyboard.press('Escape');
+    await expect(form).toHaveCount(0);
     await mainMenu(page).getByRole('button', { name: /کار من/ }).click();
     await page.getByRole('menuitem', { name: /منتظر من/ }).click();
     await page.getByRole('tab', { name: /درخواست‌های من/ }).click();

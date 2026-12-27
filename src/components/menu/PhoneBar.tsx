@@ -22,13 +22,15 @@ export const PhoneBar: React.FC = () => {
   const org = groups.find((g) => g.id === 'org');
 
   const group = placeOf(groups, activeTab)?.group.id;
-  const here = activeTab === 'menu' ? (focusId === 'org' ? 'org' : 'menu') : group === 'home' || group === 'work' || group === 'requests' || group === 'org' ? group : 'menu';
+  const place = activeTab === 'work' ? 'work' : activeTab === 'hr' ? 'requests' : group;
+  const here = activeTab === 'menu' ? (focusId === 'org' ? 'org' : 'menu') : place === 'home' || (place === 'work' && has('work')) || (place === 'requests' && has('hr')) || place === 'org' ? place : 'menu';
 
   const places: Place[] = [
     { id: 'home', label: 'خانه', icon: <House className="w-5 h-5" />, open: () => setActiveTab('dashboard') },
     ...(has('work') ? [{ id: 'work', label: 'کار من', icon: <ListChecks className="w-5 h-5" />, open: () => setActiveTab('work'), count }] : []),
     ...(has('hr') ? [{ id: 'requests', label: 'درخواست', icon: <CirclePlus className="w-5 h-5" />, open: () => setActiveTab('hr', 'new') }] : []),
-    { id: 'org', label: 'سازمان', icon: <Building className="w-5 h-5" />, open: () => setActiveTab('menu', 'org'), dot: org?.items.some((i) => i.news || i.mark?.tone === 'live') },
+    // Not there once the group was taken away or hidden in «منوساز».
+    ...(org ? [{ id: 'org', label: org.label, icon: <Building className="w-5 h-5" />, open: () => setActiveTab('menu', 'org'), dot: org.items.some((i) => i.news || i.mark?.tone === 'live') }] : []),
     { id: 'menu', label: 'منو', icon: <Menu className="w-5 h-5" />, open: () => setActiveTab('menu') },
     ...(isGuest ? [{ id: 'login', label: 'ورود', icon: <LogIn className="w-5 h-5" />, open: () => requestLogin() }] : []),
   ];

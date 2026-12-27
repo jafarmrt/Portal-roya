@@ -10,8 +10,9 @@ import { useNameOf } from '../../recruitment/parts';
 import { AccessTable } from './AccessTable';
 import { ConnectionsPage, RahkaranPage, SystemsPage } from './ConnectionPages';
 import { CrmSettingsPage } from './CrmPages';
-import { BoxesPage, CategoriesPage, EmojisPage, OccasionsPage, ThanksSettingsPage } from './CulturePages';
+import { BoxesPage, CategoriesPage, EmojisPage, EventsPage, OccasionsPage, ThanksSettingsPage } from './CulturePages';
 import { HistoryPage } from './HistoryPage';
+import { MenuBuilderPage } from './MenuBuilder';
 import { DashboardPage, FeaturesPage, LookPage, PilotPage, WorkLinksPage } from './MenuPages';
 import { ManagedListPage, RolesPage, SubstitutesPage, UnitsPage } from './OrgPages';
 import { FieldCards } from './parts';
@@ -73,6 +74,8 @@ function pageBody(id: SettingsPageId, target: Target | null, onChecked: () => vo
       return <SubstitutesPage />;
     case 'access':
       return <AccessTable />;
+    case 'menu-builder':
+      return <MenuBuilderPage />;
     case 'features':
       return <FeaturesPage />;
     case 'pilot':
@@ -99,6 +102,8 @@ function pageBody(id: SettingsPageId, target: Target | null, onChecked: () => vo
       return <OccasionsPage />;
     case 'emojis':
       return <EmojisPage />;
+    case 'events':
+      return <EventsPage />;
     case 'thanks':
       return <ThanksSettingsPage />;
     case 'connections':
