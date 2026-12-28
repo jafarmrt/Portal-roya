@@ -766,6 +766,8 @@ export const PortalProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         // A mission approved or cancelled comes to the calendar or leaves it.
         if (resource === 'hr' && missionsOnCalendar.current) refreshSoon('calendar');
         if (resource === 'meetings') window.dispatchEvent(new Event(MEETINGS_EVENT));
+        // The person's own meetings are on their calendar too.
+        if (resource === 'meetings') refreshSoon('calendar');
         if (resource in loaders) refreshSoon(resource as Resource);
       } catch {
         // Ignore malformed events.
