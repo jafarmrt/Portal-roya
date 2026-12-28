@@ -43,6 +43,18 @@ for (const info of SETTINGS_PAGES) {
   });
 }
 
+test('a colleague is added to the pilot group, a setting without a default', async ({ page }) => {
+  await page.goto('/#admin/pilot');
+  const people = page.locator(at('pilot.people'));
+  await people.getByRole('combobox').click();
+  await page.getByRole('option', { name: /^مدیر سیستم/ }).click();
+  await expect(people.getByRole('button', { name: 'برداشتن مدیر سیستم' })).toBeVisible();
+  await expect(people.getByText('ذخیره نشده')).toBeVisible();
+  // Not saved: other tests, running at the same time, choose their own pilot group.
+  await people.getByRole('button', { name: 'برگردان' }).click();
+  await expect(people.getByRole('button', { name: 'برداشتن مدیر سیستم' })).toHaveCount(0);
+});
+
 test('the search box opens the setting on its page', async ({ page }) => {
   await page.goto('/#admin/units');
   const box = page.getByLabel('جستجو در تنظیمات');

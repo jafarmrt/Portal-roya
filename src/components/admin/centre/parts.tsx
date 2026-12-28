@@ -44,8 +44,9 @@ export const SettingNote: React.FC<{ settingKey: string }> = ({ settingKey }) =>
   const fallback = centre.defaultOf(settingKey);
   const differs = fallback !== undefined && !sameSetting(centre.value(settingKey), fallback);
   if (!problem && !changed && !differs) return null;
-  // A list or a picture has no short words for its default; the button says enough.
-  const words = field && field.kind !== 'custom' && field.kind !== 'lines' ? settingText(field, fallback, nameOf) : '';
+  // A list or a picture has no short words for its default; the button says enough. A setting without a
+  // default (the pilot group) has nothing to word.
+  const words = differs && field && field.kind !== 'custom' && field.kind !== 'lines' ? settingText(field, fallback, nameOf) : '';
   return (
     <div className="space-y-1 text-xs">
       {problem && <p role="alert" id={`problem-${settingKey}`} className="font-bold text-danger-700">{problem}</p>}
