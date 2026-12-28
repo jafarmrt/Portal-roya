@@ -28,8 +28,11 @@ export interface FeatureInfo {
   intro: string;
   /** The section this part is one switch of (each suggestion box has its own); the section has no switch itself. */
   group?: string;
-  /** Its switch stands with those of the home page in the settings, each of which changes one thing there. */
-  set?: 'home';
+  /**
+   * Its switch stands apart from the parts of the portal in the settings, with others that each change one thing:
+   * those of the home page, or the changes that keep one thing in one place («اصلاحات تازه، یکی‌یکی»).
+   */
+  set?: 'home' | 'steps';
   /** The part whose data it shows: while that is hidden, this shows nothing. */
   needs?: string;
 }
@@ -301,10 +304,33 @@ export const FEATURES = [
     intro:
       'از امروز پیگیری‌هایی که در CRM برای خودتان ثبت کرده‌اید در پرتال هم دیده می‌شود: عقب‌افتاده‌ها، کارهای امروز و سرنخ‌های تازه. برای تغییر یا بستن هر کدام مثل قبل از خود CRM استفاده کنید. مدیرتان فقط تعداد پیگیری‌ها را می‌بیند.',
   },
+  // The changes that keep one thing in one place, each on its own («اصلاحات تازه، یکی‌یکی»). They start switched off.
+  {
+    key: 'homeOnce',
+    label: 'هر برنامه یک جا در صفحهٔ اول',
+    hint: 'جلسه، رویداد و دورهٔ هفتهٔ همکار فقط در کارت «تقویم» می‌آید. کارت کارهای منتظر فقط چیزی را نشان می‌دهد که پاسخ می‌خواهد و بخش «این هفته» را ندارد. کارت دورهٔ پیش‌رو هم دوره‌ای را که همکار در آن ثبت‌نام کرده است تکرار نمی‌کند. روی گوشی، کارت تقویم از اول باز است. اگر کارت تقویم خاموش باشد، «این هفته» سر جایش می‌ماند.',
+    set: 'steps',
+    cards: [],
+    notificationTypes: [],
+    defaultState: 'off',
+    intro: 'از امروز جلسه‌ها، رویدادها و دوره‌های هفتهٔ شما در صفحهٔ اول فقط در کارت «تقویم» است و کارت کارهای منتظر فقط چیزهایی را نشان می‌دهد که پاسخ شما را می‌خواهد.',
+  },
+  {
+    key: 'oneMorning',
+    label: 'یک پیام صبح به‌جای چند اعلان',
+    hint: 'یادآوری‌های روز (موعد کار و یادداشت، جلسه و دورهٔ فردا، بخشنامه، درخواست‌های منتظر تأیید و مانند آن) و خلاصهٔ «کار من» در یک اعلان می‌آیند و هر سطر آن لینک خودش را دارد. یادآوری‌ای که وسط روز پیش بیاید، اگر پیام صبح هنوز خوانده نشده باشد به همان اضافه می‌شود و یادآوری عصر و شب تا صبح می‌ماند. کار تازه، پاسخ دیگران و درخواست تأیید مثل قبل همان لحظه خبر داده می‌شود. ساعتش در تنظیم «کار من» است.',
+    set: 'steps',
+    cards: [],
+    // Never hidden with the switch: what was already gathered in a message stays readable after it is switched off.
+    notificationTypes: [],
+    defaultState: 'off',
+    intro: 'از امروز به‌جای چند اعلان پشت سر هم، هر صبح یک پیام از پرتال می‌گیرید که همهٔ یادآوری‌های آن روز در آن است. روی هر سطر بزنید تا همان چیز باز شود. کار تازه و درخواست تأیید مثل قبل همان لحظه خبر داده می‌شود.',
+  },
   {
     key: 'missionCalendar',
     label: 'مأموریت در تقویم',
     hint: 'مأموریتی که همهٔ تأییدها را گرفته، در تقویم خود همکار و مدیرش می‌آید: فقط مقصد و روزها، بدون مبلغ. مدیر یعنی مدیر مستقیم، و اگر تعیین نشده باشد مدیر واحد. بقیهٔ همکاران چیزی نمی‌بینند.',
+    set: 'steps',
     needs: 'hrServices',
     cards: [],
     notificationTypes: [],
@@ -315,6 +341,7 @@ export const FEATURES = [
     key: 'clashWarnings',
     label: 'هشدار تداخل هنگام دعوت',
     hint: 'هنگام دعوت به جلسه در «صورت‌جلسات» یا ساختن رویداد در تقویم گفته می‌شود چه کسی آن روز در مأموریت است یا آن ساعت جلسهٔ دیگری دارد. نام و موضوع جلسهٔ دیگر گفته نمی‌شود. فقط هشدار است و جلوی دعوت را نمی‌گیرد.',
+    set: 'steps',
     cards: [],
     notificationTypes: [],
     defaultState: 'off',
@@ -325,6 +352,7 @@ export const FEATURES = [
     label: 'ساختن جلسه فقط در «صورت‌جلسات»',
     hint: 'در تقویم نوع «جلسه» از فرم رویداد برداشته می‌شود و دکمهٔ «جلسهٔ تازه» می‌آید که همان جلسه را در «صورت‌جلسات» می‌سازد؛ پس دعوت و اعلام حضور یک جا می‌ماند. جلسه‌های قبلی تقویم همان‌طور می‌مانند. کسی که «صورت‌جلسات» را نمی‌بیند، تغییری نمی‌بیند.',
     needs: 'meetings',
+    set: 'steps',
     cards: [],
     notificationTypes: [],
     defaultState: 'off',
@@ -335,6 +363,7 @@ export const FEATURES = [
     label: 'پروندهٔ خروج',
     hint: 'یک صفحه در «اداری و منابع انسانی» برای خروج هر همکار: تسویه‌حساب، تحویل کار، بستن حساب و جانشین، و نبودن در فهرست راهکاران، کنار هم با وضعیتشان. فرم تازه‌ای نمی‌سازد. فقط منابع انسانی، کارشناس آن و مدیریت کارکنان می‌بینند.',
     needs: 'hrServices',
+    set: 'steps',
     cards: [],
     notificationTypes: [],
     defaultState: 'off',
@@ -454,6 +483,7 @@ export const FEATURES = [
     label: 'فهرست «پرداخت‌ها» برای مالی',
     hint: 'مدیر مالی و مسئول ثبت پرداخت، فهرست‌های مساعده و مساعده و تسویهٔ مأموریت‌ها را در یک زبانهٔ «پرداخت‌ها» می‌بینند: منتظر شما، در راه و پرداخت‌شده با تاریخ و شمارهٔ سند. امروز مأموریت در «کارتابل» و مساعده در «فهرست مساعده» است. صفحهٔ بقیهٔ همکاران عوض نمی‌شود.',
     needs: 'hrServices',
+    set: 'steps',
     cards: [],
     notificationTypes: [],
     defaultState: 'off',
@@ -472,6 +502,8 @@ export const INBOX_CARDS = ['waitingCard', 'unitCard'] as const satisfies readon
 
 /** Whether its switch is one of the steps of the home page. */
 export const isHomeStep = (key: FeatureKey) => featureInfo(key).set === 'home';
+/** Whether it changes one thing in a part that is already there; it starts switched off. */
+export const isChange = (key: FeatureKey) => featureInfo(key).set === 'steps';
 
 /** The switches a section is made of, e.g. the two suggestion boxes; empty for a part with a switch of its own. */
 export const groupMembers = (key: FeatureKey): FeatureKey[] =>
@@ -530,14 +562,22 @@ export function featureState(config: Pick<FeatureConfig, 'states'>, key: Feature
   return config.states[key] ?? (group ? config.states[group] : undefined) ?? defaultState;
 }
 
+/** Whoever a part is shown to or kept from. */
+export interface FeatureViewer {
+  id: string;
+  role: string;
+  /** An administrator looking at the portal as an ordinary colleague: outside the pilot group, however they belong to it. */
+  asColleague?: boolean;
+}
+
 /** The administrator and the pilot group (by role or by name) see parts that are in preview. */
-export function inPilotGroup(config: FeatureConfig, viewer: { id: string; role: string } | null) {
-  if (!viewer) return false;
+export function inPilotGroup(config: FeatureConfig, viewer: FeatureViewer | null) {
+  if (!viewer || viewer.asColleague) return false;
   return viewer.role === ADMIN_ROLE_ID || config.pilotRoles.includes(viewer.role) || config.pilotUserIds.includes(viewer.id);
 }
 
 /** Whether this viewer (null for a guest) sees the part at all. A section is seen while any of its boxes is. */
-export function featureVisible(config: FeatureConfig, key: FeatureKey, viewer: { id: string; role: string } | null): boolean {
+export function featureVisible(config: FeatureConfig, key: FeatureKey, viewer: FeatureViewer | null): boolean {
   const state = featureState(config, key);
   return state === 'on' || (state === 'preview' && inPilotGroup(config, viewer));
 }

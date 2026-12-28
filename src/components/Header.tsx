@@ -25,11 +25,14 @@ import {
   History,
   Settings,
   LayoutGrid,
+  Eye,
   UserPen,
   LogIn,
   MonitorSmartphone
 } from 'lucide-react';
 import { pop } from '../lib/feedback';
+import { viewPortalAs } from '../lib/viewAs';
+import { MorningItems } from './notifications/MorningItems';
 import { plainTitle } from './notifications/notificationList';
 import { AppearanceChoices } from './common/AppearanceChoices';
 
@@ -271,6 +274,8 @@ export const Header: React.FC<HeaderProps> = ({ onToggleMobileNav, isMobileNavOp
                                     onClick={() => {
                                       markNotificationRead(notif.id);
                                       if (notif.linkTab) setActiveTab(notif.linkTab, notif.linkId);
+                                      // A morning message without the summary of «کار من» opens nothing of its own.
+                                      else if (notif.items) setActiveTab('notifications');
                                       setIsNotifOpen(false);
                                     }}
                                     className="cursor-pointer flex-1 text-right"
@@ -281,7 +286,7 @@ export const Header: React.FC<HeaderProps> = ({ onToggleMobileNav, isMobileNavOp
                                       )}
                                       <h4 className="text-xs font-bold text-ink-strong">{plainTitle(notif.title)}</h4>
                                     </div>
-                                    <p className="text-xs text-ink-soft leading-relaxed mb-1">{notif.message}</p>
+                                    {notif.message && <p className="text-xs text-ink-soft leading-relaxed mb-1">{notif.message}</p>}
                                     <span className="text-xs text-faint">{timeAgo(notif.date)}</span>
                                   </button>
                                   <button
@@ -293,6 +298,7 @@ export const Header: React.FC<HeaderProps> = ({ onToggleMobileNav, isMobileNavOp
                                     <Trash2 className="w-3.5 h-3.5" />
                                   </button>
                                 </div>
+                                {notif.items && <MorningItems notification={notif} onOpen={() => setIsNotifOpen(false)} />}
                               </div>
                             ))
                           )}
@@ -336,6 +342,9 @@ export const Header: React.FC<HeaderProps> = ({ onToggleMobileNav, isMobileNavOp
                             <span className="text-xs px-1.5 rounded-full font-bold bg-brand-soft text-brand-strong border border-red-300">
                               {roleName(currentUser.role)}
                             </span>
+                          )}
+                          {currentUser.asColleague && (
+                            <span className="text-xs px-1.5 rounded-full font-bold bg-sky-50 text-sky-900 border border-sky-200">دید همکار</span>
                           )}
                         </div>
                         <div className="text-xs text-muted truncate max-w-[150px]">
@@ -434,6 +443,20 @@ export const Header: React.FC<HeaderProps> = ({ onToggleMobileNav, isMobileNavOp
                             </button>
                           )}
                           
+                          {(isAdmin || currentUser.asColleague) && (
+                            <button
+                              onClick={() => {
+                                setIsUserMenuOpen(false);
+                                void viewPortalAs(isAdmin ? 'colleague' : 'self');
+                              }}
+                              title={isAdmin ? 'بدون بخش‌های «پیش‌نمایش» و بدون دسترسی ادمین، تا وقتی برگردید' : undefined}
+                              className="w-full flex items-center gap-2.5 px-3 py-2 text-xs text-ink hover:bg-surface rounded-xl transition-colors text-right cursor-pointer"
+                            >
+                              <Eye className="w-4 h-4 text-muted" />
+                              <span>{isAdmin ? 'مثل همکار عادی ببین' : 'بازگشت به دید ادمین'}</span>
+                            </button>
+                          )}
+
                           <div className="my-1 border-t border-line"></div>
                           <AppearanceChoices />
                           <div className="my-1 border-t border-line"></div>

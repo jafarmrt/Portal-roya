@@ -416,7 +416,7 @@ export const REFERENCE_MAX = 60;
 
 /** A request waits on its step this many working days before its approvers are reminded. */
 export const REMIND_AFTER_WORKDAYS = 2;
-export const REMIND_HOUR = 9;
+export const REMIND_HOUR = 8;
 
 /** «۱۴۰۵/۰۱۲»: the year and the request's place among that form's requests of the year. */
 export const hrNumber = (year: string, sequence: number) => `${year}/${String(sequence).padStart(3, '0')}`;

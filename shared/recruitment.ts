@@ -166,7 +166,7 @@ export const requestNumber = (year: number | string, sequence: number) => `${yea
 export const requestNumberLabel = (num: string) => toPersianDigits(num);
 
 /** Reminders go out on a working morning from this hour. */
-export const REMIND_HOUR = 9;
+export const REMIND_HOUR = 8;
 
 export const JOB_TITLE_MAX = 120;
 export const TEXT_MAX = 3000;

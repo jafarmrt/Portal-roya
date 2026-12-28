@@ -11,7 +11,8 @@ import { employees, pushSubscriptions, settings } from './db/schema.js';
 import { featureConfig } from './features.js';
 import { ensureSettings } from './settings.js';
 import { featureOfNotification, featureOfTab, featureVisible, type FeatureConfig } from '../shared/features.js';
-import { pushCategoryOf, pushTag, pushUrl } from '../shared/push.js';
+import { type MorningItem, morningBody } from '../shared/morning.js';
+import { pushCategoryOf, pushKinds, pushTag, pushUrl } from '../shared/push.js';
 
 export interface PushMessage {
   title: string;
@@ -186,6 +187,8 @@ export async function deliver(rows: (PushTarget & { userId: string })[], message
 export async function pushToUsers(
   created: { id: number; userId: string }[],
   input: { title: string; message: string; type: string; linkTab?: string | null; linkId?: string | null },
+  /** The reminders of a morning message. */
+  items?: MorningItem[],
 ) {
   try {
     if (created.length === 0) return;
@@ -211,8 +214,10 @@ export async function pushToUsers(
       );
     if (rows.length === 0) return;
     const features = await featureConfig();
-    const targets = rows.filter((r) => wantsPush(features, { id: r.userId, role: r.role, pushMuted: r.pushMuted }, input));
-    await deliver(targets, (userId) => pushMessage(idOf.get(userId) ?? '', input));
+    const kinds = pushKinds(input, items);
+    const targets = rows.filter((r) => kinds.some((kind) => wantsPush(features, { id: r.userId, role: r.role, pushMuted: r.pushMuted }, kind)));
+    const shown = items?.length ? { ...input, message: morningBody(input.message, items) } : input;
+    await deliver(targets, (userId) => pushMessage(idOf.get(userId) ?? '', shown));
   } catch (err) {
     noteError(err instanceof Error ? err.message : String(err));
     console.error('push failed:', err);

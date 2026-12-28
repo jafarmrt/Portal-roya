@@ -1,33 +1,14 @@
 import React, { useState } from 'react';
 import { usePortal } from '../../context/PortalContext';
 import { timeAgo, toPersianDigits } from '../../lib/jalali';
-import {
-  Bell,
-  Briefcase,
-  Sunrise, Target,
-  MessageSquareText,
-  CheckCircle2,
-  Trash2,
-  Cake,
-  CalendarDays,
-  Vote,
-  Newspaper,
-  GraduationCap,
-  User,
-  FileText,
-  ServerCog,
-  Heart,
-  ClipboardList,
-  ListChecks,
-  NotebookPen,
-  Megaphone,
-  Sparkles,
-  HandHeart, FileSignature, ScrollText } from 'lucide-react';
+import { Bell, CheckCircle2, Trash2 } from 'lucide-react';
 import { PageHeader } from '../common/PageHeader';
 import { secondaryButtonClass } from '../common/Modal';
 import { EmptyState, SkeletonRows } from '../common/Placeholder';
-import { groupByDay, plainTitle } from './notificationList';
 import { PushSettingsPanel } from './DevicePush';
+import { MorningItems } from './MorningItems';
+import { NotificationIcon } from './NotificationIcon';
+import { groupByDay, plainTitle } from './notificationList';
 
 export const NotificationsInbox: React.FC = () => {
   const {
@@ -47,55 +28,8 @@ export const NotificationsInbox: React.FC = () => {
   const filteredNotifs = userNotifs.filter(n => {
     if (typeFilter === 'all') return true;
     if (typeFilter === 'unread') return !n.isRead;
-    return n.type === typeFilter;
+    return n.type === typeFilter || Boolean(n.items?.some((i) => i.type === typeFilter));
   });
-
-  const getNotifIcon = (type: string) => {
-    switch (type) {
-      case 'birthday':
-        return <Cake className="w-4 h-4 text-pink-600" />;
-      case 'poll':
-        return <Vote className="w-4 h-4 text-indigo-600" />;
-      case 'training':
-        return <GraduationCap className="w-4 h-4 text-blue-600" />;
-      case 'calendar':
-        return <CalendarDays className="w-4 h-4 text-sky-700" />;
-      case 'welcome':
-        return <User className="w-4 h-4 text-emerald-600" />;
-      case 'document':
-        return <FileText className="w-4 h-4 text-stone-600" />;
-      case 'suggestion':
-        return <MessageSquareText className="w-4 h-4 text-indigo-700" />;
-      case 'kudos':
-        return <Heart className="w-4 h-4 text-rose-600" />;
-      case 'recognition':
-        return <HandHeart className="w-4 h-4 text-amber-600" />;
-      case 'system':
-        return <ServerCog className="w-4 h-4 text-amber-700" />;
-      case 'work':
-        return <ListChecks className="w-4 h-4 text-brand-strong" />;
-      case 'task':
-        return <ClipboardList className="w-4 h-4 text-violet-700" />;
-      case 'recruitment':
-        return <Briefcase className="w-4 h-4 text-brand-strong" />;
-      case 'hr':
-        return <FileSignature className="w-4 h-4 text-emerald-700" />;
-      case 'meeting':
-        return <ScrollText className="w-4 h-4 text-sky-800" />;
-      case 'todo':
-        return <NotebookPen className="w-4 h-4 text-teal-700" />;
-      case 'dayStart':
-        return <Sunrise className="w-4 h-4 text-amber-600" />;
-      case 'sales':
-        return <Target className="w-4 h-4 text-emerald-700" />;
-      case 'notice':
-        return <Megaphone className="w-4 h-4 text-amber-700" />;
-      case 'event':
-        return <Sparkles className="w-4 h-4 text-red-700" />;
-      default:
-        return <Newspaper className="w-4 h-4 text-red-600" />;
-    }
-  };
 
   return (
     <div className="space-y-6">
@@ -230,7 +164,7 @@ export const NotificationsInbox: React.FC = () => {
                     : undefined;
                   return (
                     <li key={notif.id} className={`flex items-start gap-3 p-3 sm:p-4 transition-colors ${notif.isRead ? '' : 'bg-brand-soft/60'}`}>
-                      <div className="w-9 h-9 shrink-0 rounded-xl bg-surface flex items-center justify-center">{getNotifIcon(notif.type)}</div>
+                      <div className="w-9 h-9 shrink-0 rounded-xl bg-surface flex items-center justify-center"><NotificationIcon type={notif.type} /></div>
 
                       <div className="flex-1 min-w-0 space-y-0.5">
                         <div className="flex items-center gap-2">
@@ -238,10 +172,11 @@ export const NotificationsInbox: React.FC = () => {
                           <h3 className={`text-sm min-w-0 ${notif.isRead ? 'font-semibold text-ink-soft' : 'font-bold text-ink'}`}>{plainTitle(notif.title)}</h3>
                           <span className="text-xs text-faint mr-auto shrink-0">{timeAgo(notif.date)}</span>
                         </div>
-                        <p className="text-xs text-muted leading-relaxed">{notif.message}</p>
+                        {notif.message && <p className="text-xs text-muted leading-relaxed">{notif.message}</p>}
+                        {notif.items && <MorningItems notification={notif} detailed />}
                         {open && (
                           <button onClick={open} className="tap-area text-xs font-bold text-brand hover:underline pt-0.5 inline-block">
-                            مشاهده در بخش مربوطه »
+                            {notif.items ? 'باز کردن «کار من» »' : 'مشاهده در بخش مربوطه »'}
                           </button>
                         )}
                       </div>

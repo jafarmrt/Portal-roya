@@ -7,10 +7,12 @@ import {
   clearSession,
   guestAllowed,
   hashPassword,
+  isAdmin,
   issueSession,
   LOCK_MINUTES,
   MAX_FAILED_LOGINS,
   requireAuth,
+  setColleagueView,
   type Employee,
   type SessionUser,
   verifyPassword,
@@ -367,6 +369,7 @@ authRouter.post(
       .set({ lastSeenAt: new Date(), ...(authed === user ? { failedLogins: 0, lockedUntil: null } : {}) })
       .where(eq(employees.id, authed.id));
     issueSession(res, authed);
+    setColleagueView(res, false);
     res.json({ user: serializeMe(await withPermissions(authed)) });
   }),
 );
@@ -386,6 +389,19 @@ authRouter.post(
     // A lost phone must not keep showing their notifications either.
     await forgetPushDevices(user.id);
     clearSession(res);
+    res.json({ success: true });
+  }),
+);
+
+/** «مثل همکار عادی ببین»: an administrator sees the portal as colleagues do, and comes back. */
+authRouter.post(
+  '/auth/view',
+  requireAuth,
+  route(async (req, res) => {
+    const { as } = parse(z.object({ as: z.enum(['colleague', 'self']) }), req.body);
+    const user = currentUser(req);
+    if (as === 'colleague' && !isAdmin(user) && !user.asColleague) throw new HttpError(403, 'این کار فقط با ادمین پرتال است.');
+    setColleagueView(res, as === 'colleague');
     res.json({ success: true });
   }),
 );
