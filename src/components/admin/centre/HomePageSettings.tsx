@@ -4,7 +4,7 @@ import { DASHBOARD_LAYOUT, DASHBOARD_ZONE_LABELS, type DashboardCardKey, dashboa
 import { featureInfo, type FeatureKey, type FeatureState, featureOfCard } from '../../../../shared/features';
 import { cleanCards, DEFAULT_LAYOUTS, EVERYONE, HOME_CARDS, HOME_ROWS, type HomeCardId, LAYOUT_OWNERS, roleLayout } from '../../../../shared/homeCards';
 import { ADMIN_ROLE_ID } from '../../../../shared/permissions';
-import { fieldsOf, sameSetting } from '../../../../shared/settingsCentre';
+import { fieldsOf, isOffered, sameSetting } from '../../../../shared/settingsCentre';
 import { usePortal } from '../../../context/PortalContext';
 import { toPersianDigits } from '../../../lib/jalali';
 import { inputClass, secondaryButtonClass } from '../../common/Modal';
@@ -16,7 +16,8 @@ import { useCentre, useSetting } from './store';
 import { FeatureRows, FeatureSwitch, NameAndHint, SeeAsColleague, useLaunchDates, WaitsFor } from './switches';
 
 // «صفحهٔ اول»: everything that changes the first page of the portal, on one page. The cards and their order, how
-// they work, who tries what is in preview, and the home page of each role, which would take their place.
+// they work, and who tries what is in preview. The home page of each role, which took their place, comes last and only
+// where it was left on or in preview (see `isOffered`).
 
 const fa = toPersianDigits;
 const ROLE_HOME: FeatureKey = 'roleHome';
@@ -253,6 +254,8 @@ const RoleHomes: React.FC = () => {
 export const HomePageSettings: React.FC<{ openRoles?: boolean }> = ({ openRoles = false }) => {
   const dates = useLaunchDates();
   const [open, setOpen] = useState(openRoles);
+  // What is saved decides: the switch stays in sight until «خاموش» is saved.
+  const roleHomeOffered = isOffered(`feature.${ROLE_HOME}`, useCentre().saved<FeatureState>(`feature.${ROLE_HOME}`));
   const ofCards = new Set<FeatureKey>([...Object.values(HOME_STEPS), ROLE_HOME]);
   const switches = fieldsOf('dashboard').flatMap((f) => (f.key.startsWith('feature.') ? [f.key.slice('feature.'.length) as FeatureKey] : []));
   return (
@@ -262,13 +265,17 @@ export const HomePageSettings: React.FC<{ openRoles?: boolean }> = ({ openRoles 
         <FeatureRows features={switches.filter((f) => !ofCards.has(f))} dates={dates} />
       </Card>
       <WhoTries />
-      <Card title="خانهٔ نقش‌ها به‌جای این صفحه" hint="تنها کلیدی که کل صفحهٔ اول را عوض می‌کند: کارت‌های بالا کنار می‌روند و خانه‌ای می‌آید که نقش هر همکار تعیین می‌کند. تا خاموش است، چیدمان نقش‌ها اثری ندارد.">
-        <FeatureRows features={[ROLE_HOME]} dates={dates} />
-        <button type="button" aria-expanded={open} onClick={() => setOpen(!open)} className="flex items-center gap-1.5 text-xs font-bold text-brand hover:underline">
-          <ChevronDown className={`w-4 h-4 transition-transform ${open ? 'rotate-180' : ''}`} /> چیدمان خانهٔ هر نقش
-        </button>
-      </Card>
-      {open && <RoleHomes />}
+      {roleHomeOffered && (
+        <>
+          <Card title="خانهٔ نقش‌ها به‌جای این صفحه" hint="تنها کلیدی که کل صفحهٔ اول را عوض می‌کند: کارت‌های بالا کنار می‌روند و خانه‌ای می‌آید که نقش هر همکار تعیین می‌کند. با کلید تک‌تک کارت‌ها دیگر نیازی به آن نیست؛ خاموش و ذخیره که شود، از این صفحه هم برداشته می‌شود.">
+            <FeatureRows features={[ROLE_HOME]} dates={dates} />
+            <button type="button" aria-expanded={open} onClick={() => setOpen(!open)} className="flex items-center gap-1.5 text-xs font-bold text-brand hover:underline">
+              <ChevronDown className={`w-4 h-4 transition-transform ${open ? 'rotate-180' : ''}`} /> چیدمان خانهٔ هر نقش
+            </button>
+          </Card>
+          {open && <RoleHomes />}
+        </>
+      )}
     </>
   );
 };

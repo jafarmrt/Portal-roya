@@ -8,7 +8,7 @@ import { LINK_DAYS_MAX } from './orgResume.js';
 import { DEFAULT_RAHKARAN_SETTINGS, RAHKARAN_LIMITS } from './rahkaran.js';
 import { CRM_LIMITS, DEFAULT_CRM_SETTINGS } from './crm.js';
 import { DEFAULT_SALES_SETTINGS, MEASURE_LABELS, MEASURES, SALES_LIMITS } from './sales.js';
-import { FEATURE_STATES, FEATURES, isOfHomePage } from './features.js';
+import { FEATURE_STATES, FEATURES, type FeatureState, isOfHomePage } from './features.js';
 import { DEFAULT_KUDOS_EMOJIS } from './kudos.js';
 import { DEFAULT_FIXED, DEFAULT_LAYOUTS, HOME_ROWS } from './homeCards.js';
 import { allBoxNames } from './suggestions.js';
@@ -51,6 +51,15 @@ export type SettingField = FieldBase &
   );
 
 const hours = Array.from({ length: 24 }, (_, h) => ({ id: h, label: `ساعت ${toPersianDigits(h)}` }));
+
+/** The settings of the home page by role («خانهٔ تازه بر اساس نقش»). */
+const OF_ROLE_HOME: readonly string[] = ['feature.roleHome', 'portal.homeLayouts', 'portal.homeFixed', 'portal.homeRows'];
+
+/**
+ * Whether the settings show a field. The cards have a switch each, so the switch that replaces the whole page is not
+ * offered any more: it and its arrangements are shown only where it was left on or in preview, to be switched off.
+ */
+export const isOffered = (key: string, roleHome: FeatureState) => roleHome !== 'off' || !OF_ROLE_HOME.includes(key);
 
 const FEATURE_FIELDS: SettingField[] = FEATURES.filter((f) => f.key !== 'suggestions').map((f) => ({
   key: `feature.${f.key}`,
