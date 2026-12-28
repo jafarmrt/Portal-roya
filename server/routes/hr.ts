@@ -206,7 +206,7 @@ function pathOf(r: PathRow): Shape {
 export const shapeOf = (r: RequestRow): OnItsWay => ({ ...pathOf(r), status: r.status, steps: r.steps, stepIndex: r.stepIndex, signatures: r.signatures });
 
 const defOf = (access: Pick<Access, 'forms'>, r: Pick<RequestRow, 'form' | 'formVersion'>) => access.forms.of(r);
-const currentStep = (access: Pick<Access, 'forms'>, r: RequestRow) => currentDef(access, r);
+export const currentStep = (access: Pick<Access, 'forms'>, r: RequestRow) => currentDef(access, r);
 const inSettlement = (access: Pick<Access, 'forms'>, r: RequestRow, step: CaseStepDef) => isSettlement(defOf(access, r), step.key);
 /** Everyone who holds a step, the parts of one signed by several people included. */
 const whoOf = (step: CaseStepDef) => (step.parts ? step.parts.flatMap((p) => p.who) : step.who);
@@ -218,7 +218,7 @@ const tripOver = (r: Pick<RequestRow, 'data'>, today = toJalali(new Date())) => 
 };
 
 /** Who the request waits on now: the signers of its step, or its requester when it came back for correction. */
-const waitingOn = (access: Engine, r: RequestRow) => engineWaitsOn(access, shapeOf(r));
+export const waitingOn = (access: Engine, r: RequestRow) => engineWaitsOn(access, shapeOf(r));
 
 /** The settlement a mission's colleague reported after the trip, if they have. */
 export const settlementOf = (r: Pick<RequestRow, 'form'> & { data?: RequestRow['data'] }) =>
@@ -229,7 +229,7 @@ const advancePaid = (r: Pick<RequestRow, 'amount'> & { paidAt?: Date | null }) =
 
 /** What finance settles after the trip: the approved costs less the advance received. */
 type MoneyShape = Pick<RequestRow, 'form' | 'amount'> & { data?: RequestRow['data']; paidAt?: Date | null };
-const balanceOf = (r: MoneyShape) => {
+export const balanceOf = (r: MoneyShape) => {
   const settlement = settlementOf(r);
   return settlement ? settlementBalance(settlement.approvedTotal, advancePaid(r)) : null;
 };
@@ -265,7 +265,7 @@ async function actedOn(viewerId: string) {
   return new Set(rows.map((r) => r.id));
 }
 
-const daysSince = (from: Date, now = new Date()) => Math.max(0, Math.floor((now.getTime() - from.getTime()) / 86_400_000));
+export const daysSince = (from: Date, now = new Date()) => Math.max(0, Math.floor((now.getTime() - from.getTime()) / 86_400_000));
 
 /** Who finished a step of a request and on which day, for the tracker of «درخواست‌های من». */
 type StepMarks = Map<string, Map<string, { by: string; at: string }>>;
@@ -327,6 +327,7 @@ export function serialize(r: RequestRow, access: Access, batches: Map<string, Ba
         /** A job of its own (paying, receiving, the trip's report, settling), or an approval. */
         task: s.task ?? null,
         settlement: isSettlement(def, key),
+        finance: atFinance(s),
         setsAmount: s.sets === 'amount',
         hint: s.hint ?? '',
         approveLabel: s.approveLabel ?? '',
@@ -842,6 +843,8 @@ export interface WaitingItem {
   detail: string;
   since: string;
   returned: boolean;
+  /** Finance's part of it: approving, paying or settling money. */
+  payment: boolean;
   /** Whose place the viewer takes, when it is with them only as a substitute. */
   standingFor: string;
   /** An approval with no amount and no personal papers: «کار من» may take it without opening the request. */
@@ -878,6 +881,7 @@ export async function waitingItems(access: Access) {
                     : 'منتظر تأیید شما',
       since: r.stepSince.toISOString(),
       returned: r.status === 'returned',
+      payment: atFinance(step),
       standingFor: step ? names(standsForWhom(access, access.viewer.id, pathOf(r), whoOf(step))) : '',
       plain: step && !step.task && !inSettlement(access, r, step) && r.form === 'mission' && r.amount === 0 && step.decisions.includes('approve') ? { about: tripLine(r) } : null,
     });
@@ -893,6 +897,7 @@ export async function waitingItems(access: Access) {
         detail: b.status === 'finance' ? 'منتظر تأیید شما' : 'منتظر واریز',
         since: b.stepSince.toISOString(),
         returned: false,
+        payment: true,
         standingFor: batchHolders(access, b).includes(access.viewer.id) ? '' : names(batchHolders(access, b).filter((id) => access.substitutes.get(id) === access.viewer.id)),
         plain: null,
       });
@@ -900,6 +905,9 @@ export async function waitingItems(access: Access) {
   }
   return items.sort((a, b) => a.since.localeCompare(b.since));
 }
+
+/** Whether a request's step is finance's: the finance manager's order, the payment or the settlement. */
+export const atFinance = (step: CaseStepDef | undefined | null) => Boolean(step && whoOf(step).some((w) => w === 'finance' || w === 'payment'));
 
 /** «اصفهان، ۱۴۰۵/۱۰/۰۵ تا ۱۴۰۵/۱۰/۰۷: بازدید نمایندگی». */
 export function tripLine(r: { data: unknown }) {
@@ -910,7 +918,7 @@ export function tripLine(r: { data: unknown }) {
 /** Who a list waits on: the finance manager to approve it, then finance to pay it. */
 const batchHolders = (access: Pick<Access, 'org' | 'people'>, b: Pick<BatchRow, 'status'>) =>
   (b.status === 'finance' ? access.org.financeManagerIds : b.status === 'payment' ? access.org.paymentIds : []).filter((id) => access.people.has(id));
-const batchWaitingOn = (access: Pick<Access, 'org' | 'people' | 'substitutes'>, b: Pick<BatchRow, 'status'>) => withSubstitutes(access, batchHolders(access, b));
+export const batchWaitingOn = (access: Pick<Access, 'org' | 'people' | 'substitutes'>, b: Pick<BatchRow, 'status'>) => withSubstitutes(access, batchHolders(access, b));
 
 /** This person's own requests still on their way, for «درخواست‌های من» in «کار من». */
 export async function openRequestsOf(access: Access) {
@@ -982,6 +990,9 @@ hrRouter.get(
       seesLists: seesLists(access),
       approver: approves || access.hrManager || access.financeManager || access.payer || access.headed.length > 0 || access.deputyOf.length > 0 || access.standsFor.length > 0,
       waiting: items.length,
+      /** Finance reads its payments in one list; how many of them wait on this person. */
+      finance: access.financeManager || access.payer,
+      paymentsWaiting: items.filter((i) => 'payment' in i && i.payment).length,
       items: items.slice(0, 20),
       forms: {
         advance: { blocked: switchedOff(access, 'advance') ?? advanceBlocked(access, viewer) ?? (await advanceWaiting(viewer.id)) },

@@ -37,7 +37,7 @@ export const HrFrame: React.FC<{
   onSelect?: (tab: HrTab) => void;
   children: React.ReactNode;
 }> = ({ current, showInbox, myOpen, onSelect, children }) => {
-  const { setActiveTab, appSettings } = usePortal();
+  const { setActiveTab, appSettings, featureOn } = usePortal();
   // On a phone the row scrolls: the open tab is brought into sight.
   const row = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -46,14 +46,15 @@ export const HrFrame: React.FC<{
   }, [current]);
   const { hr: summary, recruitment, hostsRecruitment } = useHrSection();
   if (!summary) return <>{children}</>;
-  const listsWaiting = summary.items.filter((i) => i.kind === 'batch').length;
+  const payments = featureOn('paymentsList') && summary.finance;
+  const listsWaiting = payments ? summary.paymentsWaiting : summary.items.filter((i) => i.kind === 'batch').length;
   const requestsWaiting = summary.waiting - listsWaiting;
   const select = onSelect ?? ((tab: HrTab) => openHrTab(setActiveTab, tab));
   const tabs: { id: HrTab; label: React.ReactNode; show: boolean }[] = [
     { id: 'new', label: 'درخواست تازه', show: true },
     { id: 'mine', label: <>درخواست‌های من <Count n={myOpen ?? summary.mine.length} label="در جریان" quiet /></>, show: true },
     { id: 'inbox', label: <>کارتابل <Count n={requestsWaiting} label="منتظر شما" /></>, show: showInbox ?? (summary.approver || summary.waiting > 0) },
-    { id: 'lists', label: <>فهرست مساعده <Count n={listsWaiting} /></>, show: summary.seesLists },
+    { id: 'lists', label: <>{payments ? 'پرداخت‌ها' : 'فهرست مساعده'} <Count n={listsWaiting} label={payments ? 'منتظر شما' : undefined} /></>, show: summary.seesLists },
     { id: 'recruitment', label: <>جذب و استخدام <Count n={recruitment?.waiting ?? 0} /></>, show: hostsRecruitment },
   ];
 

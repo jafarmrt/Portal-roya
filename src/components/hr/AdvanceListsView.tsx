@@ -413,6 +413,12 @@ export const BatchModal: React.FC<{ id: string; onClose: () => void; onOpenReque
   );
 };
 
+/** For whoever is both HR and finance: the pool, above their payments. */
+export const PoolSection: React.FC = () => {
+  const { data } = useAdvanceLists(true);
+  return data?.canPrepare ? <PoolBox pool={data.pool} nextListDate={data.nextListDate} /> : null;
+};
+
 /** HR's pool of approved advances, closed into a list for finance on the list days. */
 const PoolBox: React.FC<{ pool: HrRequestView[]; nextListDate: string }> = ({ pool, nextListDate }) => {
   const [skipped, setSkipped] = useState<Set<string>>(new Set());

@@ -13,7 +13,8 @@ import { requestTitle, whereItIs } from './parts';
 import { MovedToSettings } from '../admin/centre/MovedToSettings';
 import { HrFormModal } from './HrFormModal';
 import { HrRequestModal } from './HrRequestModal';
-import { AdvanceListsView, BatchModal } from './AdvanceListsView';
+import { AdvanceListsView, BatchModal, PoolSection } from './AdvanceListsView';
+import { PaymentsView } from './PaymentsView';
 import type { CaseFormDef } from '../../../shared/hrCases';
 import type { CaseView } from './cases/caseStore';
 import { CaseFormModal } from './cases/CaseFormModal';
@@ -34,6 +35,9 @@ type InboxView = 'waiting' | 'open' | 'all';
 
 const order = (a: HrRequestView, b: HrRequestView) => Number(b.waitingOnMe) - Number(a.waitingOnMe) || b.createdAt.localeCompare(a.createdAt);
 const onItsWay = (r: HrRequestView) => r.status === 'pending' || r.status === 'returned' || r.status === 'approved';
+
+/** A mission's step that finance holds: ordering, paying or settling its money. */
+const atFinance = (r: HrRequestView) => Boolean(currentOf(r)?.finance);
 
 /** How long a request has waited on the viewer: «امروز», «دیروز», «۳ روز». */
 const waitedLabel = (days: number) => (days <= 0 ? 'امروز' : days === 1 ? 'دیروز' : `${toPersianDigits(days)} روز`);
@@ -298,7 +302,9 @@ const MyRequests: React.FC<{ requests: HrRequestView[]; open: (id: string) => vo
 };
 
 const HrHome: React.FC<{ summary: HrSummary }> = ({ summary }) => {
-  const { focusId, setActiveTab } = usePortal();
+  const { focusId, setActiveTab, featureOn } = usePortal();
+  // Finance reads its lists and missions in one place, and they leave its inbox.
+  const payments = featureOn('paymentsList') && summary.finance;
   const { recruitment, hostsRecruitment } = useHrSection();
   const canRequestStaff = hostsRecruitment && Boolean(recruitment?.canCreate);
   const { data, error } = useHrRequests(true);
@@ -319,7 +325,7 @@ const HrHome: React.FC<{ summary: HrSummary }> = ({ summary }) => {
       ? focusId
       : focusId === 'list' || batchId
       ? 'lists'
-      : summary.waiting > 0 && summary.items.every((i) => i.kind === 'batch') && summary.seesLists
+      : summary.waiting > 0 && (payments ? summary.paymentsWaiting === summary.waiting : summary.items.every((i) => i.kind === 'batch')) && summary.seesLists
         ? 'lists'
         : summary.waiting > 0 && showInbox
           ? 'inbox'
@@ -352,7 +358,11 @@ const HrHome: React.FC<{ summary: HrSummary }> = ({ summary }) => {
           cases={{ summary: managers.summary, onStart: (def) => setCaseForm({ def }) }}
         />
       ) : current === 'lists' ? (
-        <AdvanceListsView openBatch={(id) => setActiveTab('hr', `list-${id}`)} />
+        payments ? (
+          <PaymentsView pool={summary.canPrepareList ? <PoolSection /> : null} open={(kind, id) => setActiveTab('hr', kind === 'list' ? `list-${id}` : id)} />
+        ) : (
+          <AdvanceListsView openBatch={(id) => setActiveTab('hr', `list-${id}`)} />
+        )
       ) : !data ? (
         <p className="text-sm text-muted text-center py-10" role="status">
           {error ? 'فهرست درخواست‌ها دریافت نشد.' : 'در حال دریافت…'}
@@ -360,7 +370,7 @@ const HrHome: React.FC<{ summary: HrSummary }> = ({ summary }) => {
       ) : current === 'inbox' ? (
         <div className="space-y-4">
           <DelegationBar />
-          <Inbox_ requests={requests} open={openRequest} extra={<CaseList cases={managers.cases} mode="inbox" />} />
+          <Inbox_ requests={payments ? requests.filter((r) => !(r.waitingOnMe && atFinance(r))) : requests} open={openRequest} extra={<CaseList cases={managers.cases} mode="inbox" />} />
         </div>
       ) : (
         <MyRequests requests={requests} open={openRequest} onNew={() => setTab('new')} extra={<CaseList cases={managers.cases} mode="mine" />} />

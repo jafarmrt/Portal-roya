@@ -35,6 +35,8 @@ export interface WaitingItem {
   detail: string;
   since: string;
   returned: boolean;
+  /** Finance's part of a request: approving, paying or settling money. */
+  payment?: boolean;
 }
 
 export interface HrSummary {
@@ -45,6 +47,9 @@ export interface HrSummary {
   canBuildForms?: boolean;
   /** Whether the advance lists tab shows (HR and finance). */
   seesLists: boolean;
+  /** The finance manager or whoever records payments, and how many payments wait on them. */
+  finance: boolean;
+  paymentsWaiting: number;
   /** Approvers see the inbox tab even when nothing waits. */
   approver: boolean;
   /** Requests and lists waiting on this person, and its first items. */
@@ -77,6 +82,8 @@ export interface HrStepView {
   task: HrTask | null;
   /** Part of a mission's settlement after the trip. */
   settlement: boolean;
+  /** Finance's step: ordering, paying or settling the money. */
+  finance: boolean;
   /** Its signer may change the amount. */
   setsAmount: boolean;
   hint: string;
@@ -291,6 +298,36 @@ export function useHrDelegations(enabled: boolean) {
 
 export function useAdvanceLists(enabled: boolean) {
   return useHrLive(enabled, () => api.get<AdvanceLists>('/api/hr/advances'));
+}
+
+export interface OpenPayment {
+  kind: 'list' | 'mission';
+  id: string;
+  title: string;
+  detail: string;
+  /** Negative when the colleague gives money back. */
+  amount: number;
+  task: 'approve' | 'pay' | 'settle';
+  waitingOn: NamedPerson[];
+  waitingOnMe: boolean;
+  daysWaiting: number;
+}
+export interface PaidPayment {
+  kind: 'list' | 'mission';
+  id: string;
+  key: string;
+  title: string;
+  detail: string;
+  amount: number;
+  date: string;
+  reference: string;
+}
+
+/** «پرداخت‌ها»: what finance has open, and the paid ones that match a search, newest first. */
+export function usePayments(query: string, limit: number) {
+  const path = `/api/hr/payments?limit=${limit}${query ? `&q=${encodeURIComponent(query)}` : ''}`;
+  const load = useCallback(() => api.get<{ open: OpenPayment[]; paid: PaidPayment[]; paidCount: number }>(path), [path]);
+  return useHrLive(true, load, path);
 }
 
 export function useBatch(id: string | null) {
