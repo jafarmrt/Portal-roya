@@ -20,8 +20,18 @@ const settingsOf = () => {
 };
 
 let token = '';
+let signedInAt = 0;
+/** A session this young has not run out: a refusal is about the account, and signing in again only uses up sessions. */
+const FRESH_MS = 60_000;
 export const forgetCrmSession = () => {
   token = '';
+};
+
+const hashed = (password: string) => createHash('md5').update(password).digest('hex');
+/** What the CRM said, without anything of the sign-in it may have repeated. */
+const said = (message: unknown) => {
+  const { user, password } = settingsOf();
+  return [token, hashed(password), password, user].filter(Boolean).reduce((text, secret) => text.replaceAll(secret, '***'), String(message ?? ''));
 };
 
 type Answer = { status: number; message: string; data: unknown };
@@ -54,27 +64,29 @@ async function send(method: Method, module: CrmModule | null, body: Record<strin
   }
   if (!json || typeof json !== 'object') throw new CrmUnavailableError(`The CRM did not answer with JSON (HTTP ${res.status}).`);
   // The status is in the answer too; the worse of the two counts.
-  return { status: res.ok ? Number(json.status ?? res.status) : res.status, message: String(json.message ?? ''), data: json.data };
+  return { status: res.ok ? Number(json.status ?? res.status) : res.status, message: said(json.message), data: json.data };
 }
 
 const failed = (what: string, a: Answer) => new CrmUnavailableError(`${what}: ${a.message || 'no message'} (${a.status})`);
 
-async function login() {
+/** Starts a session of its own; the methods below do it by themselves when there is none. */
+export async function crmSignIn() {
   const { utype, user, password } = settingsOf();
-  const answer = await send('Login', null, { utype, user_name: user, password: createHash('md5').update(password).digest('hex'), language: 'fa_IR' }, '');
+  const answer = await send('Login', null, { utype, user_name: user, password: hashed(password), language: 'fa_IR' }, '');
   const got = (answer.data as { token?: unknown } | null)?.token;
   if (answer.status !== 200 || typeof got !== 'string' || !got) throw failed('Login failed', answer);
   token = got;
+  signedInAt = Date.now();
 }
 
 /** Signs in when there is no session, or once more when the CRM has ended it. */
 async function ask(method: Exclude<Method, 'Login'>, module: CrmModule, body: Record<string, unknown> | null): Promise<Answer> {
   const had = token !== '';
-  if (!had) await login();
+  if (!had) await crmSignIn();
   let answer = await send(method, module, body, token);
-  if (had && [401, 403].includes(answer.status)) {
+  if (had && Date.now() - signedInAt > FRESH_MS && [401, 403].includes(answer.status)) {
     token = '';
-    await login();
+    await crmSignIn();
     answer = await send(method, module, body, token);
   }
   return answer;
@@ -92,6 +104,12 @@ export async function crmFields(module: CrmModule): Promise<CrmField[]> {
       options: f?.options && typeof f.options === 'object' && !Array.isArray(f.options) ? Object.entries(f.options).filter(([value]) => value !== '').map(([value, label]) => ({ value, label: String(label) })) : [],
     }))
     .filter((f) => FIELD_NAME.test(f.name));
+}
+
+/** Whether the account is let in to a module's records. It asks for one with an empty id, so none ever comes. */
+export async function crmReadable(module: CrmModule): Promise<void> {
+  const answer = await ask('Retrieve', module, { query: `${module.toLowerCase()}.id = ''`, selected_fields: ['id'], select_fields: ['id'], limit: 1, offset: 0 });
+  if (![200, 404].includes(answer.status)) throw failed(`Reading ${module}`, answer);
 }
 
 /** Names of fields go into the CRM's query as they are, so nothing but a plain name is let through. */
