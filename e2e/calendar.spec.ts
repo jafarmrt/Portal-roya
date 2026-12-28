@@ -1,5 +1,5 @@
 import { expect, test, type Browser } from '@playwright/test';
-import { workRow } from './menu';
+import { endOldMenu, withSteps, workRow } from './menu';
 
 const TITLE = 'جلسهٔ هماهنگی فروش';
 
@@ -100,4 +100,18 @@ test.describe('calendar on a phone', () => {
     await expect(page.getByRole('heading', { name: /^این هفته/ })).toBeVisible();
     await expect(page.getByRole('list', { name: 'برنامهٔ هفته' }).locator('[aria-current="date"]')).toContainText('امروز');
   });
+});
+
+test('with meetings made in one place, the calendar sends a new one to «صورت‌جلسات»', async ({ browser }) => {
+  const { context, page } = await asRole(browser, 'admin');
+  await withSteps(page, 'meetings', 'meetingsOnePlace');
+  await page.goto('/#calendar');
+  await page.getByRole('button', { name: 'افزودن رویداد جدید' }).click();
+  const form = page.getByRole('dialog', { name: 'افزودن رویداد جدید به تقویم' });
+  await expect(form.locator('#event-type')).toContainText('رویداد یا همایش سازمانی');
+  await form.getByRole('button', { name: 'انصراف' }).click();
+  await page.getByRole('button', { name: 'جلسهٔ تازه', exact: true }).click();
+  await expect(page.getByRole('dialog', { name: 'جلسهٔ تازه' })).toBeVisible();
+  await endOldMenu(page);
+  await context.close();
 });
