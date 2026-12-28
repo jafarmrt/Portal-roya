@@ -2433,6 +2433,8 @@ export const hrRequests = pgTable(
     /** «سند پرداخت شماره …» and when the payment was recorded. */
     paymentRef: text('payment_ref').notNull().default(''),
     paidAt: timestamp('paid_at', { withTimezone: true }),
+    /** The day the money was paid (Jalali), as finance wrote it; rows of one list may be paid on different days. */
+    paidDate: text('paid_date').notNull().default(''),
     /** The version of the form's path it is on (process_form_versions); none for one sent before its form had versions. */
     formVersion: integer('form_version'),
     /** The signatures so far of a step several people sign. */
@@ -2465,7 +2467,7 @@ export const hrBatches = pgTable('hr_batches', {
   preparedByName: text('prepared_by_name').notNull(),
   stepSince: timestamp('step_since', { withTimezone: true }).notNull().defaultNow(),
   remindedAt: timestamp('reminded_at', { withTimezone: true }),
-  /** The day finance paid it (Jalali) and the payment's reference. */
+  /** The last day finance paid of it (Jalali) and the references of its payments; each row has its own too. */
   paidDate: text('paid_date').notNull().default(''),
   paymentRef: text('payment_ref').notNull().default(''),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
