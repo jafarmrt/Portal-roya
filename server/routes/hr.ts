@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, inArray, isNotNull, isNull, like, or, type SQL, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, gte, inArray, isNotNull, isNull, like, or, type SQL, sql } from 'drizzle-orm';
 import { Router } from 'express';
 import { z } from 'zod';
 import { isValidJalaliDate, jalaliToDate, toJalali, toPersianDigits } from '../../shared/jalali.js';
@@ -25,6 +25,7 @@ import {
   type HrSettings,
   hrSettings,
   type HrStatus,
+  IDENTITY_FORMS,
   type OrgStructure,
   inProbation,
   isListDay,
@@ -47,6 +48,8 @@ import {
   requestSearchText,
   settlementBalance,
   SHORT_MAX,
+  VIEW_VISIT_MINUTES,
+  VIEWS_SHOWN,
 } from '../../shared/hrServices.js';
 import {
   INSURANCE_DEPENDENTS_MAX,
@@ -68,7 +71,7 @@ import { audit } from '../audit.js';
 import { can, type SessionUser } from '../auth.js';
 import { isDayOff } from '../dayWeek.js';
 import { type Db, db } from '../db/index.js';
-import { employees, hrBatches, hrEvents, hrRequests, settings } from '../db/schema.js';
+import { employees, hrBatches, hrEvents, hrRequests, hrRequestViews, settings } from '../db/schema.js';
 import { broadcastChange } from '../events.js';
 import { HttpError, currentUser, newId, parse, route } from '../http.js';
 import { createNotifications } from '../notify.js';
@@ -295,6 +298,30 @@ async function stepMarksOf(ids: string[]): Promise<StepMarks> {
   return marks;
 }
 
+/** The national IDs and the account are read only by opening the request, which is recorded; elsewhere just how many people it is for. */
+const withoutIdentity = (r: RequestRow) =>
+  IDENTITY_FORMS.includes(r.form) ? { dependents: ((r.data as Partial<InsuranceData>).dependents ?? []).map(() => ({})) } : r.data;
+
+/** Records that someone opened a request with national IDs or an account; the people it is for are not recorded. */
+async function recordView(access: Access, r: RequestRow) {
+  if (!IDENTITY_FORMS.includes(r.form) || isMine(access, r)) return;
+  const now = new Date();
+  const { viewer } = access;
+  const [again] = await db
+    .update(hrRequestViews)
+    .set({ lastAt: now })
+    .where(and(eq(hrRequestViews.requestId, r.id), eq(hrRequestViews.viewerId, viewer.id), gte(hrRequestViews.lastAt, new Date(now.getTime() - VIEW_VISIT_MINUTES * 60_000))))
+    .returning({ id: hrRequestViews.id });
+  if (!again) await db.insert(hrRequestViews).values({ requestId: r.id, viewerId: viewer.id, viewerName: fullName(viewer), viewerPosition: viewer.position, viewedAt: now, lastAt: now });
+}
+
+/** Who opened it, latest first: for HR and the administrator only; null for everyone else and for other forms. */
+async function viewsOf(access: Access, r: RequestRow) {
+  if (!IDENTITY_FORMS.includes(r.form) || !access.seesAll || isMine(access, r)) return null;
+  const rows = await db.select().from(hrRequestViews).where(eq(hrRequestViews.requestId, r.id)).orderBy(desc(hrRequestViews.viewedAt), desc(hrRequestViews.id)).limit(VIEWS_SHOWN);
+  return rows.map((v) => ({ id: v.id, name: v.viewerName, position: v.viewerPosition, at: v.viewedAt.toISOString() }));
+}
+
 export function serialize(r: RequestRow, access: Access, batches: Map<string, BatchRow>, now = new Date(), marks?: StepMarks) {
   const def = defOf(access, r);
   const shape = pathOf(r);
@@ -317,7 +344,7 @@ export function serialize(r: RequestRow, access: Access, batches: Map<string, Ba
     subject: { id: r.subjectId, name: r.subjectName, code: r.subjectCode, position: r.subjectPosition },
     department: r.department,
     requestDate: r.requestDate,
-    data: r.data,
+    data: isMine(access, r) ? r.data : withoutIdentity(r),
     requestedAmount: r.requestedAmount,
     amount: r.amount,
     status: r.status,
@@ -1062,6 +1089,8 @@ hrRouter.get(
   route(async (req, res) => {
     const access = await accessOf(currentUser(req));
     const r = await visibleRequest(access, req.params.id);
+    // Written before the answer goes out: nobody reads these without a trace.
+    await recordView(access, r);
     const events = await db
       .select()
       .from(hrEvents)
@@ -1069,6 +1098,8 @@ hrRouter.get(
       .orderBy(asc(hrEvents.createdAt), asc(hrEvents.id));
     res.json({
       ...serialize(r, access, await batchMap([r.batchId])),
+      data: r.data,
+      views: await viewsOf(access, r),
       events: events.map((e) => ({
         id: e.id,
         step: e.step,

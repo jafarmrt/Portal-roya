@@ -2623,6 +2623,25 @@ export const processFiles = pgTable(
   (t) => [index('process_files_case_idx').on(t.caseId)],
 );
 
+/** Who opened a request that carries a national ID or a bank account, and when; shown to HR on the request. */
+export const hrRequestViews = pgTable(
+  'hr_request_views',
+  {
+    id: serial('id').primaryKey(),
+    requestId: text('request_id')
+      .notNull()
+      .references(() => hrRequests.id, { onDelete: 'cascade' }),
+    viewerId: text('viewer_id').references(() => employees.id, { onDelete: 'set null' }),
+    /** The viewer's name and position at the time. */
+    viewerName: text('viewer_name').notNull(),
+    viewerPosition: text('viewer_position').notNull().default(''),
+    viewedAt: timestamp('viewed_at', { withTimezone: true }).notNull().defaultNow(),
+    /** The page reads an open request again on its own; the last time it did, within the same visit. */
+    lastAt: timestamp('last_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index('hr_request_views_request_idx').on(t.requestId, t.viewerId)],
+);
+
 /**
  * The satisfaction rating of a closed request (shared/hrRating.ts), in place of the paper survey F-HR-045:
  * one per request, given by the person it was for. HR reads them together, without the raters' names.

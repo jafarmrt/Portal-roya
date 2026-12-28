@@ -8,6 +8,12 @@ import { JALALI_MONTH_NAMES, toPersianDigits } from './jalali.js';
 
 export type HrFormId = 'advance' | 'mission' | 'insurance';
 export const HR_FORM_IDS: HrFormId[] = ['advance', 'mission', 'insurance'];
+/** Forms that carry national IDs and a bank account: opening one is recorded, and lists leave those out. */
+export const IDENTITY_FORMS: HrFormId[] = ['insurance'];
+/** Reading the same request again within this many minutes is the same visit. */
+export const VIEW_VISIT_MINUTES = 30;
+/** The latest visits a request shows. */
+export const VIEWS_SHOWN = 100;
 export const isHrForm = (value: unknown): value is HrFormId => HR_FORM_IDS.includes(value as HrFormId);
 
 export interface HrFormInfo {
