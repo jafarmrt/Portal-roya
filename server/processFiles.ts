@@ -54,8 +54,8 @@ export async function claimCaseFiles(fields: CaseField[], values: CaseValues, vi
   }
   const fresh = rows.filter((r) => !r.caseId).map((r) => r.id);
   return {
-    bind: async (to: string) => {
-      if (fresh.length) await db.update(processFiles).set({ caseId: to }).where(and(inArray(processFiles.id, fresh), isNull(processFiles.caseId)));
+    bind: async (to: string, on: Pick<typeof db, 'update'>) => {
+      if (fresh.length) await on.update(processFiles).set({ caseId: to }).where(and(inArray(processFiles.id, fresh), isNull(processFiles.caseId)));
     },
   };
 }
