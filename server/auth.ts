@@ -8,10 +8,12 @@ import { employees } from './db/schema.js';
 import { fromCompanyNetwork } from './network.js';
 import { guestSettings } from './settings.js';
 import type { HeldRole } from '../shared/org.js';
-import { ADMIN_ROLE_ID, type Permission } from '../shared/permissions.js';
-import { accessOfPerson } from './roles.js';
+import { ADMIN_ROLE_ID, DEFAULT_ROLE_ID, type Permission } from '../shared/permissions.js';
+import { accessOfPerson, rolePermissions } from './roles.js';
 
 export const SESSION_COOKIE = 'roya_session';
+/** While it says «colleague», an administrator's own requests are answered as an ordinary colleague's. */
+export const VIEW_COOKIE = 'roya_view';
 const BCRYPT_ROUNDS = 12;
 export const MAX_FAILED_LOGINS = 5;
 export const LOCK_MINUTES = 15;
@@ -19,7 +21,12 @@ export const LOCK_MINUTES = 15;
 export type Employee = typeof employees.$inferSelect;
 
 /** The signed-in user together with what they may do and their roles in the organisation today. */
-export type SessionUser = Employee & { permissions: Permission[]; orgRoles: HeldRole[] };
+export type SessionUser = Employee & {
+  permissions: Permission[];
+  orgRoles: HeldRole[];
+  /** An administrator who is looking at the portal as an ordinary colleague; `role` and `permissions` are then a colleague's. */
+  asColleague?: boolean;
+};
 
 export interface AuthedRequest extends Request {
   user?: SessionUser;
@@ -35,6 +42,20 @@ export function isAdmin(user: Pick<Employee, 'role'> | undefined | null) {
 
 export async function withPermissions(user: Employee): Promise<SessionUser> {
   return { ...user, ...(await accessOfPerson(user)) };
+}
+
+/**
+ * The administrator as an ordinary colleague: the same person, with their own work and roles in the organisation,
+ * but without an administrator's access and outside the pilot group. It only ever takes access away.
+ */
+export async function seenAsColleague(user: SessionUser): Promise<SessionUser> {
+  return { ...user, role: DEFAULT_ROLE_ID, permissions: await rolePermissions(DEFAULT_ROLE_ID), asColleague: true };
+}
+
+/** Starts or ends that view on this browser. It ends by itself with the browser or the session. */
+export function setColleagueView(res: Response, on: boolean) {
+  if (on) res.cookie(VIEW_COOKIE, 'colleague', { httpOnly: true, sameSite: 'lax', secure: config.cookieSecure, path: '/' });
+  else res.clearCookie(VIEW_COOKIE, { path: '/' });
 }
 
 /**
@@ -96,6 +117,7 @@ export function issueSession(res: Response, user: Pick<Employee, 'id' | 'session
 
 export function clearSession(res: Response) {
   res.clearCookie(SESSION_COOKIE, { path: '/' });
+  setColleagueView(res, false);
 }
 
 /** "Last seen" is written at most this often per colleague. */
@@ -129,7 +151,8 @@ async function loadUserFromRequest(req: Request, res: Response): Promise<Session
     if ((payload.sv ?? 0) !== user.sessionVersion) return null;
     if (payload.iat && Date.now() - payload.iat * 1000 > RENEW_AFTER_MS && !res.headersSent) issueSession(res, user);
     await markSeen(user);
-    return await withPermissions(user);
+    const session = await withPermissions(user);
+    return isAdmin(user) && req.cookies?.[VIEW_COOKIE] === 'colleague' ? await seenAsColleague(session) : session;
   } catch {
     return null;
   }

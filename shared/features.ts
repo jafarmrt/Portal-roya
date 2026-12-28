@@ -28,8 +28,11 @@ export interface FeatureInfo {
   intro: string;
   /** The section this part is one switch of (each suggestion box has its own); the section has no switch itself. */
   group?: string;
-  /** Its switch stands with those of the home page in the settings, each of which changes one thing there. */
-  set?: 'home';
+  /**
+   * Its switch stands apart from the parts of the portal in the settings, with others that each change one thing:
+   * those of the home page, or the changes that keep one thing in one place («اصلاحات تازه، یکی‌یکی»).
+   */
+  set?: 'home' | 'steps';
   /** The part whose data it shows: while that is hidden, this shows nothing. */
   needs?: string;
 }
@@ -423,6 +426,8 @@ export const INBOX_CARDS = ['waitingCard', 'unitCard'] as const satisfies readon
 
 /** Whether its switch is one of the steps of the home page. */
 export const isHomeStep = (key: FeatureKey) => featureInfo(key).set === 'home';
+/** Whether it changes one thing in a part that is already there; it starts switched off. */
+export const isChange = (key: FeatureKey) => featureInfo(key).set === 'steps';
 
 /** The switches a section is made of, e.g. the two suggestion boxes; empty for a part with a switch of its own. */
 export const groupMembers = (key: FeatureKey): FeatureKey[] =>
@@ -481,14 +486,22 @@ export function featureState(config: Pick<FeatureConfig, 'states'>, key: Feature
   return config.states[key] ?? (group ? config.states[group] : undefined) ?? defaultState;
 }
 
+/** Whoever a part is shown to or kept from. */
+export interface FeatureViewer {
+  id: string;
+  role: string;
+  /** An administrator looking at the portal as an ordinary colleague: outside the pilot group, however they belong to it. */
+  asColleague?: boolean;
+}
+
 /** The administrator and the pilot group (by role or by name) see parts that are in preview. */
-export function inPilotGroup(config: FeatureConfig, viewer: { id: string; role: string } | null) {
-  if (!viewer) return false;
+export function inPilotGroup(config: FeatureConfig, viewer: FeatureViewer | null) {
+  if (!viewer || viewer.asColleague) return false;
   return viewer.role === ADMIN_ROLE_ID || config.pilotRoles.includes(viewer.role) || config.pilotUserIds.includes(viewer.id);
 }
 
 /** Whether this viewer (null for a guest) sees the part at all. A section is seen while any of its boxes is. */
-export function featureVisible(config: FeatureConfig, key: FeatureKey, viewer: { id: string; role: string } | null): boolean {
+export function featureVisible(config: FeatureConfig, key: FeatureKey, viewer: FeatureViewer | null): boolean {
   const state = featureState(config, key);
   return state === 'on' || (state === 'preview' && inPilotGroup(config, viewer));
 }

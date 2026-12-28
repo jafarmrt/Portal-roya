@@ -25,11 +25,13 @@ import {
   History,
   Settings,
   LayoutGrid,
+  Eye,
   UserPen,
   LogIn,
   MonitorSmartphone
 } from 'lucide-react';
 import { pop } from '../lib/feedback';
+import { viewPortalAs } from '../lib/viewAs';
 import { plainTitle } from './notifications/notificationList';
 import { AppearanceChoices } from './common/AppearanceChoices';
 
@@ -337,6 +339,9 @@ export const Header: React.FC<HeaderProps> = ({ onToggleMobileNav, isMobileNavOp
                               {roleName(currentUser.role)}
                             </span>
                           )}
+                          {currentUser.asColleague && (
+                            <span className="text-xs px-1.5 rounded-full font-bold bg-sky-50 text-sky-900 border border-sky-200">دید همکار</span>
+                          )}
                         </div>
                         <div className="text-xs text-muted truncate max-w-[150px]">
                           {[currentUser.position, currentUser.department].filter(Boolean).join(' · ')}
@@ -434,6 +439,20 @@ export const Header: React.FC<HeaderProps> = ({ onToggleMobileNav, isMobileNavOp
                             </button>
                           )}
                           
+                          {(isAdmin || currentUser.asColleague) && (
+                            <button
+                              onClick={() => {
+                                setIsUserMenuOpen(false);
+                                void viewPortalAs(isAdmin ? 'colleague' : 'self');
+                              }}
+                              title={isAdmin ? 'بدون بخش‌های «پیش‌نمایش» و بدون دسترسی ادمین، تا وقتی برگردید' : undefined}
+                              className="w-full flex items-center gap-2.5 px-3 py-2 text-xs text-ink hover:bg-surface rounded-xl transition-colors text-right cursor-pointer"
+                            >
+                              <Eye className="w-4 h-4 text-muted" />
+                              <span>{isAdmin ? 'مثل همکار عادی ببین' : 'بازگشت به دید ادمین'}</span>
+                            </button>
+                          )}
+
                           <div className="my-1 border-t border-line"></div>
                           <AppearanceChoices />
                           <div className="my-1 border-t border-line"></div>

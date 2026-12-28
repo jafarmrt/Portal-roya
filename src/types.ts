@@ -108,6 +108,8 @@ export interface CurrentUser extends UserProfile {
   permissions: Permission[];
   /** Their roles today, the main one first (shared/org.ts). */
   orgRoles: HeldRole[];
+  /** An administrator who is looking at the portal as an ordinary colleague (src/lib/viewAs.ts). */
+  asColleague: boolean;
 }
 
 export type PollQuestionType = 'single' | 'multiple' | 'rating' | 'text';

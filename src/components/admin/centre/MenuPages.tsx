@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
-import { Megaphone, RotateCcw } from 'lucide-react';
+import { Eye, Megaphone, RotateCcw } from 'lucide-react';
 import { DASHBOARD_LAYOUT, dashboardOrder, HOME_STEPS, isHomeStepCard } from '../../../../shared/dashboard';
-import { featureInfo, type FeatureKey, FEATURE_STATES, type FeatureState, introCardsAllowed, isFeatureKey, isHomeStep } from '../../../../shared/features';
+import { featureInfo, type FeatureKey, FEATURE_STATES, type FeatureState, introCardsAllowed, isChange, isFeatureKey, isHomeStep } from '../../../../shared/features';
 import { hiddenInMenu, type MenuLayout } from '../../../../shared/menuLayout';
 import { modulesOf } from '../../../../shared/modules';
 import { ADMIN_ROLE_ID } from '../../../../shared/permissions';
@@ -11,6 +11,7 @@ import { usePortal } from '../../../context/PortalContext';
 import { api } from '../../../lib/api';
 import { featureOn, tabOn } from '../../../lib/features';
 import { formatDate } from '../../../lib/jalali';
+import { viewPortalAs } from '../../../lib/viewAs';
 import { FileUpload, IMAGE_ACCEPT } from '../../common/FileUpload';
 import { inputClass, Modal, primaryButtonClass, secondaryButtonClass } from '../../common/Modal';
 import { DASHBOARD_CARDS } from '../../dashboard/dashboardCards';
@@ -146,6 +147,20 @@ export const FeatureSwitch: React.FC<{ feature: FeatureKey; label: string; launc
   );
 };
 
+/** An administrator is always in the pilot group; this shows them the portal everyone else has. */
+const SeeAsColleague: React.FC = () => {
+  const { isAdmin } = usePortal();
+  if (!isAdmin) return null;
+  return (
+    <div className="flex flex-wrap items-center justify-between gap-2 p-3 rounded-xl bg-surface text-xs text-ink-soft">
+      <span className="leading-relaxed">شما همیشه بخش‌های «پیش‌نمایش» را می‌بینید، پس پرتال شما با پرتال همکاران فرق دارد.</span>
+      <button type="button" onClick={() => void viewPortalAs('colleague')} className={`${secondaryButtonClass} inline-flex items-center gap-1.5`}>
+        <Eye className="w-4 h-4" /> مثل همکار عادی ببین
+      </button>
+    </div>
+  );
+};
+
 /** «بخش‌های پرتال»: each part off, in preview for the pilot group, or on for everyone. */
 export const FeaturesPage: React.FC = () => {
   const dates = useLaunchDates();
@@ -190,7 +205,8 @@ export const FeaturesPage: React.FC = () => {
       ))}
     </ul>
   );
-  const parts = wanted.filter((f) => !isHomeStep(f.feature));
+  const parts = wanted.filter((f) => !isHomeStep(f.feature) && !isChange(f.feature));
+  const changes = wanted.filter((f) => isChange(f.feature));
   const steps = wanted.filter((f) => isHomeStep(f.feature));
   return (
     <>
@@ -205,8 +221,17 @@ export const FeaturesPage: React.FC = () => {
           ))}
         </div>
         <p className="text-xs text-muted">{FEATURE_STATES.map((s) => `${s.label}: ${STATE_HINTS[s.id]}`).join(' ')}</p>
+        <SeeAsColleague />
         {rows(parts)}
       </Card>
+      {changes.length > 0 && (
+        <Card
+          title="اصلاحات تازه، یکی‌یکی"
+          hint="هر کلید یک چیز را در بخشی که از قبل هست عوض می‌کند: چیزی که در چند جا بود یک جا می‌آید، یا کاری که رها می‌شد دنبال می‌شود. همه خاموش شروع می‌شوند."
+        >
+          {rows(changes)}
+        </Card>
+      )}
       {steps.length > 0 && (
         <Card
           title="صفحهٔ اول، قدم به قدم"
@@ -225,6 +250,7 @@ export const PilotPage: React.FC = () => {
   const { value: chosen, set } = useSetting<string[]>('pilot.roles');
   return (
     <Card title="گروه آزمایشی" hint="بخش‌های «پیش‌نمایش» را ادمین و این افراد می‌بینند. ادمین همیشه در این گروه است.">
+      <SeeAsColleague />
       <SettingFrame settingKey="pilot.roles" label="همهٔ همکارانِ این سطح‌های دسترسی">
         <div className="flex flex-wrap gap-1.5">
           {roles.filter((r) => r.id !== ADMIN_ROLE_ID).map((r) => (
