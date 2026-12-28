@@ -68,4 +68,38 @@ test.describe('managers’ forms', () => {
     await opened.getByRole('button', { name: 'برنامه‌ریزی شد' }).click();
     await expect(opened.getByText('آموزش برنامه‌ریزی شد.')).toBeVisible();
   });
+
+  test('a leaving file: the clearance is sent from it and shows where it stands', async ({ page }) => {
+    const r = page.request;
+    const me = ((await (await r.get('/api/auth/me')).json()) as { user: { id: string } }).user.id;
+    const one = [me];
+    expect((await r.put('/api/settings/features/leavingFile', { data: { state: 'preview' } })).ok()).toBe(true);
+    expect((await r.put('/api/hr/cases/settings', { data: { treasuryIds: one, warehouseIds: one, itIds: one, assetsIds: one, psychologistIds: [], committeeIds: one } })).ok()).toBe(true);
+    const people = (await (await r.get('/api/employees')).json()) as { id: string; isActive: boolean; firstName: string; lastName: string; department: string }[];
+    const leaver = people.find((p) => p.isActive && p.id !== me)!;
+    const name = `${leaver.firstName} ${leaver.lastName}`;
+    expect((await r.put(`/api/department_pages/${encodeURIComponent(leaver.department)}`, { data: { headId: me, about: '' } })).ok()).toBe(true);
+    const { org } = (await (await r.get('/api/hr/settings')).json()) as { org: Record<string, unknown> };
+    expect((await r.put('/api/hr/settings', { data: { org: { ...org, financeManagerIds: one, paymentIds: one, ceoIds: one } } })).ok()).toBe(true);
+    const sent = await r.post('/api/hr/cases', { data: { form: 'exit', subjectId: leaver.id, data: { jobTitle: 'کارشناس', lastDay: '1405/12/01' } } });
+    const { id } = (await sent.json()) as { id: string };
+
+    await page.goto('/#hr');
+    await page.getByRole('button', { name: 'خروج همکاران' }).click();
+    await page.getByRole('button', { name: new RegExp(name) }).click();
+    await expect(page.getByRole('heading', { name: `پروندهٔ خروج ${name}` })).toBeVisible();
+    if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/leaving.png`, fullPage: true });
+    await page.getByRole('region', { name: 'تحویل کار' }).getByRole('button', { name: 'فرستادن تحویل کار' }).click();
+    const form = page.getByRole('dialog', { name: 'تحویل کار' });
+    await expect(form.getByText(name)).toBeVisible();
+    await form.getByRole('button', { name: 'انصراف' }).click();
+    await page.getByRole('region', { name: 'تسویه‌حساب' }).getByRole('button', { name: 'دیدن فرم' }).click();
+    await page.getByRole('dialog').getByRole('button', { name: 'بستن' }).last().click();
+    await page.getByRole('button', { name: 'همهٔ پرونده‌ها' }).click();
+    await expect(page.getByRole('button', { name: new RegExp(name) })).toBeVisible();
+    if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/leaving-list.png`, fullPage: true });
+    // The colleague stays: the other tests use them.
+    expect((await r.post(`/api/hr/cases/${id}/cancel`, { data: { comment: 'آزمایش' } })).ok()).toBe(true);
+    await expect(page.getByText('پروندهٔ خروج بازی نیست.')).toBeVisible();
+  });
 });

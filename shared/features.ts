@@ -358,6 +358,17 @@ export const FEATURES = [
     defaultState: 'off',
     intro: 'از امروز جلسه‌ها فقط در «صورت‌جلسات» ساخته می‌شوند. دکمهٔ «جلسهٔ تازه» در تقویم شما را به همان‌جا می‌برد و جلسه پس از دعوت به تقویم حاضران می‌آید.',
   },
+  {
+    key: 'leavingFile',
+    label: 'پروندهٔ خروج',
+    hint: 'یک صفحه در «اداری و منابع انسانی» برای خروج هر همکار: تسویه‌حساب، تحویل کار، بستن حساب و جانشین، و نبودن در فهرست راهکاران، کنار هم با وضعیتشان. فرم تازه‌ای نمی‌سازد. فقط منابع انسانی، کارشناس آن و مدیریت کارکنان می‌بینند.',
+    needs: 'hrServices',
+    set: 'steps',
+    cards: [],
+    notificationTypes: [],
+    defaultState: 'off',
+    intro: 'از امروز منابع انسانی همهٔ کارهای خروج یک همکار را در یک صفحه دنبال می‌کند.',
+  },
   // The home page changes one step at a time: each switch from here on adds one thing to the dashboard everyone
   // knows and moves nothing else on it (shared/dashboard.ts, `HOME_STEPS`). All of them start switched off.
   {

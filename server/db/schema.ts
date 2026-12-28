@@ -2644,6 +2644,17 @@ export const hrRatings = pgTable(
   (t) => [index('hr_ratings_form_idx').on(t.form)],
 );
 
+/** «پروندهٔ خروج» of a colleague, closed by HR (shared/leaving.ts); the file itself is put together when it is read. */
+export const leavingClosed = pgTable('leaving_closed', {
+  employeeId: text('employee_id')
+    .primaryKey()
+    .references(() => employees.id, { onDelete: 'cascade' }),
+  closedAt: timestamp('closed_at', { withTimezone: true }).notNull().defaultNow(),
+  closedById: text('closed_by_id').references(() => employees.id, { onDelete: 'set null' }),
+  closedByName: text('closed_by_name').notNull(),
+  note: text('note').notNull().default(''),
+});
+
 /** A file kept with a meeting: the signed scan of its minutes, a presentation, a photo. */
 export interface MeetingFile {
   name: string;

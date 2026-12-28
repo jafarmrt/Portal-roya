@@ -1,10 +1,11 @@
 import React, { useState } from 'react';
 import toast from 'react-hot-toast';
-import { AlertTriangle, Link2Off, UserCheck, UserX } from 'lucide-react';
+import { AlertTriangle, DoorOpen, Link2Off, UserCheck, UserX } from 'lucide-react';
 import type { RahkaranHold } from '../../../shared/rahkaran';
 import { api, errorMessage } from '../../lib/api';
 import { formatDateTime, toPersianDigits } from '../../lib/jalali';
 import { secondaryButtonClass } from '../common/Modal';
+import { featureOn } from '../../lib/features';
 import { usePortal } from '../../context/PortalContext';
 import { DeactivateModal } from './OpenWorkPanel';
 import type { RahkaranStatus } from './RahkaranModal';
@@ -43,9 +44,11 @@ export const MissingColleagues: React.FC<{
   status: RahkaranStatus;
   onChange: (status: RahkaranStatus) => void;
   onUnlink: (employeeId: string) => void;
+  onLeave: () => void;
   busyId: string | null;
-}> = ({ status, onChange, onUnlink, busyId }) => {
-  const { employees } = usePortal();
+}> = ({ status, onChange, onUnlink, onLeave, busyId }) => {
+  const { employees, appSettings, setActiveTab } = usePortal();
+  const hasFile = (m: Missing) => featureOn(appSettings, 'leavingFile') && !['admin', 'kept', 'anew'].includes(m.outlook);
   const [savingId, setSavingId] = useState<string | null>(null);
   const [leavingId, setLeavingId] = useState<string | null>(null);
   const leaving = employees.find((e) => e.id === leavingId);
@@ -90,6 +93,17 @@ export const MissingColleagues: React.FC<{
                 <p className="text-xs text-ink-soft">{outlookText(m)}</p>
               </div>
               <div className="flex flex-wrap gap-1.5">
+                {hasFile(m) && (
+                  <button
+                    onClick={() => {
+                      onLeave();
+                      setActiveTab('hr', `leaving-${m.id}`);
+                    }}
+                    className={smallButton}
+                  >
+                    <DoorOpen className="w-3.5 h-3.5" /> پروندهٔ خروج
+                  </button>
+                )}
                 {(m.outlook === 'leaving' || m.outlook === 'waiting') && (
                   <button onClick={() => keep(m.id, true)} disabled={busy} className={smallButton}>
                     <UserCheck className="w-3.5 h-3.5" /> فعال بماند

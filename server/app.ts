@@ -39,6 +39,7 @@ import { hrRouter } from './routes/hr.js';
 import { hrCasesRouter } from './routes/hrCases.js';
 import { processFormsRouter } from './routes/processForms.js';
 import { hrPaymentsRouter } from './routes/hrPayments.js';
+import { leavingRouter } from './routes/leaving.js';
 import { hrRatingsRouter } from './routes/hrRatings.js';
 import { orgChartRouter } from './routes/orgChart.js';
 import { candidatesRouter } from './routes/candidates.js';
@@ -145,6 +146,7 @@ export function createApp() {
   api.use(hrRouter);
   api.use(hrCasesRouter);
   api.use(processFormsRouter);
+  api.use(leavingRouter);
   api.use(hrRatingsRouter);
   api.use(hrPaymentsRouter);
   api.use(candidatesRouter);

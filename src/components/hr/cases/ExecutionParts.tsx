@@ -73,10 +73,9 @@ export const NewCourses: React.FC<{ detail: CaseDetail }> = ({ detail }) => {
 };
 
 /** A clearance: the colleague's account is closed and a successor named in the window staff management has for it. */
-export const CloseAccount: React.FC<{ execution: Execution; name: string }> = ({ execution, name }) => {
+export const CloseAccount: React.FC<{ subject: { id: string; active: boolean } | null; name: string }> = ({ subject, name }) => {
   const { can, employees, updateUserProfile } = usePortal();
   const [open, setOpen] = useState(false);
-  const { subject } = execution;
   if (!subject) return null;
   if (!subject.active) return <Done>حساب {name} بسته است.</Done>;
   const user = employees.find((e) => e.id === subject.id);

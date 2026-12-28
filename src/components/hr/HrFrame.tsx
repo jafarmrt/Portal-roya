@@ -1,11 +1,11 @@
 import React, { useEffect, useRef } from 'react';
-import { ClipboardList, Settings2, Smile, Workflow } from 'lucide-react';
+import { ClipboardList, DoorOpen, Settings2, Smile, Workflow } from 'lucide-react';
 import { usePortal } from '../../context/PortalContext';
 import { PageHeader } from '../common/PageHeader';
 import { secondaryButtonClass } from '../common/Modal';
 import { featureInPreview } from '../../lib/features';
 import { toPersianDigits } from '../../lib/jalali';
-import { useHrSection } from './hrSection';
+import { useHrSection, useSeesLeaving } from './hrSection';
 
 export type HrTab = 'new' | 'mine' | 'inbox' | 'lists' | 'recruitment';
 
@@ -45,6 +45,7 @@ export const HrFrame: React.FC<{
     if (el && row.current && row.current.scrollWidth > row.current.clientWidth) el.scrollIntoView({ block: 'nearest', inline: 'nearest' });
   }, [current]);
   const { hr: summary, recruitment, hostsRecruitment } = useHrSection();
+  const leaving = useSeesLeaving(summary);
   if (!summary) return <>{children}</>;
   const payments = featureOn('paymentsList') && summary.finance;
   const listsWaiting = payments ? summary.paymentsWaiting : summary.items.filter((i) => i.kind === 'batch').length;
@@ -66,6 +67,11 @@ export const HrFrame: React.FC<{
         description="هر درخواست اداری را از همین‌جا بفرستید و ببینید کجاست؛ لازم نیست سراغ کاغذ و امضا بروید."
       >
         {featureInPreview(appSettings, 'hrServices') && <span className="self-center px-2 py-0.5 text-xs font-bold bg-violet-100 text-violet-800 rounded-full">پیش‌نمایش</span>}
+        {leaving && (
+          <button type="button" onClick={() => setActiveTab('hr', 'leaving')} className={secondaryButtonClass}>
+            <DoorOpen className="w-4 h-4" /> خروج همکاران
+          </button>
+        )}
         {summary.seesRatings && (
           <button type="button" onClick={() => setActiveTab('hr', 'ratings')} className={secondaryButtonClass}>
             <Smile className="w-4 h-4" /> رضایت همکاران
