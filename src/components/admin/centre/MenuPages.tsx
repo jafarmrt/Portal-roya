@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { Megaphone, RotateCcw } from 'lucide-react';
-import { DASHBOARD_LAYOUT, dashboardOrder } from '../../../../shared/dashboard';
-import { type FeatureKey, FEATURE_STATES, type FeatureState, introCardsAllowed } from '../../../../shared/features';
+import { DASHBOARD_LAYOUT, dashboardOrder, HOME_STEPS, isHomeStepCard } from '../../../../shared/dashboard';
+import { featureInfo, type FeatureKey, FEATURE_STATES, type FeatureState, introCardsAllowed, isFeatureKey, isHomeStep } from '../../../../shared/features';
 import { hiddenInMenu, type MenuLayout } from '../../../../shared/menuLayout';
 import { modulesOf } from '../../../../shared/modules';
 import { ADMIN_ROLE_ID } from '../../../../shared/permissions';
@@ -16,6 +16,8 @@ import { inputClass, Modal, primaryButtonClass, secondaryButtonClass } from '../
 import { DASHBOARD_CARDS } from '../../dashboard/dashboardCards';
 import { DashboardOrderList } from '../../dashboard/DashboardLayoutModal';
 import { HomeCardList } from '../../dashboard/home/HomeCardList';
+import { DesksModal } from '../../work/DesksModal';
+import { WorkSettingsModal } from '../../work/WorkSettingsModal';
 import { DayThemePreview } from '../DayThemePreview';
 import { Card, chipClass, PageLinks, Setting, SettingFrame, SettingNote } from './parts';
 import { type LaunchChoices, useCentre, useSetting } from './store';
@@ -153,48 +155,67 @@ export const FeaturesPage: React.FC = () => {
   const { setActiveTab } = usePortal();
   const menu = centre.value<MenuLayout | null>('portal.menu');
   const stateOf = (key: string) => centre.value<FeatureState>(key);
+  const wanted = fields
+    .map((f) => ({ ...f, feature: f.key.slice('feature.'.length) as FeatureKey }))
+    .filter((f) => only === null || stateOf(f.key) === only || centre.changed(f.key));
+  /** What a home card waits for besides its own switch. */
+  const waitsFor = (feature: FeatureKey) => {
+    const { needs } = featureInfo(feature);
+    return needs && isFeatureKey(needs) && stateOf(`feature.${needs}`) === 'off' ? featureInfo(needs).label : null;
+  };
+  const rows = (list: typeof wanted) => (
+    <ul className="divide-y divide-line/70">
+      {list.map((f) => (
+        <li key={f.key} id={`settings-${f.key}`} className="py-2.5 grid sm:grid-cols-[minmax(0,1fr)_auto] gap-x-6 gap-y-2 scroll-mt-28">
+          <div className="min-w-0 space-y-1.5">
+            <details className="group text-xs">
+              <summary className="cursor-pointer list-none">
+                <span className="block font-bold text-ink">{f.label}</span>
+                <span className="text-muted mt-0.5 leading-relaxed line-clamp-1 group-open:line-clamp-none">{f.hint}</span>
+              </summary>
+              {f.feature === 'occasionThemes' && <div className="mt-2"><DayThemePreview /></div>}
+            </details>
+            <SettingNote settingKey={f.key} />
+          </div>
+          <div className="space-y-1">
+            <FeatureSwitch feature={f.feature} label={f.label} launchedAt={dates[f.feature]} />
+            {waitsFor(f.feature) && stateOf(f.key) !== 'off' && <p className="text-xs text-amber-800">تا «{waitsFor(f.feature)}» خاموش است، دیده نمی‌شود.</p>}
+            {menu && stateOf(f.key) !== 'off' && modulesOf(f.feature).some((id) => id !== 'menu' && hiddenInMenu(menu, id)) && (
+              <button type="button" onClick={() => setActiveTab('admin', 'menu-builder')} className="block text-xs font-bold text-amber-800 hover:underline">
+                در منو نیست؛ در «منوساز» جایش را بدهید
+              </button>
+            )}
+          </div>
+        </li>
+      ))}
+    </ul>
+  );
+  const parts = wanted.filter((f) => !isHomeStep(f.feature));
+  const steps = wanted.filter((f) => isHomeStep(f.feature));
   return (
-    <Card
-      title="بخش‌های پرتال"
-      hint="هر بخش را تا روز معرفی پنهان نگه دارید یا اول با گروه آزمایشی امتحان کنید. بخش پنهان از منو، داشبورد، جست‌وجو و اعلان‌ها برداشته می‌شود؛ داده‌هایش پاک نمی‌شود و با روشن کردن دوباره برمی‌گردد."
-    >
-      <div className="flex flex-wrap gap-1.5" role="group" aria-label="نمایش">
-        <button type="button" aria-pressed={only === null} onClick={() => setOnly(null)} className={chipClass(only === null)}>همه</button>
-        {FEATURE_STATES.map((s) => (
-          <button key={s.id} type="button" aria-pressed={only === s.id} onClick={() => setOnly(s.id)} className={chipClass(only === s.id)}>{s.label}</button>
-        ))}
-      </div>
-      <p className="text-xs text-muted">{FEATURE_STATES.map((s) => `${s.label}: ${STATE_HINTS[s.id]}`).join(' ')}</p>
-      <ul className="divide-y divide-line/70">
-        {fields
-          .filter((f) => only === null || stateOf(f.key) === only || centre.changed(f.key))
-          .map((f) => {
-            const feature = f.key.slice('feature.'.length) as FeatureKey;
-            return (
-              <li key={f.key} id={`settings-${f.key}`} className="py-2.5 grid sm:grid-cols-[minmax(0,1fr)_auto] gap-x-6 gap-y-2 scroll-mt-28">
-                <div className="min-w-0 space-y-1.5">
-                  <details className="group text-xs">
-                    <summary className="cursor-pointer list-none">
-                      <span className="block font-bold text-ink">{f.label}</span>
-                      <span className="text-muted mt-0.5 leading-relaxed line-clamp-1 group-open:line-clamp-none">{f.hint}</span>
-                    </summary>
-                    {feature === 'occasionThemes' && <div className="mt-2"><DayThemePreview /></div>}
-                  </details>
-                  <SettingNote settingKey={f.key} />
-                </div>
-                <div className="space-y-1">
-                  <FeatureSwitch feature={feature} label={f.label} launchedAt={dates[feature]} />
-                  {menu && stateOf(f.key) !== 'off' && modulesOf(feature).some((id) => id !== 'menu' && hiddenInMenu(menu, id)) && (
-                    <button type="button" onClick={() => setActiveTab('admin', 'menu-builder')} className="block text-xs font-bold text-amber-800 hover:underline">
-                      در منو نیست؛ در «منوساز» جایش را بدهید
-                    </button>
-                  )}
-                </div>
-              </li>
-            );
-          })}
-      </ul>
-    </Card>
+    <>
+      <Card
+        title="بخش‌های پرتال"
+        hint="هر بخش را تا روز معرفی پنهان نگه دارید یا اول با گروه آزمایشی امتحان کنید. بخش پنهان از منو، داشبورد، جست‌وجو و اعلان‌ها برداشته می‌شود؛ داده‌هایش پاک نمی‌شود و با روشن کردن دوباره برمی‌گردد."
+      >
+        <div className="flex flex-wrap gap-1.5" role="group" aria-label="نمایش">
+          <button type="button" aria-pressed={only === null} onClick={() => setOnly(null)} className={chipClass(only === null)}>همه</button>
+          {FEATURE_STATES.map((s) => (
+            <button key={s.id} type="button" aria-pressed={only === s.id} onClick={() => setOnly(s.id)} className={chipClass(only === s.id)}>{s.label}</button>
+          ))}
+        </div>
+        <p className="text-xs text-muted">{FEATURE_STATES.map((s) => `${s.label}: ${STATE_HINTS[s.id]}`).join(' ')}</p>
+        {rows(parts)}
+      </Card>
+      {steps.length > 0 && (
+        <Card
+          title="صفحهٔ اول، قدم به قدم"
+          hint="هر کلید فقط همان یک چیز را عوض می‌کند و به بقیهٔ داشبورد دست نمی‌زند. می‌شود یکی را روشن کرد، دید و بعد سراغ بعدی رفت. فقط کلید آخر کل صفحهٔ اول را عوض می‌کند."
+        >
+          {rows(steps)}
+        </Card>
+      )}
+    </>
   );
 };
 
@@ -237,7 +258,7 @@ const RoleHomes: React.FC = () => {
   return (
     <>
       {!featureOn(appSettings, 'roleHome') && (
-        <p className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-900">«داشبورد نقش‌ها و میز فروش» در «بخش‌های پرتال» خاموش است؛ تا روشن نشود، همه داشبورد قبلی را می‌بینند.</p>
+        <p className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-900">«خانهٔ تازه بر اساس نقش» در «بخش‌های پرتال» خاموش است؛ تا روشن نشود، همه همان داشبورد فعلی را می‌بینند و چیدمان این صفحه اثری ندارد.</p>
       )}
       <Card id="settings-portal.homeLayouts" title="خانهٔ هر نقش" hint="هر همکار خانهٔ میز نقش خودش را می‌بیند و می‌تواند برای خودش کارت‌ها را جابه‌جا، پنهان یا اضافه کند. کارتی که برای کسی چیزی ندارد، برایش دیده نمی‌شود.">
         <div className="flex flex-wrap gap-1.5" role="group" aria-label="چیدمان کدام نقش">
@@ -313,6 +334,7 @@ const RoleHomes: React.FC = () => {
 export const DashboardPage: React.FC<{ first?: DashboardTab }> = ({ first = 'roles' }) => {
   const { value: cards, set: setCards } = useSetting<Record<string, boolean>>('portal.dashboardCards');
   const { value: order, set: setOrder } = useSetting<string[]>('portal.dashboardDefaultOrder');
+  const centre = useCentre();
   const [tab, setTab] = useState<DashboardTab>(first);
   const builtIn = dashboardOrder([]).join('|');
   const tabs: { id: DashboardTab; label: string }[] = [
@@ -358,7 +380,7 @@ export const DashboardPage: React.FC<{ first?: DashboardTab }> = ({ first = 'rol
           title="ترتیب پیش‌فرض برای همه"
           hint="برای همکارانی که ترتیب خودشان را نچیده‌اند. روی گوشی کارت‌ها به همین ترتیب زیر هم می‌آیند؛ روی کامپیوتر هر کارت در بخش خودش از صفحه می‌ماند."
         >
-          <DashboardOrderList order={dashboardOrder(order)} shown={DASHBOARD_LAYOUT.map((c) => c.id)} onChange={(next) => setOrder(next.join('|') === builtIn ? [] : next)} />
+          <DashboardOrderList order={dashboardOrder(order)} shown={DASHBOARD_LAYOUT.map((c) => c.id).filter((id) => !isHomeStepCard(id) || centre.value<FeatureState>(`feature.${HOME_STEPS[id]}`) !== 'off')} onChange={(next) => setOrder(next.join('|') === builtIn ? [] : next)} />
           <SettingNote settingKey="portal.dashboardDefaultOrder" />
         </Card>
       )}
@@ -385,31 +407,36 @@ export const LookPage: React.FC = () => {
   );
 };
 
-/** «کار من» and the desks of the menu are arranged in windows of «کار من» itself, over what they change. */
+/** «کار من» and the desks are arranged in windows of «کار من» itself, over what they change; here where that page is switched off. */
 export const WorkLinksPage: React.FC = () => {
   const { appSettings, setActiveTab } = usePortal();
+  const [open, setOpen] = useState<'settings' | 'desks' | null>(null);
+  const page = tabOn(appSettings, 'work');
+  const show = (window: 'settings' | 'desks') => (page ? setActiveTab('work', window) : setOpen(window));
+  const on = (...keys: FeatureKey[]) => page || keys.some((key) => featureOn(appSettings, key));
+  const pages = [
+    ...(on('unitCard') ? [{ title: 'تنظیم «کار من»', hint: 'خلاصهٔ صبح و ساعت آن، و اینکه مدیر هر واحد چه می‌بیند', open: () => show('settings') }] : []),
+    ...(on('toolsCard', 'deskPage', 'roleHome') ? [{ title: 'میزهای نقش در منو', hint: 'قفسه‌های لیست قیمت و کاتالوگ، فرم‌ها، صفحه‌ها و سامانه‌های هر میز، و آنچه فقط یک نقش دارد', open: () => show('desks') }] : []),
+  ];
   return (
     <Card title="«کار من» و میزها">
-      {tabOn(appSettings, 'work') ? (
+      {pages.length > 0 ? (
         <SettingFrame settingKey="portal.desks" hideLabel>
-          <PageLinks
-            pages={[
-              { title: 'تنظیم «کار من»', hint: 'خلاصهٔ صبح و ساعت آن، و اینکه مدیر هر واحد چه می‌بیند', open: () => setActiveTab('work', 'settings') },
-              { title: 'میزهای نقش در منو', hint: 'قفسه‌های لیست قیمت و کاتالوگ، فرم‌ها، صفحه‌ها و سامانه‌های هر میز، و آنچه فقط یک نقش دارد', open: () => setActiveTab('work', 'desks') },
-            ]}
-          />
+          <PageLinks pages={pages} />
           <div id="settings-portal.deskExtras" className="mt-3 scroll-mt-28">
             <SettingNote settingKey="portal.deskExtras" />
           </div>
         </SettingFrame>
       ) : (
         <div id="settings-portal.desks" className="flex flex-wrap items-center gap-3 text-sm text-muted">
-          «منوی تازه و «کار من»» خاموش است.
+          «کار من»، «ابزار میز» و «میز فروش» خاموش‌اند.
           <button type="button" onClick={() => setActiveTab('admin', 'features')} className={secondaryButtonClass}>
             رفتن به «بخش‌های پرتال»
           </button>
         </div>
       )}
+      {open === 'settings' && <WorkSettingsModal onClose={() => setOpen(null)} />}
+      {open === 'desks' && <DesksModal onClose={() => setOpen(null)} />}
     </Card>
   );
 };

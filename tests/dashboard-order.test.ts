@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { pool } from '../server/db/index';
-import { DASHBOARD_LAYOUT, dashboardOrder } from '../shared/dashboard';
+import { DASHBOARD_LAYOUT, dashboardOrder, HOME_STEPS } from '../shared/dashboard';
 import { createEmployee, resetDatabase, setupAdmin } from './helpers';
 
 describe('each colleague’s own order of the dashboard cards', () => {
@@ -26,14 +26,29 @@ describe('each colleague’s own order of the dashboard cards', () => {
     expect(dashboardOrder(['mood'], ['calendar']).slice(0, 2)).toEqual(['mood', 'calendar']);
   });
 
+  it('puts a card added later after the notes, and moves nothing else in an order saved before it', () => {
+    const steps = Object.keys(HOME_STEPS);
+    const before = DASHBOARD_LAYOUT.map((c) => c.id as string).filter((id) => !steps.includes(id)).reverse();
+    const now = dashboardOrder(before);
+    expect(now.filter((id) => !steps.includes(id))).toEqual(before);
+    expect(now.slice(now.indexOf('todos') + 1, now.indexOf('todos') + 1 + steps.length)).toEqual(steps);
+    expect(dashboardOrder([], before)).toEqual(now);
+    // Once the person has put it somewhere, it stays there.
+    expect(dashboardOrder(['today', 'news'])[0]).toBe('today');
+    expect(dashboardOrder(['today', 'news']).indexOf('unit')).toBeGreaterThan(1);
+  });
+
   it('puts the apps on top and the to-do cards at the head of the side column by default', () => {
     const zone = Object.fromEntries(DASHBOARD_LAYOUT.map((c) => [c.id, c.zone]));
     expect(DASHBOARD_LAYOUT[0].id).toBe('systems');
     expect(zone).toMatchObject({ systems: 'top', myTasks: 'side', todos: 'side' });
     const side = DASHBOARD_LAYOUT.filter((c) => c.zone === 'side').map((c) => c.id);
     expect(side.slice(0, 2)).toEqual(['myTasks', 'todos']);
+    // Without the cards that wait for their own switch, which stand together after the notes.
+    const steps = Object.keys(HOME_STEPS);
+    const known = dashboardOrder([]).filter((id) => !steps.includes(id));
     // On a phone: the apps, then «منتظر اقدام شما», the notes and the news.
-    expect(dashboardOrder([]).slice(0, 5)).toEqual(['systems', 'myTasks', 'todos', 'anniversary', 'news']);
+    expect(known.slice(0, 5)).toEqual(['systems', 'myTasks', 'todos', 'anniversary', 'news']);
     // New colleagues are welcomed before the calendar and the birthdays, on a phone and in the wide column.
     const order = dashboardOrder([]);
     expect(order.indexOf('welcome')).toBeLessThan(order.indexOf('calendar'));

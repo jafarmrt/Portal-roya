@@ -841,7 +841,7 @@ export const settings = pgTable('settings', {
   desks: jsonb('desks').$type<DeskSettings>(),
   // What single roles have besides their desk, where it differs from the start; null = the defaults.
   deskExtras: jsonb('desk_extras').$type<DeskExtras>(),
-  // «داشبورد نقش‌ها» (see shared/homeCards.ts): the arrangements that differ from the start, the cards nobody
+  // «خانهٔ تازه بر اساس نقش» (see shared/homeCards.ts): the arrangements that differ from the start, the cards nobody
   // can take away and the rows shown before «کارت‌های بیشتر»; null = the defaults.
   homeLayouts: jsonb('home_layouts').$type<HomeLayouts>(),
   homeFixed: text('home_fixed').array(),

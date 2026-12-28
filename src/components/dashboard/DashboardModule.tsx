@@ -13,7 +13,7 @@ import { WelcomeNewColleagueCard } from './WelcomeNewColleagueCard';
 import { DashboardCalendar } from './DashboardCalendar';
 import { isCardOn } from './dashboardCards';
 import { DashboardLayoutModal } from './DashboardLayoutModal';
-import { dashboardOrder, DASHBOARD_LAYOUT, type DashboardCardKey } from '../../../shared/dashboard';
+import { dashboardOrder, DASHBOARD_LAYOUT, type DashboardCardKey, HOME_STEPS, type HomeStep, isHomeStepCard } from '../../../shared/dashboard';
 import { MobileFold } from './MobileFold';
 import { MyTasksCard } from './MyTasksCard';
 import { InboxCard } from '../work/InboxCard';
@@ -28,6 +28,8 @@ import { ProfileNudge } from './ProfileNudge';
 import { FirstWeekCard } from './FirstWeekCard';
 import { NoticeBoard } from '../notices/NoticeBoard';
 import { RoleHome } from './home/RoleHome';
+import { TodayCard } from './home/TodayCard';
+import { HOME_CARD_VIEWS } from '../../homeCards';
 import { WelcomeHero } from './WelcomeHero';
 import { EmptyState, SkeletonTiles } from '../common/Placeholder';
 import { formatDate, toPersianDigits, todayJalali } from '../../lib/jalali';
@@ -42,10 +44,19 @@ import {
   CalendarDays
 } from 'lucide-react';
 
-/** The home page: that of the person's role with «داشبورد نقش‌ها», otherwise (and for visitors) the one for everyone. */
+/** The home page: that of the person's role with «خانهٔ تازه بر اساس نقش», otherwise (and for visitors) the one for everyone. */
 export const DashboardModule: React.FC = () => {
   const { currentUser, featureOn } = usePortal();
   return currentUser && featureOn('roleHome') ? <RoleHome /> : <CommonHome />;
+};
+
+/** A card of the library (shared/homeCards.ts) on the dashboard for everyone; gone while it has nothing for this person. */
+const StepCard: React.FC<{ id: HomeStep }> = ({ id }) => {
+  const { Card, useStatus } = HOME_CARD_VIEWS[id];
+  const status = useStatus();
+  if (status === 'none' || status === 'loading') return null;
+  // The notices stand on this page in full.
+  return id === 'today' ? <TodayCard board={false} /> : <Card />;
 };
 
 const CommonHome: React.FC = () => {
@@ -74,7 +85,12 @@ const CommonHome: React.FC = () => {
   const dayStart = featureOn('dayStart');
   const today = todayJalali();
   // The cards switched on for this person, whether or not they have something to show today.
-  const arrangeable = DASHBOARD_LAYOUT.map((c) => c.id).filter((id) => id === 'news' || (on(id) && !(id === 'mood' && dayStart)));
+  const steps = (Object.keys(HOME_STEPS) as HomeStep[]).filter((id) => currentUser && featureOn(HOME_STEPS[id]));
+  const arrangeable = DASHBOARD_LAYOUT.map((c) => c.id).filter((id) => {
+    if (id === 'news') return true;
+    if (isHomeStepCard(id)) return steps.includes(id);
+    return on(id) && !(id === 'mood' && dayStart);
+  });
 
   const activePoll = polls.find(p => p.isActive && (isGuest || p.forMe) && !p.hasVoted);
   const publishedNews = news.filter(n => n.status === 'published');
@@ -346,7 +362,7 @@ const CommonHome: React.FC = () => {
 
           {on('myTasks') && !isGuest && (
             <div style={place('myTasks')}>
-              {inboxOn ? <InboxCard /> : <MyTasksCard />}
+              {inboxOn || featureOn('waitingCard') ? <InboxCard answers={featureOn('waitingCard')} /> : <MyTasksCard />}
             </div>
           )}
 
@@ -370,6 +386,13 @@ const CommonHome: React.FC = () => {
               <PersonalTodosCard />
             </div>
           )}
+
+          {/* The cards added one at a time, each by its own switch */}
+          {steps.map((id) => (
+            <div key={id} style={place(id)}>
+              <StepCard id={id} />
+            </div>
+          ))}
 
           {/* A private, gentle reminder of what is missing from one's own card */}
           {!isGuest && (

@@ -28,6 +28,10 @@ export interface FeatureInfo {
   intro: string;
   /** The section this part is one switch of (each suggestion box has its own); the section has no switch itself. */
   group?: string;
+  /** Its switch stands with those of the home page in the settings, each of which changes one thing there. */
+  set?: 'home';
+  /** The part whose data it shows: while that is hidden, this shows nothing. */
+  needs?: string;
 }
 
 export const FEATURES = [
@@ -131,17 +135,6 @@ export const FEATURES = [
     defaultState: 'preview',
     intro:
       'از امروز همهٔ چیزهایی که منتظر پاسخ شماست، از بخشنامه و کار ارجاعی تا تأیید درخواست و مصوبهٔ جلسه، در صفحهٔ «کار من» یک‌جاست. خیلی از آن‌ها را همان‌جا با یک دکمه پاسخ می‌دهید. منوی پرتال هم کوتاه‌تر شده است: خانه، کار من، درخواست‌ها، سازمان و دانش. نشانی‌ها و لینک‌های قبلی مثل همیشه کار می‌کنند.',
-  },
-  {
-    // Starts switched off: the menu settles first, and the older home page stays until an administrator chooses this one.
-    key: 'roleHome',
-    label: 'داشبورد نقش‌ها و میز فروش',
-    hint: 'خانهٔ هر همکار با کارت‌های نقش خودش: «منتظر من» با دکمهٔ پاسخ، «امروز و فردا»، ابزار میز و خبرها در یک خط. کارت خالی جا نمی‌گیرد و هر نفر می‌تواند کارت‌ها را جابه‌جا، پنهان یا اضافه کند. صفحهٔ «میز فروش» لیست قیمت، کاتالوگ و شرایط فروش را از اسناد می‌آورد. تا روشن نشود همه همان داشبورد قبلی را می‌بینند.',
-    cards: [],
-    notificationTypes: [],
-    defaultState: 'off',
-    intro:
-      'از امروز خانهٔ پرتال با نقش شما هماهنگ است: کارهایی که منتظر شماست با دکمهٔ پاسخ بالای صفحه می‌آید، کنارش برنامهٔ امروز و فردا، و زیر آن ابزارهای کار خودتان. با دکمهٔ «چیدمان» می‌توانید کارت‌ها را جابه‌جا، پنهان یا اضافه کنید.',
   },
   {
     key: 'todos',
@@ -308,6 +301,115 @@ export const FEATURES = [
     intro:
       'از امروز پیگیری‌هایی که در CRM برای خودتان ثبت کرده‌اید در پرتال هم دیده می‌شود: عقب‌افتاده‌ها، کارهای امروز و سرنخ‌های تازه. برای تغییر یا بستن هر کدام مثل قبل از خود CRM استفاده کنید. مدیرتان فقط تعداد پیگیری‌ها را می‌بیند.',
   },
+  // The home page changes one step at a time: each switch from here on adds one thing to the dashboard everyone
+  // knows and moves nothing else on it (shared/dashboard.ts, `HOME_STEPS`). All of them start switched off.
+  {
+    key: 'waitingCard',
+    label: 'پاسخ از روی کارت «منتظر من»',
+    hint: 'همان کارت کارهای منتظر، در همان جا؛ فقط کنار هر سطر دکمهٔ پاسخ می‌آید («خواندم»، «می‌پذیرم»، «شرکت می‌کنم») تا لازم نباشد صفحهٔ دیگری باز شود. اگر «منوی تازه و «کار من»» خاموش باشد، کارهای ارجاعی و درخواست‌های منتظر تأیید هم از کارت‌های خودشان به این کارت می‌آیند.',
+    set: 'home',
+    cards: [],
+    notificationTypes: [],
+    defaultState: 'off',
+    intro: 'از امروز در کارت «منتظر من» روی داشبورد، کنار هر کار دکمهٔ پاسخ آن هم هست: بخشنامه را همان‌جا «خواندم» بزنید، کار ارجاعی را بپذیرید و حضورتان را در رویداد اعلام کنید.',
+  },
+  {
+    key: 'todayCard',
+    label: 'کارت «امروز و فردا»',
+    hint: 'یک کارت تازه زیر «یادداشت‌های من»: جلسه‌ها، رویدادها، دوره‌ها و یادداشت‌های امروز و فردای خود همکار.',
+    set: 'home',
+    cards: [],
+    notificationTypes: [],
+    defaultState: 'off',
+    intro: 'از امروز کارت «امروز و فردا» روی داشبورد جلسه‌ها، رویدادها، دوره‌ها و یادداشت‌های این دو روز شما را یک‌جا نشان می‌دهد.',
+  },
+  {
+    key: 'toolsCard',
+    label: 'کارت «ابزار میز»',
+    hint: 'یک کارت تازه زیر «یادداشت‌های من»: میان‌بر صفحه‌ها، فرم‌ها و سامانه‌های نقش هر همکار، مثلاً «ابزار فروش» یا «ابزار مالی». کسی که میزش خالی است آن را نمی‌بیند. قفسه‌های سند (لیست قیمت، کاتالوگ) وقتی در آن می‌آیند که صفحهٔ «میز فروش» هم روشن باشد. لینک‌ها در «کار من و میزها» چیده می‌شوند.',
+    set: 'home',
+    cards: [],
+    notificationTypes: [],
+    defaultState: 'off',
+    intro: 'از امروز صفحه‌ها، فرم‌ها و سامانه‌هایی که در نقش خود بیشتر لازم دارید، در یک کارت روی داشبورد است.',
+  },
+  {
+    key: 'unitCard',
+    label: 'کارت «واحد من»',
+    hint: 'یک کارت تازه زیر «یادداشت‌های من»، فقط برای مدیر هر واحد و جانشینش: چند کار، درخواست و اقدام باز در واحد هست و کدام عقب افتاده. بقیهٔ همکاران چیزی نمی‌بینند.',
+    set: 'home',
+    cards: [],
+    notificationTypes: [],
+    defaultState: 'off',
+    intro: 'از امروز مدیر هر واحد روی داشبورد می‌بیند چند کار، درخواست و اقدام باز در واحدش هست و کدام عقب افتاده است.',
+  },
+  {
+    key: 'deskPage',
+    label: 'صفحهٔ «میز فروش»',
+    hint: 'یک صفحهٔ تازه با لیست قیمت، کاتالوگ و شرایط فروش از «اسناد و فرم‌ها»، همیشه در آخرین نسخه. داشبورد را عوض نمی‌کند. فقط کسانی می‌بینند که میزشان قفسهٔ سند دارد؛ قفسه‌ها در «کار من و میزها» تعیین می‌شوند.',
+    set: 'home',
+    cards: [],
+    notificationTypes: [],
+    defaultState: 'off',
+    intro: 'از امروز لیست قیمت، کاتالوگ و شرایط فروش در صفحهٔ «میز فروش» یک‌جاست و همیشه آخرین نسخه را نشان می‌دهد.',
+  },
+  {
+    key: 'targetCard',
+    label: 'کارت «تارگت من»',
+    hint: 'یک کارت تازه زیر «یادداشت‌های من»: تارگت این ماه خود فروشنده، آنچه مانده و روزی چقدر. فقط خود فرد آن را می‌بیند.',
+    set: 'home',
+    needs: 'salesTarget',
+    cards: [],
+    notificationTypes: [],
+    defaultState: 'off',
+    intro: 'از امروز هر فروشنده تارگت این ماه خودش و آنچه مانده را روی داشبورد می‌بیند. این کارت را فقط خودتان می‌بینید.',
+  },
+  {
+    key: 'unitTargetCard',
+    label: 'کارت «تارگت واحد»',
+    hint: 'یک کارت تازه زیر «یادداشت‌های من»: تارگت این ماه واحد فروش، برای اعضا و مدیر همان واحد.',
+    set: 'home',
+    needs: 'salesTarget',
+    cards: [],
+    notificationTypes: [],
+    defaultState: 'off',
+    intro: 'از امروز اعضا و مدیر هر واحد فروش تارگت این ماه واحدشان را روی داشبورد می‌بینند.',
+  },
+  {
+    key: 'yearPathCard',
+    label: 'کارت «مسیر سال»',
+    hint: 'یک کارت تازه زیر «یادداشت‌های من»، برای همه: شرکت کجای تارگت امسال است و هر ماه چقدر فروخته است.',
+    set: 'home',
+    needs: 'salesTarget',
+    cards: [],
+    notificationTypes: [],
+    defaultState: 'off',
+    intro: 'از امروز روی داشبورد می‌بینید شرکت کجای مسیر تارگت امسال است.',
+  },
+  {
+    key: 'followUpsCard',
+    label: 'کارت «پیگیری مشتریان»',
+    hint: 'یک کارت تازه زیر «یادداشت‌های من»: پیگیری‌های عقب‌افتاده و امروز هر فروشنده از CRM، و برای مدیرش فقط تعداد آن‌ها.',
+    set: 'home',
+    needs: 'crmFollowUps',
+    cards: [],
+    notificationTypes: [],
+    defaultState: 'off',
+    intro: 'از امروز پیگیری‌های عقب‌افتاده و امروز شما از CRM روی داشبورد هم هست.',
+  },
+  {
+    // The one that replaces the whole home page. It has every card above in its own arrangement, whatever their
+    // switches say.
+    key: 'roleHome',
+    label: 'خانهٔ تازه بر اساس نقش',
+    hint: 'این کلید کل صفحهٔ اول را عوض می‌کند: داشبورد فعلی کنار می‌رود و خانه‌ای می‌آید که کارت‌هایش را نقش هر همکار تعیین می‌کند، با همهٔ کارت‌های بالا. کارت خالی جا نمی‌گیرد و هر نفر می‌تواند کارت‌ها را جابه‌جا، پنهان یا اضافه کند. بهتر است آخر از همه امتحان شود.',
+    set: 'home',
+    cards: [],
+    notificationTypes: [],
+    defaultState: 'off',
+    intro:
+      'از امروز خانهٔ پرتال با نقش شما هماهنگ است: کارهایی که منتظر شماست با دکمهٔ پاسخ بالای صفحه می‌آید، کنارش برنامهٔ امروز و فردا، و زیر آن ابزارهای کار خودتان. با دکمهٔ «چیدمان» می‌توانید کارت‌ها را جابه‌جا، پنهان یا اضافه کنید.',
+  },
 ] as const satisfies readonly FeatureInfo[];
 
 export type FeatureKey = (typeof FEATURES)[number]['key'];
@@ -315,6 +417,12 @@ export type FeatureKey = (typeof FEATURES)[number]['key'];
 export const isFeatureKey = (value: string): value is FeatureKey => FEATURES.some((f) => f.key === value);
 
 export const featureInfo = (key: FeatureKey): FeatureInfo => FEATURES.find((f) => f.key === key)!;
+
+/** The home cards that read «کار من», with or without its page and the new menu. */
+export const INBOX_CARDS = ['waitingCard', 'unitCard'] as const satisfies readonly FeatureKey[];
+
+/** Whether its switch is one of the steps of the home page. */
+export const isHomeStep = (key: FeatureKey) => featureInfo(key).set === 'home';
 
 /** The switches a section is made of, e.g. the two suggestion boxes; empty for a part with a switch of its own. */
 export const groupMembers = (key: FeatureKey): FeatureKey[] =>
