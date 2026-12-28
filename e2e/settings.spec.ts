@@ -30,8 +30,7 @@ for (const info of SETTINGS_PAGES) {
     await page.goto(`/#admin/${info.id}`);
     const fields = fieldsOf(info.id);
     for (const field of fields) {
-      if (field.key === 'portal.dashboardCards') await page.getByRole('button', { name: 'کدام کارت‌ها' }).click();
-      if (field.key === 'portal.dashboardDefaultOrder') await page.getByRole('button', { name: 'ترتیب داشبورد قبلی' }).click();
+      if (field.key === 'portal.homeLayouts') await page.getByRole('button', { name: 'چیدمان خانهٔ هر نقش' }).click();
       await expect(page.locator(at(field.key)), field.key).toHaveCount(1);
     }
     const box = page.getByLabel('جستجو در تنظیمات');

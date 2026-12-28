@@ -139,15 +139,33 @@ test('with «هر برنامه یک جا» the week stands in the calendar alone
   await admin.close();
 });
 
-test('the settings keep these switches together, each saying what it changes', async ({ browser }) => {
+test('one page of the settings has the cards, their order and their switches', async ({ browser }) => {
   const admin = await browser.newContext({ storageState: 'e2e/.auth/admin.json' });
   const page = await admin.newPage();
   await page.goto('/#admin/features');
-  await expect(page.getByRole('heading', { name: 'صفحهٔ اول، قدم به قدم' })).toBeVisible();
-  const target = page.locator('[id="settings-feature.yearPathCard"]');
+  await page.getByRole('main').getByRole('button', { name: 'تنظیم صفحهٔ اول' }).click();
+  await expect(page).toHaveURL(/#admin\/dashboard$/);
+
+  // Nothing here is saved: other tests look at the same page.
+  const cards = page.getByRole('list', { name: 'ترتیب کارت‌ها' });
+  const target = cards.locator('[id="settings-feature.yearPathCard"]');
   await expect(target.getByRole('radio', { name: 'خاموش' })).toHaveAttribute('aria-checked', 'true');
-  // Chosen but not saved.
+  await expect(target.getByRole('button', { name: 'بالا بردن مسیر سال' })).toHaveCount(0);
   await target.getByRole('radio', { name: 'پیش‌نمایش' }).click();
   await expect(target.getByRole('radio', { name: 'پیش‌نمایش' })).toHaveAttribute('aria-checked', 'true');
+
+  // It has a place among the others now, and moves over the card above it.
+  const picture = page.getByRole('figure', { name: 'پیش‌نمایش روی کامپیوتر' });
+  const place = async (name: string) => (await picture.textContent())!.indexOf(name);
+  expect(await place('مسیر سال')).toBeGreaterThan(await place('یادداشت‌های من'));
+  await target.getByRole('button', { name: 'بالا بردن مسیر سال' }).click();
+  await expect.poll(async () => (await place('مسیر سال')) < (await place('یادداشت‌های من'))).toBe(true);
+
+  // Switched off, a card leaves the page and keeps its place in the list.
+  const birthdays = cards.getByRole('listitem').filter({ hasText: 'تولد همکاران' });
+  await birthdays.getByRole('radio', { name: 'خاموش' }).click();
+  await expect(picture).not.toContainText('تولد همکاران');
+  await expect(birthdays).toBeVisible();
+  await expect(page.getByRole('region', { name: 'تغییرهای ذخیره‌نشده' })).toBeVisible();
   await admin.close();
 });

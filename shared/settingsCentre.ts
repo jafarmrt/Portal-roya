@@ -8,7 +8,7 @@ import { LINK_DAYS_MAX } from './orgResume.js';
 import { DEFAULT_RAHKARAN_SETTINGS, RAHKARAN_LIMITS } from './rahkaran.js';
 import { CRM_LIMITS, DEFAULT_CRM_SETTINGS } from './crm.js';
 import { DEFAULT_SALES_SETTINGS, MEASURE_LABELS, MEASURES, SALES_LIMITS } from './sales.js';
-import { FEATURE_STATES, FEATURES } from './features.js';
+import { FEATURE_STATES, FEATURES, isOfHomePage } from './features.js';
 import { DEFAULT_KUDOS_EMOJIS } from './kudos.js';
 import { DEFAULT_FIXED, DEFAULT_LAYOUTS, HOME_ROWS } from './homeCards.js';
 import { allBoxNames } from './suggestions.js';
@@ -54,7 +54,7 @@ const hours = Array.from({ length: 24 }, (_, h) => ({ id: h, label: `ساعت ${
 
 const FEATURE_FIELDS: SettingField[] = FEATURES.filter((f) => f.key !== 'suggestions').map((f) => ({
   key: `feature.${f.key}`,
-  page: 'group' in f ? 'boxes' : 'features',
+  page: 'group' in f ? 'boxes' : isOfHomePage(f.key) ? 'dashboard' : 'features',
   label: f.label,
   hint: f.hint,
   keywords: 'روشن خاموش پیش‌نمایش امکانات بخش منو',

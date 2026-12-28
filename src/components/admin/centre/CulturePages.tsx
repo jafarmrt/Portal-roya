@@ -11,7 +11,7 @@ import { inputClass, secondaryButtonClass } from '../../common/Modal';
 import { EventArchive } from '../../event/EventArchive';
 import { CreateEventForm } from '../../event/EventSettings';
 import { hasEvent } from '../../event/types';
-import { FeatureSwitch } from './MenuPages';
+import { FeatureSwitch } from './switches';
 import { Card, PageLinks, Setting, SettingFrame, SettingNote } from './parts';
 import { useSetting } from './store';
 
