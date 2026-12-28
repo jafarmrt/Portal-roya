@@ -6,7 +6,7 @@ import { JALALI_MONTHS, JALALI_WEEKDAYS } from '../../data/holidays';
 import { todayJalali, toPersianDigits } from '../../lib/jalali';
 import { dayOccasions, formatHijri } from '../../lib/occasions';
 import type { CalendarEvent, CalendarNote, PersonalTodo } from '../../types';
-import { byTime, timeRange, TypeIcon, TYPE_LABELS, typeChipClass } from './eventText';
+import { byTime, isOn, timeRange, TypeIcon, TYPE_LABELS, typeChipClass } from './eventText';
 
 const rowClass = 'w-full flex items-start gap-3 px-3 py-2.5 rounded-xl text-right hover:bg-surface transition-colors';
 
@@ -53,7 +53,7 @@ export const WeekAgenda: React.FC<{
       dayOff: weekday === 6 || Boolean(occasions?.isHoliday),
       occasions: occasions?.items ?? [],
       birthdays: employees.filter((e) => e.isActive && e.birthDay === key.slice(5)),
-      events: calendarEvents.filter((e) => e.date === key).sort(byTime),
+      events: calendarEvents.filter((e) => isOn(e, key)).sort(byTime),
       todos: myDueTodos(key),
     };
   });

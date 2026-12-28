@@ -301,6 +301,16 @@ export const FEATURES = [
     intro:
       'از امروز پیگیری‌هایی که در CRM برای خودتان ثبت کرده‌اید در پرتال هم دیده می‌شود: عقب‌افتاده‌ها، کارهای امروز و سرنخ‌های تازه. برای تغییر یا بستن هر کدام مثل قبل از خود CRM استفاده کنید. مدیرتان فقط تعداد پیگیری‌ها را می‌بیند.',
   },
+  {
+    key: 'missionCalendar',
+    label: 'مأموریت در تقویم',
+    hint: 'مأموریتی که همهٔ تأییدها را گرفته، در تقویم خود همکار و مدیرش می‌آید: فقط مقصد و روزها، بدون مبلغ. مدیر یعنی مدیر مستقیم، و اگر تعیین نشده باشد مدیر واحد. بقیهٔ همکاران چیزی نمی‌بینند.',
+    needs: 'hrServices',
+    cards: [],
+    notificationTypes: [],
+    defaultState: 'off',
+    intro: 'از امروز مأموریت تأییدشدهٔ شما در تقویم پرتال می‌آید. مدیرتان هم مقصد و روزهای آن را در تقویم خودش می‌بیند.',
+  },
   // The home page changes one step at a time: each switch from here on adds one thing to the dashboard everyone
   // knows and moves nothing else on it (shared/dashboard.ts, `HOME_STEPS`). All of them start switched off.
   {

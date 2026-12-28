@@ -562,6 +562,7 @@ const FEATURE_RESOURCES: Record<FeatureKey, ResourceName[]> = {
   departmentPages: ['department_pages'],
   mood: ['moods'],
   dayStart: [],
+  missionCalendar: ['calendar'],
   todos: ['todos', 'notifications'],
   myWork: ['notifications'],
   waitingCard: [],
