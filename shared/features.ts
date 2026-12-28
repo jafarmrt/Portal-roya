@@ -320,6 +320,16 @@ export const FEATURES = [
     defaultState: 'off',
     intro: 'از امروز هنگام دعوت همکاران به جلسه می‌بینید چه کسی در آن زمان در مأموریت یا جلسهٔ دیگری است.',
   },
+  {
+    key: 'meetingsOnePlace',
+    label: 'ساختن جلسه فقط در «صورت‌جلسات»',
+    hint: 'در تقویم نوع «جلسه» از فرم رویداد برداشته می‌شود و دکمهٔ «جلسهٔ تازه» می‌آید که همان جلسه را در «صورت‌جلسات» می‌سازد؛ پس دعوت و اعلام حضور یک جا می‌ماند. جلسه‌های قبلی تقویم همان‌طور می‌مانند. کسی که «صورت‌جلسات» را نمی‌بیند، تغییری نمی‌بیند.',
+    needs: 'meetings',
+    cards: [],
+    notificationTypes: [],
+    defaultState: 'off',
+    intro: 'از امروز جلسه‌ها فقط در «صورت‌جلسات» ساخته می‌شوند. دکمهٔ «جلسهٔ تازه» در تقویم شما را به همان‌جا می‌برد و جلسه پس از دعوت به تقویم حاضران می‌آید.',
+  },
   // The home page changes one step at a time: each switch from here on adds one thing to the dashboard everyone
   // knows and moves nothing else on it (shared/dashboard.ts, `HOME_STEPS`). All of them start switched off.
   {

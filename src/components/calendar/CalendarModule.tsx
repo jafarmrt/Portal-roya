@@ -6,7 +6,7 @@ import { Avatar } from '../common/Avatar';
 import { formatDate, todayJalali, toPersianDigits } from '../../lib/jalali';
 import { inputClass, labelClass, Modal, primaryButtonClass, secondaryButtonClass } from '../common/Modal';
 import moment from 'moment-jalaali';
-import { Calendar, CalendarDays, Plus, Cake, Flag, ChevronRight, ChevronLeft, List, Settings } from 'lucide-react';
+import { Calendar, CalendarDays, Plus, Cake, Flag, ChevronRight, ChevronLeft, List, ScrollText, Settings } from 'lucide-react';
 import { JALALI_MONTHS, JALALI_WEEKDAYS } from '../../data/holidays';
 import { dayOccasions, formatHijri, GREGORIAN_MONTHS, gregorianDate, HIJRI_MONTHS, hijriDate, holidayKey, occasionsFor } from '../../lib/occasions';
 import { EventDetailsModal } from './EventDetailsModal';
@@ -27,9 +27,10 @@ const toggleClass = (active: boolean) =>
   `flex items-center gap-1.5 px-3 py-2 text-xs font-bold rounded-xl transition-colors ${active ? 'bg-action text-white' : 'text-muted hover:bg-surface'}`;
 
 export const CalendarModule: React.FC = () => {
-  const { calendarEvents, can, employees, customHolidays, setCustomHoliday, removeCustomHoliday, focusId, myDueTodos } = usePortal();
+  const { calendarEvents, can, employees, customHolidays, featureOn, setActiveTab, setCustomHoliday, removeCustomHoliday, focusId, myDueTodos } = usePortal();
   const [openTodo, setOpenTodo] = useState<PersonalTodo | null>(null);
   const isManager = can('calendar.manage');
+  const meetingsThere = featureOn('meetingsOnePlace') && featureOn('meetings');
   const [view, setView] = useState<View>(initialView);
   const [form, setForm] = useState<{ event?: CalendarEvent; date?: string } | null>(null);
   const [selected, setSelected] = useState<Selected>(null);
@@ -168,6 +169,11 @@ export const CalendarModule: React.FC = () => {
                   >
                     <Plus className="w-4 h-4" />
                     <span>افزودن رویداد جدید</span>
+                  </button>
+                )}
+                {meetingsThere && (
+                  <button type="button" onClick={() => setActiveTab('meetings', 'new')} title="جلسه در «صورت‌جلسات» ساخته می‌شود" className={secondaryButtonClass}>
+                    <ScrollText className="w-4 h-4" /> جلسهٔ تازه
                   </button>
                 )}
                 <div className="flex items-center gap-1 bg-page border border-line p-1 rounded-2xl" role="group" aria-label="نمای تقویم">
