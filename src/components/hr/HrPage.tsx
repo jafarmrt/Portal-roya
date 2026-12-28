@@ -400,7 +400,7 @@ const HrHome: React.FC<{ summary: HrSummary }> = ({ summary }) => {
         />
       )}
       {batchId && <BatchModal id={batchId} onClose={() => setActiveTab('hr')} onOpenRequest={openRequest} />}
-      {focusId === 'ratings' && summary.canPrepareList && <RatingReportModal onClose={() => setActiveTab('hr')} />}
+      {focusId === 'ratings' && summary.seesRatings && <RatingReportModal onClose={() => setActiveTab('hr')} />}
       {(form?.form ?? newForm) === 'insurance' && (
         <InsuranceFormModal
           summary={summary}

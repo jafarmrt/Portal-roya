@@ -16,6 +16,7 @@ import {
   checkValues,
   formFields,
   groupFields,
+  isConfidential,
   isExecution,
   startersOf,
   startsOn,
@@ -80,6 +81,8 @@ export interface Access extends Engine {
   manage: boolean;
   /** HR's managers and the holders of «مدیریت اداری و منابع انسانی» read every case and start any. */
   seesAll: boolean;
+  /** «کارشناس اداری و منابع انسانی»: reads and sends every form but the confidential ones, and signs or cancels none. */
+  prepares: boolean;
   ceo: boolean;
   payer: boolean;
   finance: boolean;
@@ -99,6 +102,7 @@ export async function accessOf(viewer: SessionUser): Promise<Access> {
     viewer,
     manage,
     seesAll: manage || org.hrManagerIds.includes(viewer.id),
+    prepares: can(viewer, 'hr.prepare'),
     ceo: org.ceoIds.includes(viewer.id),
     payer: org.paymentIds.includes(viewer.id),
     finance: org.financeManagerIds.includes(viewer.id),
@@ -122,7 +126,8 @@ function namedReaders(access: Access, c: Shape): string[] {
 /** Whether the viewer reads a case: who sent it, HR, whoever its chain reached, and anyone who acted on it. */
 function sees(access: Access, c: CaseRow, acted: Set<string>) {
   const me = access.viewer.id;
-  if (access.seesAll || isMine(access, c) || acted.has(c.id) || namedReaders(access, c).includes(me)) return true;
+  if (access.seesAll || (access.prepares && !isConfidential(access.forms.of(c)))) return true;
+  if (isMine(access, c) || acted.has(c.id) || namedReaders(access, c).includes(me)) return true;
   // Whoever is told once it is approved reads it from then on, whether it is carried out yet or not.
   const approved = c.status === 'done' || isExecution(currentDef(access, c));
   const reached = c.status === 'done' ? c.steps : c.steps.slice(0, c.stepIndex + 1);
@@ -338,16 +343,19 @@ function requireApprovers(access: Access, c: Shape & { steps: string[] }) {
 
 // ——— Who may start what ———
 
-/** The units whose colleagues (or whose training) this person files for: their own, or all for HR and the CEO. */
-function unitsOf(access: Access) {
-  if (access.seesAll || access.ceo) return access.departments;
+/**
+ * The units whose colleagues (or whose training) this person files for: their own, or all for HR and the CEO.
+ * HR's specialists file for all of them too, except a confidential form.
+ */
+function unitsOf(access: Access, def?: CaseFormDef) {
+  if (access.seesAll || access.ceo || (access.prepares && !(def && isConfidential(def)))) return access.departments;
   return [...new Set([...access.headed, ...access.deputyOf])];
 }
 
 /** The units this person may send a given form for: those they manage, and their own where anyone may send it. */
 function unitsFor(access: Access, def: CaseFormDef) {
   const starters = startersOf(def);
-  const managed = unitsOf(access);
+  const managed = unitsOf(access, def);
   if (starters.who === 'managers') return managed;
   const own = access.viewer.department;
   if (starters.who === 'everyone') return [...new Set([own, ...managed])];

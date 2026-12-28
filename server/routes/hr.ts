@@ -130,6 +130,8 @@ export interface Access extends Engine {
   payer: boolean;
   /** Reads every request: HR's managers and the holders of «مدیریت اداری و منابع انسانی». */
   seesAll: boolean;
+  /** Reads every request, files for every unit and closes the advance list, HR's specialists («hr.prepare») included; signs nothing by it. */
+  prepares: boolean;
   /** Units the person heads, and units under their deputyships. */
   headed: string[];
   deputyOf: string[];
@@ -155,6 +157,7 @@ export async function accessOf(viewer: SessionUser): Promise<Access> {
     financeManager: holds(org.financeManagerIds),
     payer: holds(org.paymentIds),
     seesAll: manage || hrManager,
+    prepares: manage || hrManager || can(viewer, 'hr.prepare'),
     headed: [...heads.entries()].filter(([, id]) => id === viewer.id).map(([d]) => d),
     deputyOf: org.deputies.filter((d) => d.personId === viewer.id).flatMap((d) => d.departments),
     standsFor,
@@ -241,7 +244,7 @@ const isMine = (access: Access, r: Pick<RequestRow, 'requesterId' | 'subjectId'>
  * deputy, finance), finance for the advances in a list, and anyone who once acted on it.
  */
 function sees(access: Access, r: RequestRow, acted: Set<string>) {
-  if (access.seesAll || isMine(access, r) || acted.has(r.id)) return true;
+  if (access.prepares || isMine(access, r) || acted.has(r.id)) return true;
   const me = access.viewer.id;
   // The steps it got to: all of them once it is through, up to the one it stopped at otherwise.
   const reached = r.status === 'approved' || r.status === 'done' ? r.steps : r.steps.slice(0, r.stepIndex + 1);
@@ -720,7 +723,7 @@ const bulkSchema = z.object({ ids: z.array(z.string().min(1).max(100)).min(1).ma
 
 /** The units whose colleagues this person may send a mission for. */
 function fileForDepartments(access: Access, departments: string[]) {
-  if (access.seesAll) return departments;
+  if (access.prepares) return departments;
   return [...new Set([...access.headed, ...access.deputyOf])];
 }
 
@@ -961,7 +964,7 @@ const advancePool = () =>
     .orderBy(asc(hrRequests.updatedAt));
 
 /** Whether this person sees the advance lists: HR (who closes them), finance (who approves and pays them). */
-const seesLists = (access: Access) => access.seesAll || access.financeManager || access.payer;
+const seesLists = (access: Access) => access.prepares || access.financeManager || access.payer;
 
 hrRouter.get(
   '/hr/summary',
@@ -985,7 +988,8 @@ hrRouter.get(
     const ownBatches = await batchMap(own.map((r) => r.batchId));
     res.json({
       canManage: access.manage,
-      canPrepareList: access.seesAll,
+      canPrepareList: access.prepares,
+      seesRatings: access.seesAll,
       canBuildForms: can(viewer, 'forms.manage') || access.hrManager,
       seesLists: seesLists(access),
       approver: approves || access.hrManager || access.financeManager || access.payer || access.headed.length > 0 || access.deputyOf.length > 0 || access.standsFor.length > 0,
@@ -1003,7 +1007,7 @@ hrRouter.get(
       fileFor: fileForDepartments(access, portal.departments),
       listDays: access.hr.listDays,
       nextListDate: nextListDay(access.hr.listDays, today),
-      pool: access.seesAll ? (await advancePool()).length : 0,
+      pool: access.prepares ? (await advancePool()).length : 0,
       attendanceUrl: access.hr.attendanceUrl,
       mine: own.map((r) => serialize(r, access, ownBatches)),
     });
@@ -1491,11 +1495,11 @@ hrRouter.get(
   route(async (req, res) => {
     const access = await accessOf(currentUser(req));
     if (!seesLists(access)) throw new HttpError(404, 'مسیر یافت نشد.');
-    const pool = access.seesAll ? await advancePool() : [];
+    const pool = access.prepares ? await advancePool() : [];
     const lists = await db.select().from(hrBatches).orderBy(desc(hrBatches.createdAt)).limit(36);
     const items = await batchItems(lists.map((b) => b.id));
     res.json({
-      canPrepare: access.seesAll,
+      canPrepare: access.prepares,
       nextListDate: nextListDay(access.hr.listDays, toJalali(new Date())),
       pool: pool.map((r) => serialize(r, access, new Map())),
       batches: lists.map((b) => serializeBatch(b, access, items.get(b.id) ?? [])),
@@ -1560,7 +1564,7 @@ hrRouter.post(
     const viewer = currentUser(req);
     const { ids } = parse(z.object({ ids: z.array(z.string().min(1).max(100)).max(500).optional() }), req.body);
     const access = await accessOf(viewer);
-    if (!access.seesAll) throw new HttpError(403, 'فهرست مساعده را منابع انسانی می‌بندد.');
+    if (!access.prepares) throw new HttpError(403, 'فهرست مساعده را منابع انسانی می‌بندد.');
     const pool = (await advancePool()).filter((r) => !ids || ids.includes(r.id));
     if (pool.length === 0) throw new HttpError(400, 'مساعدهٔ تأییدشده‌ای برای این فهرست نیست.');
     if (access.org.financeManagerIds.filter((id) => access.people.has(id)).length === 0) {
