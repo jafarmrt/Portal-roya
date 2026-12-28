@@ -46,7 +46,7 @@ describe('switching parts of the portal off until they are introduced', () => {
     // «صورت‌جلسات» starts in preview, for the person in charge to bring in the old files first (tests/meetings.test.ts).
     // The steps of the home page start switched off, each to be tried on its own (tests/homeSteps.test.ts).
     // «تارگت فروش» stays off until Rahkaran's sales views are there (tests/sales.test.ts).
-    // So do the changes that keep one thing in one place, each tried on its own (e2e/home-steps.spec.ts, tests/morning.test.ts, tests/calendarTrips.test.ts, tests/clashes.test.ts).
+    // So do the changes that keep one thing in one place, each tried on its own (e2e/home-steps.spec.ts, tests/morning.test.ts, tests/calendarTrips.test.ts, tests/clashes.test.ts, tests/meetingsOnePlace.test.ts).
     const notOn = ['dayStart', 'myWork', 'tasks', 'meetings', 'pushNotifications', 'recognition', 'recruitment', 'hrServices', 'salesTarget', 'crmFollowUps', ...FEATURES.filter((f) => isChange(f.key) || isHomeStep(f.key)).map((f) => f.key)];
     expect(FEATURES.filter((f) => f.defaultState !== 'on').map((f) => f.key)).toEqual(notOn);
     expect(Object.keys(settings.features).sort()).toEqual(FEATURES.map((f) => f.key).filter((k) => !notOn.includes(k)).sort());

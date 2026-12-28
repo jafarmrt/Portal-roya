@@ -564,6 +564,7 @@ const FEATURE_RESOURCES: Record<FeatureKey, ResourceName[]> = {
   dayStart: [],
   missionCalendar: ['calendar'],
   clashWarnings: [],
+  meetingsOnePlace: [],
   todos: ['todos', 'notifications'],
   myWork: ['notifications'],
   homeOnce: [],
