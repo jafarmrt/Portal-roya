@@ -500,6 +500,9 @@ export const featureInfo = (key: FeatureKey): FeatureInfo => FEATURES.find((f) =
 /** The home cards that read «کار من», with or without its page and the new menu. */
 export const INBOX_CARDS = ['waitingCard', 'unitCard'] as const satisfies readonly FeatureKey[];
 
+/** Whether its switch stands on «صفحهٔ اول» of the settings: it changes the first page, and nothing else. */
+export const isOfHomePage = (key: FeatureKey) => key === 'homeOnce' || (isHomeStep(key) && key !== 'deskPage');
+
 /** Whether its switch is one of the steps of the home page. */
 export const isHomeStep = (key: FeatureKey) => featureInfo(key).set === 'home';
 /** Whether it changes one thing in a part that is already there; it starts switched off. */

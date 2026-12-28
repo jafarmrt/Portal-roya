@@ -77,7 +77,7 @@ export const SETTINGS_PAGES = [
   { id: 'menu-builder', group: 'menu', label: 'منوساز', hint: 'ترتیب، نام، گروه و نمایش گزینه‌های منو، با پیش‌نمایش پیش از انتشار', keywords: 'منو ساز نوار گزینه گروه ترتیب نام پنهان نمایش چیدمان انتشار', needs: ['settings.manage'] },
   { id: 'features', group: 'menu', label: 'بخش‌های پرتال', hint: 'هر بخش روشن، پیش‌نمایش یا خاموش است', needs: ['settings.manage'] },
   { id: 'pilot', group: 'menu', label: 'گروه آزمایشی', hint: 'چه کسانی بخش‌های «پیش‌نمایش» را می‌بینند', needs: ['settings.manage'] },
-  { id: 'dashboard', group: 'menu', label: 'کارت‌های داشبورد', hint: 'کارت‌هایی که همه می‌بینند و ترتیب آن‌ها', needs: ['settings.manage'] },
+  { id: 'dashboard', group: 'menu', label: 'صفحهٔ اول', hint: 'کارت‌ها، ترتیب آن‌ها و هر کلیدی که صفحهٔ اول را عوض می‌کند', keywords: 'داشبورد خانه کارت چیدمان ترتیب قدم به قدم منتظر من', needs: ['settings.manage'] },
   { id: 'work', group: 'menu', label: '«کار من» و میزها', hint: 'خلاصهٔ صبح، «واحد من» و پیوندهای میز هر نقش در منو', keywords: 'کار من خلاصهٔ صبح ساعت اعلان واحد من میز فروش مالی انبار منو پیوند', needs: ['settings.manage'] },
   { id: 'look', group: 'menu', label: 'لوگو و ظاهر', hint: 'لوگوی شرکت در هدر و برگه‌های چاپی', needs: ['settings.manage'] },
 

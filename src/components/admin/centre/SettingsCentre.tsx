@@ -13,7 +13,8 @@ import { CrmSettingsPage } from './CrmPages';
 import { BoxesPage, CategoriesPage, EmojisPage, EventsPage, OccasionsPage, ThanksSettingsPage } from './CulturePages';
 import { HistoryPage } from './HistoryPage';
 import { MenuBuilderPage } from './MenuBuilder';
-import { DashboardPage, FeaturesPage, LookPage, PilotPage, WorkLinksPage } from './MenuPages';
+import { HomePageSettings } from './HomePageSettings';
+import { FeaturesPage, LookPage, PilotPage, WorkLinksPage } from './MenuPages';
 import { ManagedListPage, RolesPage, SubstitutesPage, UnitsPage } from './OrgPages';
 import { FieldCards } from './parts';
 import { SalesSettingsPage } from './SalesPages';
@@ -86,7 +87,7 @@ function pageBody(id: SettingsPageId, target: Target | null, onChecked: () => vo
     case 'pilot':
       return <PilotPage />;
     case 'dashboard':
-      return <DashboardPage key={target?.at} first={target?.key === 'portal.dashboardDefaultOrder' ? 'order' : target?.key === 'portal.dashboardCards' ? 'cards' : 'roles'} />;
+      return <HomePageSettings key={target?.at} openRoles={target?.key.startsWith('portal.home')} />;
     case 'work':
       return <WorkLinksPage />;
     case 'look':

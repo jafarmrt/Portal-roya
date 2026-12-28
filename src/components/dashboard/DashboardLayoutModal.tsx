@@ -99,7 +99,7 @@ export const DashboardLayoutModal: React.FC<DashboardLayoutModalProps> = ({ show
 };
 
 /** How a computer screen will look: the top row, then the wide column (right) and the side column (left). */
-const LayoutPreview: React.FC<{ order: DashboardCardKey[] }> = ({ order }) => {
+export const LayoutPreview: React.FC<{ order: DashboardCardKey[] }> = ({ order }) => {
   const zone = (z: DashboardZone) => order.filter((id) => cardInfo(id).zone === z);
   const box = (id: DashboardCardKey) => (
     <div key={id} className="px-1.5 py-1 bg-white border border-line rounded-md text-xs font-bold text-ink-soft truncate">
