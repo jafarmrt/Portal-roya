@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, inArray, isNotNull, isNull, like, or, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, isNotNull, isNull, like, or, type SQL, sql } from 'drizzle-orm';
 import { Router } from 'express';
 import { z } from 'zod';
 import { isValidJalaliDate, jalaliToDate, toJalali, toPersianDigits } from '../../shared/jalali.js';
@@ -465,8 +465,8 @@ export async function addEvent(
   recordId: string,
   actor: Pick<SessionUser, 'id' | 'firstName' | 'lastName' | 'position'>,
   action: HrAction,
-  extra: { step?: string | null; comment?: string; amount?: number | null } = {},
-  on: Writer = db,
+  extra: { step?: string | null; comment?: string; amount?: number | null },
+  on: Writer,
 ) {
   await on.insert(hrEvents).values({
     recordType,
@@ -494,7 +494,8 @@ export const conflict = () => new HttpError(409, 'وضعیت این درخواس
  * Moves a request into step `index`, passing over the steps it does not need: money steps when there is
  * no money, and approval steps only the requester (or the person it is for) could sign. Past the last step
  * an advance is approved (it waits for the list) and a mission is done. The update only lands while the
- * request is still where `expected` says, so two quick taps never move it twice.
+ * request is still where `expected` says, so two quick taps never move it twice. The move and its history are
+ * written together or not at all: in a transaction of its own, or in the caller's (`on`).
  */
 async function enterStep(
   r: RequestRow,
@@ -504,11 +505,13 @@ async function enterStep(
   expected: { status: HrStatus; stepIndex: number },
   extra: Partial<RequestRow> = {},
   lead?: { action: HrAction; step?: string | null; comment?: string; amount?: number | null },
-) {
+  on?: Writer,
+): Promise<RequestRow> {
+  if (!on) return db.transaction((tx) => enterStep(r, index, actor, access, expected, extra, lead, tx));
   const next = { ...r, ...extra };
   const { index: i, done, passed, signatures } = nextStep(access, { ...pathOf(next), steps: next.steps }, index, actor);
   const now = new Date();
-  const [moved] = await db
+  const [moved] = await on
     .update(hrRequests)
     .set({
       ...extra,
@@ -525,10 +528,20 @@ async function enterStep(
   if (lead) {
     // A substitute's signature says whose place they took.
     const by = lead.step ? stepDef(defOf(access, r), lead.step) : undefined;
-    await addEvent('request', moved.id, actor, lead.action, { ...lead, comment: withBehalf(by ? standingFor(access, actor.id, pathOf(r), by.who) : '', lead.comment) });
+    await addEvent('request', moved.id, actor, lead.action, { ...lead, comment: withBehalf(by ? standingFor(access, actor.id, pathOf(r), by.who) : '', lead.comment) }, on);
   }
-  for (const p of passed) if (p.how === 'self') await addEvent('request', moved.id, actor, 'auto_approved', { step: p.key });
+  for (const p of passed) if (p.how === 'self') await addEvent('request', moved.id, actor, 'auto_approved', { step: p.key }, on);
   return moved;
+}
+
+/** Changes a request that is still as `where` says, and writes what happened in its history, together. */
+async function changeRequest(set: Partial<RequestRow>, where: SQL | undefined, actor: SessionUser, action: HrAction, event: { step?: string; comment: string }) {
+  return db.transaction(async (tx) => {
+    const [row] = await tx.update(hrRequests).set(set).where(where).returning();
+    if (!row) throw conflict();
+    await addEvent('request', row.id, actor, action, event, tx);
+    return row;
+  });
 }
 
 /** Tells whoever the request now waits on, or the people it is for once it is through. */
@@ -1127,41 +1140,44 @@ hrRouter.post(
     requireApprovers(access, { ...unsent, steps });
     const now = new Date();
     const year = toJalali(now, 'jYYYY');
-    let created: RequestRow | undefined;
+    let moved: RequestRow | undefined;
     // Two requests sent in the same moment could take the same number; the second simply takes the next.
-    for (let attempt = 0; attempt < 5 && !created; attempt++) {
+    for (let attempt = 0; attempt < 5 && !moved; attempt++) {
+      const number = await nextNumber(input.form, year);
       try {
-        [created] = await db
-          .insert(hrRequests)
-          .values({
-            id: newId('hrreq'),
-            form: input.form,
-            number: await nextNumber(input.form, year),
-            requesterId: viewer.id,
-            requesterName: fullName(viewer),
-            subjectId: built.subject.id,
-            subjectName: fullName(built.subject),
-            subjectCode: built.subject.employeeCode,
-            subjectPosition: built.subject.position,
-            department: built.subject.department,
-            requestDate: toJalali(now),
-            data: built.data as unknown as Record<string, unknown>,
-            requestedAmount: built.amount,
-            amount: built.amount,
-            steps,
-            stepIndex: 0,
-            formVersion: current.version,
-            formCode: current.def.code,
-            formRevision: current.def.revision,
-          })
-          .returning();
+        moved = await db.transaction(async (tx) => {
+          const [created] = await tx
+            .insert(hrRequests)
+            .values({
+              id: newId('hrreq'),
+              form: input.form,
+              number,
+              requesterId: viewer.id,
+              requesterName: fullName(viewer),
+              subjectId: built.subject.id,
+              subjectName: fullName(built.subject),
+              subjectCode: built.subject.employeeCode,
+              subjectPosition: built.subject.position,
+              department: built.subject.department,
+              requestDate: toJalali(now),
+              data: built.data as unknown as Record<string, unknown>,
+              requestedAmount: built.amount,
+              amount: built.amount,
+              steps,
+              stepIndex: 0,
+              formVersion: current.version,
+              formCode: current.def.code,
+              formRevision: current.def.revision,
+            })
+            .returning();
+          return enterStep(created, 0, viewer, access, { status: 'pending', stepIndex: 0 }, {}, { action: 'submitted', amount: built.amount }, tx);
+        });
       } catch (err) {
         const code = (err as { code?: string }).code ?? (err as { cause?: { code?: string } }).cause?.code;
         if (code !== '23505') throw err;
       }
     }
-    if (!created) throw new HttpError(409, 'ثبت درخواست همین حالا ممکن نشد. دوباره بفرستید.');
-    const moved = await enterStep(created, 0, viewer, access, { status: 'pending', stepIndex: 0 }, {}, { action: 'submitted', amount: built.amount });
+    if (!moved) throw new HttpError(409, 'ثبت درخواست همین حالا ممکن نشد. دوباره بفرستید.');
     await announce(moved, viewer, access);
     broadcastChange('hr');
     res.status(201).json(serialize(moved, access, new Map()));
@@ -1205,24 +1221,27 @@ hrRouter.put(
 async function approve(access: Access, r: RequestRow, step: CaseStepDef, comment: string, extra: Partial<RequestRow> = {}, amount: number | null = null) {
   const viewer = access.viewer;
   const parts = partsOf(access, pathOf(r), step);
-  let from = r;
-  if (parts) {
-    const mine = signParts(access, shapeOf(r), step, parts, viewer, comment);
-    const add = Object.fromEntries(mine.map((p) => [p.key, p.signature]));
-    const [row] = await db
+  const expected = { status: 'pending' as const, stepIndex: r.stepIndex };
+  if (!parts) {
+    const moved = await enterStep(r, r.stepIndex + 1, viewer, access, expected, extra, { action: 'approved', step: step.key, comment, amount });
+    await announce(moved, viewer, access);
+    return moved;
+  }
+  const mine = signParts(access, shapeOf(r), step, parts, viewer, comment);
+  const add = Object.fromEntries(mine.map((p) => [p.key, p.signature]));
+  const { row, through } = await db.transaction(async (tx) => {
+    const [signed] = await tx
       .update(hrRequests)
       .set({ signatures: sql`${hrRequests.signatures} || ${JSON.stringify(add)}::jsonb`, updatedAt: new Date() })
       .where(and(eq(hrRequests.id, r.id), eq(hrRequests.status, 'pending'), eq(hrRequests.stepIndex, r.stepIndex)))
       .returning();
-    if (!row) throw conflict();
-    for (const p of mine) await addEvent('request', r.id, viewer, 'approved', { step: step.everyone ? step.key : `${step.key}:${p.key}`, comment: p.comment });
-    if (!parts.every((p) => row.signatures[p.key])) return row;
-    from = row;
-  }
-  const lead = parts ? undefined : { action: 'approved' as const, step: step.key, comment, amount };
-  const moved = await enterStep(from, r.stepIndex + 1, viewer, access, { status: 'pending', stepIndex: r.stepIndex }, extra, lead);
-  await announce(moved, viewer, access);
-  return moved;
+    if (!signed) throw conflict();
+    for (const p of mine) await addEvent('request', r.id, viewer, 'approved', { step: step.everyone ? step.key : `${step.key}:${p.key}`, comment: p.comment }, tx);
+    if (!parts.every((p) => signed.signatures[p.key])) return { row: signed, through: false };
+    return { row: await enterStep(signed, r.stepIndex + 1, viewer, access, expected, extra, undefined, tx), through: true };
+  });
+  if (through) await announce(row, viewer, access);
+  return row;
 }
 
 /** An approval: approve (with the amount where this step may change it), return for correction, or reject. */
@@ -1245,13 +1264,14 @@ async function decide(access: Access, r: RequestRow, input: z.infer<typeof decis
     return approve(access, r, step, input.comment, changed ? { amount } : {}, changed ? amount : null);
   }
   const status = input.decision === 'reject' ? 'rejected' : 'returned';
-  const [row] = await db
-    .update(hrRequests)
-    .set({ status, signatures: {}, updatedAt: new Date(), stepSince: new Date(), remindedAt: null })
-    .where(and(eq(hrRequests.id, r.id), eq(hrRequests.status, 'pending'), eq(hrRequests.stepIndex, r.stepIndex)))
-    .returning();
-  if (!row) throw conflict();
-  await addEvent('request', row.id, viewer, status, { step: step.key, comment: withBehalf(standingFor(access, viewer.id, pathOf(r), whoOf(step)), input.comment) });
+  const now = new Date();
+  const row = await changeRequest(
+    { status, signatures: {}, updatedAt: now, stepSince: now, remindedAt: null },
+    and(eq(hrRequests.id, r.id), eq(hrRequests.status, 'pending'), eq(hrRequests.stepIndex, r.stepIndex)),
+    viewer,
+    status,
+    { step: step.key, comment: withBehalf(standingFor(access, viewer.id, pathOf(r), whoOf(step)), input.comment) },
+  );
   await tell(
     [r.requesterId, r.subjectId],
     r.id,
@@ -1275,13 +1295,13 @@ async function decideSettlement(access: Access, r: RequestRow, step: CaseStepDef
   if (input.decision === 'return') {
     const reportAt = r.steps.findIndex((key) => stepDef(defOf(access, r), key)?.task === 'report');
     const now = new Date();
-    const [row] = await db
-      .update(hrRequests)
-      .set({ stepIndex: reportAt, signatures: {}, stepSince: now, remindedAt: null, updatedAt: now })
-      .where(and(eq(hrRequests.id, r.id), eq(hrRequests.status, 'pending'), eq(hrRequests.stepIndex, r.stepIndex)))
-      .returning();
-    if (!row) throw conflict();
-    await addEvent('request', row.id, viewer, 'returned', { step: step.key, comment: withBehalf(standingFor(access, viewer.id, pathOf(r), whoOf(step)), input.comment) });
+    const row = await changeRequest(
+      { stepIndex: reportAt, signatures: {}, stepSince: now, remindedAt: null, updatedAt: now },
+      and(eq(hrRequests.id, r.id), eq(hrRequests.status, 'pending'), eq(hrRequests.stepIndex, r.stepIndex)),
+      viewer,
+      'returned',
+      { step: step.key, comment: withBehalf(standingFor(access, viewer.id, pathOf(r), whoOf(step)), input.comment) },
+    );
     await tell(
       [ownerOf(access, r)],
       r.id,
@@ -1460,13 +1480,14 @@ hrRouter.post(
     const r = await visibleRequest(access, req.params.id);
     if (!allowed(access, r).cancel) throw new HttpError(403, 'این درخواست را نمی‌توانید لغو کنید.');
     const waiting = waitingOn(access, r);
-    const [row] = await db
-      .update(hrRequests)
-      .set({ status: 'cancelled', updatedAt: new Date() })
-      .where(and(eq(hrRequests.id, r.id), eq(hrRequests.status, r.status), r.batchId ? eq(hrRequests.batchId, r.batchId) : isNull(hrRequests.batchId)))
-      .returning();
-    if (!row) throw conflict();
-    await addEvent('request', row.id, viewer, 'cancelled', { comment });
+    // An advance cancelled while HR closes the list goes one way or the other, never both.
+    const row = await changeRequest(
+      { status: 'cancelled', updatedAt: new Date() },
+      and(eq(hrRequests.id, r.id), eq(hrRequests.status, r.status), r.batchId ? eq(hrRequests.batchId, r.batchId) : isNull(hrRequests.batchId)),
+      viewer,
+      'cancelled',
+      { comment },
+    );
     await tell([r.requesterId, r.subjectId, ...waiting], r.id, `${HR_FORMS[r.form].label} لغو شد`, `${fullName(viewer)}: «${shorten(comment, 200)}»`, viewer.id);
     broadcastChange('hr');
     res.json(serialize(row, access, new Map()));
@@ -1587,32 +1608,33 @@ hrRouter.post(
     }
     const now = new Date();
     const month = toJalali(now, 'jYYYY/jMM');
-    let batch: BatchRow | undefined;
-    for (let attempt = 0; attempt < 5 && !batch; attempt++) {
+    let closed: { batch: BatchRow; taken: RequestRow[]; total: number } | undefined;
+    for (let attempt = 0; attempt < 5 && !closed; attempt++) {
       const [{ count }] = await db.select({ count: sql<number>`count(*)::int` }).from(hrBatches).where(like(hrBatches.number, `${month}-%`));
       try {
-        [batch] = await db
-          .insert(hrBatches)
-          .values({ id: newId('hrlist'), number: `${month}-${count + 1}`, listDate: toJalali(now), preparedById: viewer.id, preparedByName: fullName(viewer) })
-          .returning();
+        closed = await db.transaction(async (tx) => {
+          const [batch] = await tx
+            .insert(hrBatches)
+            .values({ id: newId('hrlist'), number: `${month}-${count + 1}`, listDate: toJalali(now), preparedById: viewer.id, preparedByName: fullName(viewer) })
+            .returning();
+          const taken = await tx
+            .update(hrRequests)
+            .set({ batchId: batch.id, updatedAt: now })
+            .where(and(inArray(hrRequests.id, pool.map((r) => r.id)), eq(hrRequests.status, 'approved'), isNull(hrRequests.batchId)))
+            .returning();
+          if (taken.length === 0) throw conflict();
+          for (const r of taken) await addEvent('request', r.id, viewer, 'listed', { comment: batchLabel(batch.number) }, tx);
+          const total = taken.reduce((sum, r) => sum + r.amount, 0);
+          await addEvent('batch', batch.id, viewer, 'list_closed', { amount: total, comment: `${toPersianDigits(taken.length)} درخواست` }, tx);
+          return { batch, taken, total };
+        });
       } catch (err) {
         const code = (err as { code?: string }).code ?? (err as { cause?: { code?: string } }).cause?.code;
         if (code !== '23505') throw err;
       }
     }
-    if (!batch) throw new HttpError(409, 'بستن فهرست همین حالا ممکن نشد. دوباره امتحان کنید.');
-    const taken = await db
-      .update(hrRequests)
-      .set({ batchId: batch.id, updatedAt: now })
-      .where(and(inArray(hrRequests.id, pool.map((r) => r.id)), eq(hrRequests.status, 'approved'), isNull(hrRequests.batchId)))
-      .returning();
-    if (taken.length === 0) {
-      await db.delete(hrBatches).where(eq(hrBatches.id, batch.id));
-      throw conflict();
-    }
-    for (const r of taken) await addEvent('request', r.id, viewer, 'listed', { comment: batchLabel(batch.number) });
-    const total = taken.reduce((sum, r) => sum + r.amount, 0);
-    await addEvent('batch', batch.id, viewer, 'list_closed', { amount: total, comment: `${toPersianDigits(taken.length)} درخواست` });
+    if (!closed) throw new HttpError(409, 'بستن فهرست همین حالا ممکن نشد. دوباره امتحان کنید.');
+    const { batch, taken, total } = closed;
     await tell(
       withSubstitutes(access, access.org.financeManagerIds),
       `list-${batch.id}`,
@@ -1648,22 +1670,27 @@ hrRouter.post(
     const left = items.filter((r) => !removed.has(r.id));
     const status: BatchStatus = left.length === 0 ? 'closed' : 'payment';
     const now = new Date();
-    const [moved] = await db
-      .update(hrBatches)
-      .set({ status, stepSince: now, remindedAt: null, updatedAt: now })
-      .where(and(eq(hrBatches.id, b.id), eq(hrBatches.status, 'finance')))
-      .returning();
-    if (!moved) throw conflict();
-    for (const r of items.filter((x) => removed.has(x.id))) {
-      const [row] = await db.update(hrRequests).set({ status: 'rejected', updatedAt: now }).where(and(eq(hrRequests.id, r.id), eq(hrRequests.status, 'approved'))).returning();
-      if (!row) continue;
-      await addEvent('request', r.id, viewer, 'list_removed', { step: 'finance', comment: withBehalf(behalf, removed.get(r.id)) });
+    const out = items.filter((r) => removed.has(r.id));
+    const total = left.reduce((sum, r) => sum + r.amount, 0);
+    const moved = await db.transaction(async (tx) => {
+      const [moved] = await tx
+        .update(hrBatches)
+        .set({ status, stepSince: now, remindedAt: null, updatedAt: now })
+        .where(and(eq(hrBatches.id, b.id), eq(hrBatches.status, 'finance')))
+        .returning();
+      if (!moved) throw conflict();
+      for (const r of out) {
+        await tx.update(hrRequests).set({ status: 'rejected', updatedAt: now }).where(eq(hrRequests.id, r.id));
+        await addEvent('request', r.id, viewer, 'list_removed', { step: 'finance', comment: withBehalf(behalf, removed.get(r.id)) }, tx);
+      }
+      // Each advance keeps the finance manager's approval in its own history (and on its printed form).
+      for (const r of left) await addEvent('request', r.id, viewer, 'list_approved', { step: 'finance', comment: withBehalf(behalf, batchLabel(b.number)) }, tx);
+      await addEvent('batch', b.id, viewer, 'list_approved', { step: 'finance', comment: withBehalf(behalf, input.comment), amount: total }, tx);
+      return moved;
+    });
+    for (const r of out) {
       await tell([r.subjectId], r.id, 'مساعدهٔ شما در مالی تأیید نشد', `${fullName(viewer)} (مدیر مالی): «${shorten(removed.get(r.id)!, 200)}»`, viewer.id);
     }
-    // Each advance keeps the finance manager's approval in its own history (and on its printed form).
-    for (const r of left) await addEvent('request', r.id, viewer, 'list_approved', { step: 'finance', comment: withBehalf(behalf, batchLabel(b.number)) });
-    const total = left.reduce((sum, r) => sum + r.amount, 0);
-    await addEvent('batch', b.id, viewer, 'list_approved', { step: 'finance', comment: withBehalf(behalf, input.comment), amount: total });
     if (status === 'payment') {
       await tell(
         withSubstitutes(access, access.org.paymentIds),
