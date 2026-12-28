@@ -503,9 +503,12 @@ const BatchRow: React.FC<{ batch: BatchView; onOpen: () => void }> = ({ batch: b
   </li>
 );
 
+const LISTS_PAGE = 24;
+
 /** «فهرست مساعده»: for HR the pool to close, and for HR and finance every list with its state. */
 export const AdvanceListsView: React.FC<{ openBatch: (id: string) => void }> = ({ openBatch }) => {
   const { data, error } = useAdvanceLists(true);
+  const [shown, setShown] = useState(LISTS_PAGE);
   const batches = useMemo(() => [...(data?.batches ?? [])].sort((a, b) => Number(b.waitingOnMe) - Number(a.waitingOnMe) || b.createdAt.localeCompare(a.createdAt)), [data]);
   if (!data) return <p className="text-sm text-muted text-center py-10" role="status">{error ? 'فهرست‌ها دریافت نشد.' : 'در حال دریافت…'}</p>;
   return (
@@ -517,10 +520,15 @@ export const AdvanceListsView: React.FC<{ openBatch: (id: string) => void }> = (
           <EmptyState icon={<ClipboardList />} title="هنوز فهرستی بسته نشده است." compact />
         ) : (
           <ul className="divide-y divide-line border border-line rounded-2xl overflow-hidden bg-white">
-            {batches.map((b) => (
+            {batches.slice(0, shown).map((b) => (
               <BatchRow key={b.id} batch={b} onOpen={() => openBatch(b.id)} />
             ))}
           </ul>
+        )}
+        {batches.length > shown && (
+          <button type="button" onClick={() => setShown(shown + LISTS_PAGE)} className="text-xs font-bold text-red-800 hover:underline">
+            فهرست‌های قدیمی‌تر ({toPersianDigits(batches.length - shown)})
+          </button>
         )}
       </section>
     </div>
