@@ -37,8 +37,10 @@ export default async function globalSetup(config: FullConfig) {
   await ok(await admin.put('/api/settings/features/dayStart', { data: { state: 'on' } }));
   // The same for «منوی تازه و «کار من»»; e2e/navigation.spec.ts and mobile.spec.ts try the old menu too.
   await ok(await admin.put('/api/settings/features/myWork', { data: { state: 'on' } }));
-  // And for «داشبورد نقش‌ها و میز فروش»; what is only on the older home page is tried with `withOldHome`.
+  // And for «خانهٔ تازه بر اساس نقش» and «میز فروش»; what is only on the dashboard for everyone is tried with
+  // `withOldHome`, and the cards added to that one with `withSteps`.
   await ok(await admin.put('/api/settings/features/roleHome', { data: { state: 'on' } }));
+  await ok(await admin.put('/api/settings/features/deskPage', { data: { state: 'on' } }));
   // «سپاس» starts switched off; the tests switch it on to try it.
   await ok(await admin.put('/api/settings/features/recognition', { data: { state: 'on' } }));
   // These two have seen the tutorials of «سپاس» already; e2e/thanks-tutorial.spec.ts tries them with new colleagues.

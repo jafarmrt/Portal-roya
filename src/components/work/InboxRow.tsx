@@ -113,3 +113,25 @@ export const InboxRow: React.FC<{ item: InboxItem; busy: boolean }> = ({ item, b
     </RowFrame>
   );
 };
+
+const answerButton = 'shrink-0 inline-flex items-center justify-center min-h-9 min-w-16 px-3 rounded-xl text-xs font-bold transition-colors disabled:opacity-60';
+const loudAnswer = `${answerButton} bg-action hover:bg-action-hover text-white`;
+const quietAnswer = `${answerButton} bg-white border border-line-strong hover:border-brand hover:text-brand-strong text-ink-soft`;
+
+/** The one button of a row on the home page: its first answer, or the way to the page where it is answered. */
+export const FirstAnswer: React.FC<{ item: InboxItem; busy: boolean }> = ({ item, busy }) => {
+  const { setActiveTab } = usePortal();
+  const answer = item.actions.find((a) => a.primary) ?? (item.open ? undefined : item.actions[0]);
+  const label = answer?.label ?? item.open ?? 'باز کردن';
+  return (
+    <button
+      type="button"
+      disabled={busy}
+      onClick={() => (answer ? answerInbox(item, answer) : setActiveTab(item.link.tab, item.link.id))}
+      aria-label={`${label}: ${item.title}`}
+      className={answer?.primary ? loudAnswer : quietAnswer}
+    >
+      {label}
+    </button>
+  );
+};

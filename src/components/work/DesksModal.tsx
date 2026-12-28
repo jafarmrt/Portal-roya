@@ -165,7 +165,7 @@ export const DesksModal: React.FC<{ onClose: () => void }> = ({ onClose }) => {
               <RotateCcw className="w-3.5 h-3.5" /> بازگشت {role ? 'این نقش' : 'این میز'} به پیش‌فرض
             </button>
           )}
-          {featureOn(appSettings, 'roleHome') && touched.size === 0 && !extrasTouched && draft[desk].some((l) => l.startsWith('docs:')) && (
+          {featureOn(appSettings, 'deskPage') && touched.size === 0 && !extrasTouched && draft[desk].some((l) => l.startsWith('docs:')) && (
             <button type="button" onClick={() => setActiveTab('desk', desk)} className="min-h-10 text-xs font-bold text-brand hover:underline">
               دیدن صفحهٔ میز {deskLabel(desk)}
             </button>

@@ -1,13 +1,14 @@
-import React from 'react';
+import React, { useState } from 'react';
 import moment from 'moment-jalaali';
 import { CheckCircle2, ChevronLeft, ListChecks } from 'lucide-react';
 import type { ModuleId } from '../../../shared/modules';
 import { usePortal } from '../../context/PortalContext';
+import { tabOn } from '../../lib/features';
 import { useInbox } from '../../lib/inboxStore';
 import { dayLabel, toPersianDigits, todayJalali } from '../../lib/jalali';
 import { ModuleIcon } from '../../moduleIcons';
 import { SkeletonRows } from '../common/Placeholder';
-import { DuePill } from './InboxRow';
+import { DuePill, FirstAnswer } from './InboxRow';
 
 /** Rows of the list on the dashboard; the rest are behind «همه». */
 const SHOWN = 5;
@@ -31,10 +32,16 @@ function useWeek() {
   return rows.sort((a, b) => a.date.localeCompare(b.date) || a.time.localeCompare(b.time));
 }
 
-/** «منتظر من» on the dashboard: the top of «کار من» with its own number, and the week's programme under it. */
-export const InboxCard: React.FC = () => {
-  const { setActiveTab } = usePortal();
-  const inbox = useInbox();
+/**
+ * «منتظر من» on the dashboard: the top of «کار من» with its own number, and the week's programme under it;
+ * with `answers` each row has the button of its first answer.
+ */
+export const InboxCard: React.FC<{ answers?: boolean }> = ({ answers = false }) => {
+  const { setActiveTab, appSettings } = usePortal();
+  const inbox = useInbox('waitingCard');
+  // Without the page «کار من» the whole list opens here.
+  const page = tabOn(appSettings, 'work');
+  const [all, setAll] = useState(false);
   const week = useWeek();
   if (!inbox) return null;
   return (
@@ -47,9 +54,11 @@ export const InboxCard: React.FC = () => {
           منتظر من
         </h2>
         {inbox.count > 0 && <span className="px-2 py-0.5 text-xs font-bold bg-amber-400 text-amber-950 rounded-full">{toPersianDigits(inbox.count)}</span>}
-        <button type="button" onClick={() => setActiveTab('work')} className="tap-area mr-auto text-xs font-bold text-brand hover:underline">
-          همه
-        </button>
+        {(page || inbox.count > SHOWN) && (
+          <button type="button" onClick={() => (page ? setActiveTab('work') : setAll(!all))} className="tap-area mr-auto text-xs font-bold text-brand hover:underline">
+            {all ? 'کمتر' : 'همه'}
+          </button>
+        )}
       </div>
 
       {!inbox.loaded ? (
@@ -60,18 +69,22 @@ export const InboxCard: React.FC = () => {
         </p>
       ) : (
         <ul className="-mx-1.5">
-          {inbox.waiting.slice(0, SHOWN).map((i) => (
-            <li key={i.key}>
-              <button type="button" onClick={() => setActiveTab(i.link.tab, i.link.id)} title={`${i.kind}: ${i.title}`} className={rowClass}>
+          {inbox.waiting.slice(0, all ? undefined : SHOWN).map((i) => (
+            <li key={i.key} className={answers ? 'flex items-center gap-1 pe-1.5' : ''}>
+              <button type="button" onClick={() => setActiveTab(i.link.tab, i.link.id)} title={`${i.kind}: ${i.title}`} className={`${rowClass} min-w-0`}>
                 <span className="shrink-0 text-brand-strong" aria-hidden="true">
                   <ModuleIcon id={i.module} />
                 </span>
                 <span className="flex-1 min-w-0">
                   <span className="block text-xs font-bold text-ink truncate">{i.title}</span>
-                  <span className="block text-xs text-muted truncate">{i.standingFor ? `به جای ${i.standingFor} · ${i.kind}` : i.kind}</span>
+                  <span className="flex items-center gap-1.5 text-xs text-muted">
+                    <span className="truncate">{i.standingFor ? `به جای ${i.standingFor} · ${i.kind}` : i.kind}</span>
+                    {answers && <DuePill due={i.due} since={i.since} />}
+                  </span>
                 </span>
-                <DuePill due={i.due} since={i.since} />
+                {!answers && <DuePill due={i.due} since={i.since} />}
               </button>
+              {answers && <FirstAnswer item={i} busy={inbox.busy.has(i.key)} />}
             </li>
           ))}
         </ul>

@@ -8,14 +8,15 @@ export async function openFromWork(page: Page, title: string) {
 
 export const workRow = (page: Page, title: string) => page.getByRole('main').getByRole('listitem').filter({ has: page.getByRole('button', { name: title, exact: true }) });
 
-/** The portal as it is for someone a part is not switched on for yet, whatever the other tests do meanwhile. */
-async function without(page: Page, part: string) {
+/** The portal as it is for someone these parts are switched on or off for, whatever the other tests do meanwhile. */
+async function withParts(page: Page, { off = [], on = [] }: { off?: string[]; on?: string[] }) {
   await page.route('**/api/settings', async (route) => {
     if (route.request().method() !== 'GET') return route.fallback();
     try {
       const response = await route.fetch();
       const body = await response.json();
-      delete body.features?.[part];
+      for (const part of off) delete body.features?.[part];
+      for (const part of on) body.features[part] = 'on';
       await route.fulfill({ response, json: body });
     } catch {
       // The test is over and its page is closed.
@@ -24,11 +25,13 @@ async function without(page: Page, part: string) {
 }
 
 /** Without «منوی تازه و «کار من»». */
-export const withOldMenu = (page: Page) => without(page, 'myWork');
-/** Without «داشبورد نقش‌ها»: the one dashboard for everyone, which visitors always see. */
-export const withOldHome = (page: Page) => without(page, 'roleHome');
+export const withOldMenu = (page: Page) => withParts(page, { off: ['myWork'] });
+/** Without «خانهٔ تازه بر اساس نقش»: the one dashboard for everyone, which visitors always see. */
+export const withOldHome = (page: Page) => withParts(page, { off: ['roleHome'] });
+/** That dashboard with these of its steps switched on (shared/dashboard.ts), and no desk page unless it is named. */
+export const withSteps = (page: Page, ...on: string[]) => withParts(page, { off: ['roleHome', 'deskPage'], on });
 /** The home page with «کارت‌های بیشتر» already open, for a test about one of the cards behind it. */
 export const withAllCards = (page: Page) => page.addInitScript(() => localStorage.setItem('roya-portal:home-more', '1'));
 
-/** Ends `withOldMenu` and `withOldHome`: the page may still be reading the settings when the test is over, and its answer is then gone. */
+/** Ends `withOldMenu`, `withOldHome` and `withSteps`: the page may still be reading the settings when the test is over, and its answer is then gone. */
 export const endOldMenu = (page: Page) => page.unrouteAll({ behavior: 'ignoreErrors' });

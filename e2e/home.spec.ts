@@ -1,7 +1,7 @@
 import { expect, test, type Browser, type Page } from '@playwright/test';
 import moment from 'moment-jalaali';
 
-// «داشبورد نقش‌ها»: each person's home page is made of the cards of their role. What waits is answered on it,
+// «خانهٔ تازه بر اساس نقش»: each person's home page is made of the cards of their role. What waits is answered on it,
 // an empty card is one line, the rest is behind «کارت‌های بیشتر», and the person's own order stays.
 
 const today = moment().format('jYYYY/jMM/jDD');
