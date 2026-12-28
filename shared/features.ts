@@ -326,6 +326,17 @@ export const FEATURES = [
     defaultState: 'off',
     intro: 'از امروز به‌جای چند اعلان پشت سر هم، هر صبح یک پیام از پرتال می‌گیرید که همهٔ یادآوری‌های آن روز در آن است. روی هر سطر بزنید تا همان چیز باز شود. کار تازه و درخواست تأیید مثل قبل همان لحظه خبر داده می‌شود.',
   },
+  {
+    key: 'missionCalendar',
+    label: 'مأموریت در تقویم',
+    hint: 'مأموریتی که همهٔ تأییدها را گرفته، در تقویم خود همکار و مدیرش می‌آید: فقط مقصد و روزها، بدون مبلغ. مدیر یعنی مدیر مستقیم، و اگر تعیین نشده باشد مدیر واحد. بقیهٔ همکاران چیزی نمی‌بینند.',
+    set: 'steps',
+    needs: 'hrServices',
+    cards: [],
+    notificationTypes: [],
+    defaultState: 'off',
+    intro: 'از امروز مأموریت تأییدشدهٔ شما در تقویم پرتال می‌آید. مدیرتان هم مقصد و روزهای آن را در تقویم خودش می‌بیند.',
+  },
   // The home page changes one step at a time: each switch from here on adds one thing to the dashboard everyone
   // knows and moves nothing else on it (shared/dashboard.ts, `HOME_STEPS`). All of them start switched off.
   {

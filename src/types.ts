@@ -485,7 +485,7 @@ export interface CalendarNote {
   id: string;
   title: string;
   date: string; // Jalali 'YYYY/MM/DD'
-  type: 'holiday' | 'training' | 'birthday' | 'meeting' | 'event';
+  type: 'holiday' | 'training' | 'birthday' | 'meeting' | 'event' | 'mission';
   description: string;
   time?: string;
   location?: string;
@@ -499,6 +499,10 @@ export interface CalendarEvent extends CalendarNote {
   /** Set when the entry is one of the person's meetings («صورت‌جلسات»); it is opened there. */
   meetingId?: string;
   meetingRole?: 'attendee' | 'informed' | null;
+  /** The last day of an entry that takes several (a mission). */
+  endDate?: string;
+  /** Set on the person's own approved mission; its request opens in «اداری و منابع انسانی». */
+  missionId?: string;
   targetDepartments: string[];
   targetLocations: string[];
   targetRoles: string[];

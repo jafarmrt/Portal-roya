@@ -1,6 +1,6 @@
 import React from 'react';
-import { Cake, Calendar, GraduationCap, PartyPopper, Sparkles, Video } from 'lucide-react';
-import { toPersianDigits } from '../../lib/jalali';
+import { Cake, Calendar, GraduationCap, PartyPopper, Plane, Sparkles, Video } from 'lucide-react';
+import { formatDate, toPersianDigits } from '../../lib/jalali';
 import type { CalendarNote } from '../../types';
 
 type EntryType = CalendarNote['type'];
@@ -11,6 +11,7 @@ export const TYPE_LABELS: Record<EntryType, string> = {
   holiday: 'تعطیلی',
   training: 'آموزش',
   birthday: 'تولد',
+  mission: 'مأموریت',
 };
 
 /** Colours of an entry's chip in the month grid and the lists. */
@@ -21,6 +22,7 @@ export const typeChipClass = (type: EntryType) =>
     holiday: 'bg-red-100 text-red-700',
     birthday: 'bg-pink-100 text-pink-700',
     event: 'bg-amber-100 text-amber-800',
+    mission: 'bg-teal-100 text-teal-800',
   })[type];
 
 export const TypeIcon: React.FC<{ type: EntryType; className?: string }> = ({ type, className = 'w-5 h-5' }) => {
@@ -35,6 +37,8 @@ export const TypeIcon: React.FC<{ type: EntryType; className?: string }> = ({ ty
       return <Video className={`${className} text-indigo-500`} />;
     case 'event':
       return <PartyPopper className={`${className} text-amber-600`} />;
+    case 'mission':
+      return <Plane className={`${className} text-teal-600`} />;
     default:
       return <Calendar className={`${className} text-muted`} />;
   }
@@ -47,6 +51,13 @@ export const timeRange = (e: { time?: string; endTime?: string }) =>
 /** Jalali 'YYYY/MM/DD' for a day of a Jalali month (month counted from 0). */
 export const jalaliKey = (year: number, month: number, day: number) =>
   `${year}/${String(month + 1).padStart(2, '0')}/${String(day).padStart(2, '0')}`;
+
+/** Whether an entry falls on a Jalali day; one of several days is on each of them. */
+export const isOn = (e: { date: string; endDate?: string }, day: string) => e.date <= day && day <= (e.endDate ?? e.date);
+
+/** "۱۰ دی ۱۴۰۵", or "۱۰ دی ۱۴۰۵ تا ۱۲ دی ۱۴۰۵" for an entry of several days. */
+export const dateRange = (e: { date: string; endDate?: string }) =>
+  e.endDate && e.endDate !== e.date ? `${formatDate(e.date)} تا ${formatDate(e.endDate)}` : formatDate(e.date);
 
 /** Timed entries in order, all-day ones first. */
 export const byTime = (a: { time?: string }, b: { time?: string }) => (a.time ?? '').localeCompare(b.time ?? '');

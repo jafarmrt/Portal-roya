@@ -467,6 +467,9 @@ export const PortalProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const isReady = Boolean(currentUser && !currentUser.mustChangePassword) || isGuest;
   const guestAccessRef = useRef(false);
   guestAccessRef.current = guestAccess;
+  // Read when a signal arrives, long after the listener was made.
+  const missionsOnCalendar = useRef(false);
+  missionsOnCalendar.current = isFeatureOn(appSettings, 'missionCalendar');
 
   const requestLogin = useCallback((reason?: string) => setLoginPrompt(reason || DEFAULT_LOGIN_REASON), []);
   const closeLoginPrompt = useCallback(() => setLoginPrompt(null), []);
@@ -760,6 +763,8 @@ export const PortalProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         // «جذب و استخدام» keeps its own lists (src/components/recruitment/recruitmentStore.ts).
         if (resource === 'recruitment') window.dispatchEvent(new Event(RECRUITMENT_EVENT));
         if (resource === 'hr') window.dispatchEvent(new Event(HR_EVENT));
+        // A mission approved or cancelled comes to the calendar or leaves it.
+        if (resource === 'hr' && missionsOnCalendar.current) refreshSoon('calendar');
         if (resource === 'meetings') window.dispatchEvent(new Event(MEETINGS_EVENT));
         if (resource in loaders) refreshSoon(resource as Resource);
       } catch {
