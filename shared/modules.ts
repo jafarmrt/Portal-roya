@@ -100,7 +100,7 @@ export const MODULES = [
     hint: 'لیست قیمت، کاتالوگ، فرم‌ها و سامانه‌های نقش شما، یک‌جا',
     group: 'desk',
     access: 'signedIn',
-    feature: 'roleHome',
+    feature: 'deskPage',
     guestNote: 'برای دیدن میز کار خود وارد حساب کاربری شوید.',
     words: 'میز فروش لیست قیمت کاتالوگ شرایط فروش ابزار',
   },

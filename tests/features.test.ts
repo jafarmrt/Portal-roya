@@ -3,7 +3,7 @@ import request from 'supertest';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { db, pool } from '../server/db/index';
 import { auditLog, employees, news, settings } from '../server/db/schema';
-import { FEATURES, introCardsAllowed } from '../shared/features';
+import { FEATURES, introCardsAllowed, isHomeStep } from '../shared/features';
 import { currentJalaliYear } from '../shared/jalali';
 import { app, createEmployee, resetDatabase, setupAdmin } from './helpers';
 
@@ -44,9 +44,9 @@ describe('switching parts of the portal off until they are introduced', () => {
     // «جذب و استخدام» starts in preview, and even when on only managers see it (tests/recruitment.test.ts).
     // «اداری و منابع انسانی» starts in preview too, for HR to try with a few colleagues (tests/hr.test.ts).
     // «صورت‌جلسات» starts in preview, for the person in charge to bring in the old files first (tests/meetings.test.ts).
-    // «داشبورد نقش‌ها» starts switched off: the menu settles first (tests/homeCards.test.ts, tests/menuLayout.test.ts).
+    // The steps of the home page start switched off, each to be tried on its own (tests/homeSteps.test.ts).
     // «تارگت فروش» stays off until Rahkaran's sales views are there (tests/sales.test.ts).
-    const notOn = ['dayStart', 'myWork', 'roleHome', 'tasks', 'meetings', 'pushNotifications', 'recognition', 'recruitment', 'hrServices', 'salesTarget', 'crmFollowUps'];
+    const notOn = ['dayStart', 'myWork', 'tasks', 'meetings', 'pushNotifications', 'recognition', 'recruitment', 'hrServices', 'salesTarget', 'crmFollowUps', ...FEATURES.filter((f) => isHomeStep(f.key)).map((f) => f.key)];
     expect(FEATURES.filter((f) => f.defaultState !== 'on').map((f) => f.key)).toEqual(notOn);
     expect(Object.keys(settings.features).sort()).toEqual(FEATURES.map((f) => f.key).filter((k) => !notOn.includes(k)).sort());
     expect(Object.values(settings.features).every((s) => s === 'on')).toBe(true);

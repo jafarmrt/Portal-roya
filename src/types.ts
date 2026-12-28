@@ -849,7 +849,7 @@ export interface AppSettings {
   desks: DeskSettings;
   /** What single roles have besides their desk, by role id. */
   deskExtras: DeskExtras;
-  /** The home page of the roles and this person's changes to it (shared/homeCards.ts); null without «داشبورد نقش‌ها». */
+  /** The home page of the roles and this person's changes to it (shared/homeCards.ts); null without «خانهٔ تازه بر اساس نقش». */
   home: { layouts: HomeLayouts; fixed: string[]; rows: number; mine: MyHome } | null;
   /** The menu published in «منوساز», without what is hidden in it; null = the built-in one. */
   menu: MenuLayout | null;

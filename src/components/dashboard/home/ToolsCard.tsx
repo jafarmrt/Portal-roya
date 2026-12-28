@@ -10,9 +10,13 @@ import { HomeCard, type HomeStatus } from './HomeCard';
 const SHOWN = 8;
 const tile = 'w-full h-full flex items-center gap-2 min-h-12 px-3 py-2 bg-white border border-line rounded-2xl text-right text-xs font-bold text-ink hover:border-brand hover:text-brand-strong transition-colors';
 
-/** These have a card of their own on the home page: «واحد من» and «درخواست‌های اداری من». */
-const ELSEWHERE = ['page:work/unit', 'page:hr/new-mission', 'page:hr/new-advance'];
-const useTools = () => useDeskLinks().filter((i) => !ELSEWHERE.includes(i.link));
+/** These have a card of their own on the home page: «درخواست‌های اداری من», and «واحد من» where it is switched on. */
+const ELSEWHERE = ['page:hr/new-mission', 'page:hr/new-advance'];
+function useTools() {
+  const { featureOn } = usePortal();
+  const unitCard = featureOn('roleHome') || featureOn('unitCard');
+  return useDeskLinks().filter((i) => !ELSEWHERE.includes(i.link) && !(unitCard && i.link === 'page:work/unit'));
+}
 
 export const useToolsStatus = (): HomeStatus => (useTools().length > 0 ? 'filled' : 'none');
 

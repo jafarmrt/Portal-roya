@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useSyncExternalStore } from 'react';
 import toast from 'react-hot-toast';
+import { INBOX_CARDS } from '../../shared/features';
 import { EMPTY_INBOX, type Inbox, type InboxAction, type InboxCall, type InboxItem } from '../../shared/inbox';
 import { UNDO_MS, undoToast } from '../components/common/UndoToast';
 import { LIVE_EVENT, usePortal } from '../context/PortalContext';
@@ -89,10 +90,12 @@ export interface InboxView extends Inbox {
   busy: ReadonlySet<string>;
 }
 
-/** The person's list; null while «کار من» is not switched on for them. */
-export function useInbox(): InboxView | null {
+/** The person's list; null while neither «کار من» nor `card`, the home card that asks, is switched on for them. */
+export function useInbox(card?: (typeof INBOX_CARDS)[number]): InboxView | null {
   const { currentUser, featureOn } = usePortal();
-  const userId = currentUser && featureOn('myWork') ? currentUser.id : null;
+  const seen = featureOn('myWork') || (card !== undefined && featureOn(card));
+  // Every reader asks for the same person, so one that sees nothing does not empty the list of the others.
+  const userId = currentUser && (featureOn('myWork') || INBOX_CARDS.some(featureOn)) ? currentUser.id : null;
   const now = useSyncExternalStore(subscribe, () => state);
   useEffect(() => {
     if (users++ === 0) {
@@ -113,11 +116,11 @@ export function useInbox(): InboxView | null {
     void reloadInbox();
   }, [userId]);
   return useMemo(() => {
-    if (!userId) return null;
+    if (!userId || !seen) return null;
     const own = now.userId === userId ? now : START;
     const waiting = own.inbox.waiting.filter((i) => !own.hidden.has(i.key));
     return { ...own.inbox, waiting, count: waiting.length, loaded: own.loaded, error: own.error, busy: own.busy };
-  }, [now, userId]);
+  }, [now, userId, seen]);
 }
 
 const send = (call: InboxCall) => api.post(`/api${call.path}`, call.body);

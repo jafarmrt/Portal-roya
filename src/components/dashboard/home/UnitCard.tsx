@@ -3,6 +3,7 @@ import { CheckCircle2, UsersRound } from 'lucide-react';
 import { UNIT_PARTS, type UnitWork } from '../../../../shared/inbox';
 import { LIVE_EVENT, usePortal } from '../../../context/PortalContext';
 import { api } from '../../../lib/api';
+import { tabOn } from '../../../lib/features';
 import { useInbox } from '../../../lib/inboxStore';
 import { toPersianDigits } from '../../../lib/jalali';
 import { sharedRequest } from '../../../lib/sharedRequest';
@@ -15,15 +16,17 @@ const PARTS = new Set(['tasks', 'meetings', 'hr', 'trainings']);
 const load = sharedRequest((unit: string) => api.get<UnitWork>(`/api/inbox/unit?unit=${encodeURIComponent(unit)}`));
 
 export function useUnitStatus(): HomeStatus {
-  const inbox = useInbox();
+  const inbox = useInbox('unitCard');
   if (inbox && !inbox.loaded) return 'loading';
   return inbox && inbox.units.length > 0 ? 'filled' : 'none';
 }
 
 /** «واحد من» in short, for the head of a unit: how many things are open in each part, and the late ones by name. */
 export const UnitCard: React.FC = () => {
-  const { setActiveTab } = usePortal();
-  const unit = useInbox()?.units[0];
+  const { setActiveTab, appSettings } = usePortal();
+  const unit = useInbox('unitCard')?.units[0];
+  // The names behind the numbers are on «کار من», where that page is switched on.
+  const page = tabOn(appSettings, 'work');
   const [work, setWork] = useState<UnitWork | null>(null);
   const [failed, setFailed] = useState(false);
   useEffect(() => {
@@ -52,7 +55,7 @@ export const UnitCard: React.FC = () => {
   const parts = UNIT_PARTS.flatMap((p) => (work?.parts[p.id] ? [{ ...p, rows: work.parts[p.id]! }] : []));
   const late = parts.filter((p) => p.id !== 'training').flatMap((p) => p.rows.filter((r) => r.tone === 'late'));
   return (
-    <HomeCard icon={<UsersRound />} title="واحد من" action={{ label: unit, onClick: () => setActiveTab('work', 'unit') }}>
+    <HomeCard icon={<UsersRound />} title="واحد من" action={page ? { label: unit, onClick: () => setActiveTab('work', 'unit') } : undefined}>
       {!work ? (
         failed ? <p className="py-2 text-sm text-muted">وضعیت واحد این بار خوانده نشد.</p> : <SkeletonRows rows={3} />
       ) : (
@@ -73,7 +76,7 @@ export const UnitCard: React.FC = () => {
             <ul className="-mx-2" aria-label="عقب‌افتاده‌های واحد">
               {late.slice(0, LATE_SHOWN).map((r) => (
                 <li key={r.key}>
-                  <button type="button" onClick={() => setActiveTab('work', 'unit')} className={homeRow}>
+                  <button type="button" disabled={!page} onClick={() => setActiveTab('work', 'unit')} className={homeRow}>
                     <span className="flex-1 min-w-0">
                       <span className="block text-xs font-bold text-ink truncate">{r.title}</span>
                       <span className="block text-xs text-muted truncate">{r.who}</span>

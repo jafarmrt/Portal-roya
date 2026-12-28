@@ -82,6 +82,7 @@ export function publicSettings(row: typeof settings.$inferSelect, viewer: Sessio
       featureNews.push({ key, badge: launch.badge, card });
     }
   }
+  const holdsDesk = Boolean(viewer && (features.myWork || features.roleHome || features.toolsCard || features.deskPage));
   // Guests cannot switch the effect off, but can stop it each time it plays.
   return {
     id: row.id,
@@ -110,14 +111,14 @@ export function publicSettings(row: typeof settings.$inferSelect, viewer: Sessio
     // The pages they keep at the top of the dashboard, with «منوی تازه و «کار من»».
     pinnedPages: viewer && features.myWork ? viewer.pinnedPages.filter(mayPin) : [],
     // The links of every desk; which desks are this person's comes with their roles.
-    desks: viewer && (features.myWork || features.roleHome) ? allDesks(row.desks) : {},
-    deskExtras: viewer && (features.myWork || features.roleHome) ? allExtras(row.deskExtras) : {},
+    desks: holdsDesk ? allDesks(row.desks) : {},
+    deskExtras: holdsDesk ? allExtras(row.deskExtras) : {},
     // The home page of the person's roles, and their own changes to it.
     home: viewer && features.roleHome ? { layouts: row.homeLayouts ?? {}, fixed: row.homeFixed ?? DEFAULT_FIXED, rows: row.homeRows ?? HOME_ROWS.default, mine: viewer.home ?? EMPTY_HOME } : null,
     // The menu an administrator published, without what is hidden in it; null = the built-in one.
     menu: row.menu && { entries: shownMenu(cleanLayout(row.menu), () => true, () => true) },
     // Whether a unit's head sees the tasks handed to their colleagues («واحد من»): written where tasks are handed out.
-    unitSeesTasks: Boolean(viewer) && featureState(config, 'myWork') !== 'off' && unitSeesTasks(workSettings(row.myWork)),
+    unitSeesTasks: Boolean(viewer) && (['myWork', 'unitCard'] as const).some((key) => featureState(config, key) !== 'off') && unitSeesTasks(workSettings(row.myWork)),
     // The morning reminder of «شروع روز», for those who see it and asked for it.
     dayStartReminder: Boolean(viewer?.dayStartReminder && features.dayStart && features.mood),
     // The steps of «هفتهٔ اول من» this colleague ticked.
@@ -563,6 +564,15 @@ const FEATURE_RESOURCES: Record<FeatureKey, ResourceName[]> = {
   dayStart: [],
   todos: ['todos', 'notifications'],
   myWork: ['notifications'],
+  waitingCard: [],
+  todayCard: [],
+  toolsCard: [],
+  unitCard: [],
+  deskPage: [],
+  targetCard: [],
+  unitTargetCard: [],
+  yearPathCard: [],
+  followUpsCard: [],
   roleHome: [],
   salesTarget: ['notifications'],
   crmFollowUps: [],

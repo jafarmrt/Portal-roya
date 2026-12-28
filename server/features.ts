@@ -7,7 +7,7 @@ import { NO_FOLLOW_UPS } from '../shared/crm.js';
 import { NO_SALES } from '../shared/sales.js';
 import { db } from './db/index.js';
 import { settings } from './db/schema.js';
-import { type FeatureConfig, type FeatureKey, FEATURES, featureOfNotification, featureVisible } from '../shared/features.js';
+import { type FeatureConfig, type FeatureKey, FEATURES, featureOfNotification, featureVisible, INBOX_CARDS } from '../shared/features.js';
 
 /** The switches and the pilot group, read on every request that touches a switchable part. */
 export async function featureConfig(): Promise<FeatureConfig> {
@@ -38,6 +38,8 @@ const FEATURE_ROUTES: {
   emptyReads: Record<string, unknown>;
   /** What the part's owner looks after stays in their reach even where the part is hidden from them. */
   owner?: { permission: Permission; pattern: RegExp };
+  /** Other parts that read the same data; it is in reach while any of them is seen. */
+  also?: readonly FeatureKey[];
 }[] = [
   { key: 'suggestions', pattern: /^\/suggestions(\/|$)/, emptyReads: {} },
   { key: 'polls', pattern: /^\/polls(\/|$)/, emptyReads: { '/polls': [] } },
@@ -60,7 +62,7 @@ const FEATURE_ROUTES: {
   },
   { key: 'todos', pattern: /^\/todos(\/|$)/, emptyReads: { '/todos': [], '/todos/archive': [] } },
   // The summary's settings stay in reach before the part is switched on.
-  { key: 'myWork', pattern: /^\/inbox(\/|$)/, emptyReads: { '/inbox': EMPTY_INBOX }, owner: { permission: 'settings.manage', pattern: /^\/inbox\/settings$/ } },
+  { key: 'myWork', also: INBOX_CARDS, pattern: /^\/inbox(\/|$)/, emptyReads: { '/inbox': EMPTY_INBOX }, owner: { permission: 'settings.manage', pattern: /^\/inbox\/settings$/ } },
   // What is read and who runs a unit can be put right before it is switched on.
   { key: 'salesTarget', pattern: /^\/sales(\/|$)/, emptyReads: { '/sales/summary': NO_SALES }, owner: { permission: 'settings.manage', pattern: /^\/sales\/(status|sync)$/ } },
   { key: 'crmFollowUps', pattern: /^\/crm(\/|$)/, emptyReads: { '/crm/summary': NO_FOLLOW_UPS }, owner: { permission: 'settings.manage', pattern: /^\/crm\/(status|sync|fields\/[^/]+)$/ } },
@@ -136,7 +138,8 @@ export async function requireVisibleFeature(req: Request, res: Response, next: N
       return;
     }
     const viewer = (req as AuthedRequest).user ?? null;
-    if (featureVisible(await featureConfig(), route.key, viewer) || (route.owner && route.owner.pattern.test(req.path) && can(viewer, route.owner.permission))) {
+    const config = await featureConfig();
+    if ([route.key, ...(route.also ?? [])].some((key) => featureVisible(config, key, viewer)) || (route.owner && route.owner.pattern.test(req.path) && can(viewer, route.owner.permission))) {
       next();
       return;
     }
