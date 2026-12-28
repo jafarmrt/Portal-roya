@@ -149,7 +149,7 @@ describe('units and roles', () => {
   it('merges a unit into another: the one that stays keeps its head, and the old name leads to it', async () => {
     await admin.put('/api/settings').send({ departments: [SALES, DESIGN, 'فناوری اطلاعات', 'تولید', 'd', 'کارگاه'] }).expect(200);
     const maker = await createEmployee(admin, { username: 'o.maker', department: 'کارگاه' });
-    await admin.patch(`/api/employees/${maker.id}`).send({ isUnitHead: true }).expect(200);
+    await admin.put(`/api/department_pages/${encodeURIComponent('کارگاه')}`).send({ headId: maker.id, about: '' }).expect(200);
     await renameDepartment('کارگاه', 'تولید');
     expect((await loadOrg()).headOf('کارگاه')).toBe(maker.id);
     await admin.put('/api/settings').send({ departments: [SALES, DESIGN, 'فناوری اطلاعات', 'تولید', 'd', 'کارگاه'] }).expect(200);
@@ -159,7 +159,7 @@ describe('units and roles', () => {
     expect(org.headOf('تولید')).toBe(maker.id);
     expect(org.headOf('کارگاه')).toBeNull();
     const second = await createEmployee(admin, { username: 'o.second', department: 'کارگاه' });
-    await admin.patch(`/api/employees/${second.id}`).send({ isUnitHead: true }).expect(200);
+    await admin.put(`/api/department_pages/${encodeURIComponent('کارگاه')}`).send({ headId: second.id, about: '' }).expect(200);
     await renameDepartment('کارگاه', 'تولید');
     expect((await loadOrg()).headOf('تولید')).toBe(maker.id);
   });

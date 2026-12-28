@@ -1,10 +1,9 @@
 import { and, eq, gte, inArray, lte, type SQL, sql } from 'drizzle-orm';
 import { isSettlement } from '../shared/codedForms.js';
 import type { MissionData } from '../shared/hrServices.js';
-import { managerOf } from '../shared/profile.js';
 import { db } from './db/index.js';
-import { employees, hrRequests } from './db/schema.js';
-import { loadOrg } from './org.js';
+import { hrRequests } from './db/schema.js';
+import { loadManagers } from './managers.js';
 import { currentDef } from './processEngine.js';
 import { loadForms } from './processForms.js';
 import { fullName } from './serializers.js';
@@ -51,22 +50,9 @@ export async function approvedTrips(personIds: string[], days?: { from: string; 
     });
 }
 
-/** The active colleagues who report to this person (shared/profile.ts `managerOf`). */
-async function reportsOf(managerId: string) {
-  const [org, people] = await Promise.all([
-    loadOrg(),
-    db
-      .select({ id: employees.id, firstName: employees.firstName, lastName: employees.lastName, directManagerId: employees.directManagerId, department: employees.department })
-      .from(employees)
-      .where(eq(employees.isActive, true)),
-  ]);
-  const heads = org.heads();
-  return people.filter((p) => p.id !== managerId && managerOf(p, heads)?.id === managerId);
-}
-
 /** The person's own approved missions and those of the colleagues who report to them, as entries of their calendar. */
 export async function calendarTripsFor(viewerId: string) {
-  const reports = new Map((await reportsOf(viewerId)).map((p) => [p.id, fullName(p)]));
+  const reports = new Map((await loadManagers()).reportsOf(viewerId).map((p) => [p.id, fullName(p)]));
   const trips = await approvedTrips([viewerId, ...reports.keys()]);
   return trips.map((t) => {
     const own = t.personId === viewerId;

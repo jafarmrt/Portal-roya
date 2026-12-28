@@ -8,6 +8,7 @@ import { db } from '../db/index.js';
 import { employees, news, newsLikes, newsQuestions, newsReads, newsRevisions, type NewsSnapshot, newsTemplates } from '../db/schema.js';
 import { broadcastChange, broadcastEvent, signalUser } from '../events.js';
 import { currentUser, HttpError, newId, parse, route, viewerOf } from '../http.js';
+import { loadManagers } from '../managers.js';
 import { audienceIdsFor, createNotifications } from '../notify.js';
 import { richTextToPlain, sanitizeRichText } from '../richText.js';
 import { idsWithPermission } from '../roles.js';
@@ -807,7 +808,7 @@ async function claim(item: NewsRow, step: 'ackAutoRemindedAt' | 'ackReportedAt',
 /**
  * Circular deadlines, run by the scheduler: a reminder a day before the deadline to those who have
  * not acknowledged, and after the deadline a report to the publisher (by department) and to each
- * direct manager about their own people.
+ * manager about their own people.
  */
 export async function processAckDeadlines(now = new Date()) {
   const dueSoon = await db
@@ -858,11 +859,13 @@ export async function processAckDeadlines(now = new Date()) {
       linkId: item.id,
     });
 
-    // Each direct manager hears about their own people, so they can follow up.
+    // Each manager hears about their own people, so they can follow up.
+    const managers = await loadManagers();
     const byManager = new Map<string, typeof pending>();
     for (const p of pending) {
-      if (!p.directManagerId || p.directManagerId === item.authorId) continue;
-      byManager.set(p.directManagerId, [...(byManager.get(p.directManagerId) ?? []), p]);
+      const manager = managers.managerOf(p.id);
+      if (!manager || manager === item.authorId) continue;
+      byManager.set(manager, [...(byManager.get(manager) ?? []), p]);
     }
     const audience = audienceOfItem(item);
     for (const [managerId, people] of byManager) {

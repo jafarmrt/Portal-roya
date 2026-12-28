@@ -249,7 +249,7 @@ export const AddNewsModal: React.FC<NewsEditorModalProps> = ({ onClose, item }) 
               <label htmlFor="news-ack-date" className={labelClass}>مهلت تأیید (اختیاری)</label>
               <JalaliDateInput id="news-ack-date" value={form.ackDate} onChange={(v) => set('ackDate', v)} />
               <p className="text-xs text-muted mt-1 leading-relaxed">
-                یک روز پیش از مهلت به کسانی که تأیید نکرده‌اند یادآوری می‌شود. بعد از مهلت، فهرست آن‌ها به تفکیک واحد برای شما و برای مدیر مستقیم هر نفر فرستاده می‌شود.
+                یک روز پیش از مهلت به کسانی که تأیید نکرده‌اند یادآوری می‌شود. بعد از مهلت، فهرست آن‌ها به تفکیک واحد برای شما و برای مدیر هر نفر فرستاده می‌شود: مدیر مستقیم، و اگر تعیین نشده باشد مسئول واحدش.
               </p>
             </div>
           )}

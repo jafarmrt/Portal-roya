@@ -1,4 +1,5 @@
 import { expect, test, type Browser } from '@playwright/test';
+import { chooseHead } from './unitHead';
 
 const GUIDE = 'چطور گواهی اشتغال بگیرم؟';
 
@@ -58,11 +59,12 @@ test.describe('guides, department pages and search', () => {
     await admin.page.getByRole('button', { name: /^فروش/ }).click();
     await admin.page.getByRole('button', { name: 'ویرایش صفحه' }).click();
     const dialog = admin.page.getByRole('dialog', { name: 'صفحهٔ واحد فروش' });
-    await dialog.locator('#department-head').click();
-    await admin.page.getByRole('option', { name: 'سارا احمدی · کارشناس' }).click();
     await dialog.getByRole('textbox', { name: 'متن کامل' }).fill('پیش‌فاکتور، تخفیف و پیگیری سفارش مشتریان.');
     await dialog.getByRole('button', { name: 'ذخیره' }).click();
     await expect(dialog).toBeHidden();
+    await admin.page.getByRole('button', { name: 'ویرایش صفحه' }).click();
+    await dialog.getByRole('button', { name: 'تعیین در «نقش‌ها»' }).click();
+    await chooseHead(admin.page, 'فروش', 'سارا احمدی');
     await admin.context.close();
 
     const { context, page } = await asRole(browser, 'employee');

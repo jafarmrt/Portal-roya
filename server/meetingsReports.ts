@@ -14,11 +14,11 @@ import {
   type MeetingKind,
   type MeetingSettings,
 } from '../shared/meetings.js';
-import { managerOf } from '../shared/profile.js';
 import type { SessionUser } from './auth.js';
 import { db } from './db/index.js';
 import { employees, meetingActionOwners, meetingDecisions, meetingItems, meetings, occasionAnnouncements } from './db/schema.js';
-import { actionName, canManageMeetings, headsByUnit, loadMeetingSettings, MEETING_LIGHT, notifyMeeting, type MeetingLight, type OwnerRow } from './meetings.js';
+import { loadManagers } from './managers.js';
+import { actionName, canManageMeetings, loadMeetingSettings, MEETING_LIGHT, notifyMeeting, type MeetingLight, type OwnerRow } from './meetings.js';
 import { idsWithPermission } from './roles.js';
 import { fullName } from './serializers.js';
 import { buildXlsxWorkbook, type Cell, type SheetInput } from './xlsxWriter.js';
@@ -41,7 +41,6 @@ interface Person {
   id: string;
   name: string;
   department: string;
-  directManagerId: string | null;
 }
 
 interface DecisionRow {
@@ -50,18 +49,14 @@ interface DecisionRow {
   owner: OwnerRow | null;
 }
 
-/** The people of the portal, and who manages whom (a direct manager, else the head of the unit). */
+/** The people of the portal, and who manages whom. */
 async function peopleIndex() {
-  const [rows, heads] = await Promise.all([
-    db.select({ id: employees.id, firstName: employees.firstName, lastName: employees.lastName, department: employees.department, directManagerId: employees.directManagerId }).from(employees),
-    headsByUnit(),
+  const [rows, managers] = await Promise.all([
+    db.select({ id: employees.id, firstName: employees.firstName, lastName: employees.lastName, department: employees.department }).from(employees),
+    loadManagers(),
   ]);
-  const people = new Map<string, Person>(rows.map((r) => [r.id, { id: r.id, name: fullName(r), department: r.department, directManagerId: r.directManagerId }]));
-  const managerOfId = (id: string | null | undefined) => {
-    const p = id ? people.get(id) : undefined;
-    return p ? (managerOf(p, heads)?.id ?? null) : null;
-  };
-  return { people, heads, managerOfId };
+  const people = new Map<string, Person>(rows.map((r) => [r.id, { id: r.id, name: fullName(r), department: r.department }]));
+  return { people, heads: managers.heads, managerOfId: managers.managerOf };
 }
 
 type People = Awaited<ReturnType<typeof peopleIndex>>;
