@@ -133,6 +133,13 @@ async function checkEvent(body: EventInput) {
   return checkAudience(body);
 }
 
+/** With «ساختن جلسه فقط در «صورت‌جلسات»» on, whoever has that part makes no new meeting here; those already here stay. */
+async function checkMeetingPlace(viewer: SessionUser, type: EventInput['type'], before?: string) {
+  if (type !== 'meeting' || before === 'meeting') return;
+  const hidden = await hiddenFeatures(viewer);
+  if (!hidden.has('meetingsOnePlace') && !hidden.has('meetings')) throw new HttpError(400, 'جلسه را در «صورت‌جلسات» بسازید؛ پس از دعوت به تقویم حاضران می‌آید.');
+}
+
 const TYPE_NAMES: Record<string, string> = { meeting: 'جلسه', event: 'رویداد', holiday: 'تعطیلی', training: 'دورهٔ آموزشی', birthday: 'تولد' };
 
 /** "جلسهٔ ماهانه، ۱۴۰۵/۰۸/۲۰ ساعت ۱۰:۰۰ تا ۱۱:۳۰، اتاق جلسات" */
@@ -160,6 +167,7 @@ calendarRouter.post(
   route(async (req, res) => {
     const viewer = currentUser(req);
     const body = parse(eventSchema, req.body);
+    await checkMeetingPlace(viewer, body.type);
     const audience = await checkEvent(body);
     const [event] = await db
       .insert(calendarEvents)
@@ -198,6 +206,7 @@ calendarRouter.put(
     const [existing] = await db.select().from(calendarEvents).where(eq(calendarEvents.id, req.params.id));
     if (!existing) throw new HttpError(404, 'رویداد یافت نشد.');
     if (existing.trainingId) throw new HttpError(400, 'این رویداد از یک دورهٔ آموزشی ساخته شده است؛ خود دوره را در صفحهٔ آموزش ویرایش کنید.');
+    await checkMeetingPlace(viewer, body.type, existing.type);
     const audience = await checkEvent(body);
     const moved = existing.date !== body.date || (existing.time ?? '') !== body.time || (existing.endTime ?? '') !== body.endTime;
     const [event] = await db

@@ -13,9 +13,11 @@ import { ClashNote } from './ClashNote';
 /** Adds an event to the calendar, or edits one: when and where, for whom, and what the audience is told. */
 export const EventFormModal: React.FC<{ event?: CalendarEvent; date?: string; onClose: () => void }> = ({ event, date, onClose }) => {
   const { addCalendarEvent, updateCalendarEvent, currentUser, featureOn, setActiveTab } = usePortal();
+  // Meetings are made in «صورت‌جلسات» only; one already on the calendar keeps its kind.
+  const meetingsThere = featureOn('meetingsOnePlace') && featureOn('meetings');
   const [title, setTitle] = useState(event?.title ?? '');
   const [dateStr, setDateStr] = useState(event?.date ?? date ?? todayJalali());
-  const [type, setType] = useState<CalendarEvent['type']>(event?.type ?? 'meeting');
+  const [type, setType] = useState<CalendarEvent['type']>(event?.type ?? (meetingsThere ? 'event' : 'meeting'));
   const [time, setTime] = useState(event?.time ?? '');
   const [endTime, setEndTime] = useState(event?.endTime ?? '');
   const [location, setLocation] = useState(event?.location ?? '');
@@ -80,16 +82,16 @@ export const EventFormModal: React.FC<{ event?: CalendarEvent; date?: string; on
           <div>
             <label htmlFor="event-type" className={labelClass}>نوع رویداد</label>
             <SearchableSelect id="event-type" value={type} onChange={(e) => setType(e.target.value as CalendarEvent['type'])} className={inputClass}>
-              <option value="meeting">جلسه یا همایش کاری</option>
-              <option value="event">رویداد سازمانی</option>
+              {(!meetingsThere || event?.type === 'meeting') && <option value="meeting">جلسه یا همایش کاری</option>}
+              <option value="event">{meetingsThere ? 'رویداد یا همایش سازمانی' : 'رویداد سازمانی'}</option>
               <option value="training">دوره آموزشی</option>
               <option value="holiday">تعطیلی یا مرخصی سازمانی</option>
             </SearchableSelect>
           </div>
         </div>
-        {type === 'meeting' && !event && featureOn('meetings') && (
+        {(type === 'meeting' || meetingsThere) && !event && featureOn('meetings') && (
           <div className="flex flex-wrap items-center gap-2 p-3 rounded-xl bg-sky-50 border border-sky-200 text-xs text-sky-950">
-            <span className="flex-1 min-w-48">جلسه‌ای که صورت‌جلسه و مصوبه دارد را در «صورت‌جلسات» بسازید: دعوت حاضران به تقویمشان می‌رود و مصوبه‌ها پیگیری می‌شوند.</span>
+            <span className="flex-1 min-w-48">{meetingsThere ? 'جلسه را' : 'جلسه‌ای که صورت‌جلسه و مصوبه دارد را'} در «صورت‌جلسات» بسازید: دعوت حاضران به تقویمشان می‌رود و مصوبه‌ها پیگیری می‌شوند.</span>
             <button
               type="button"
               className="px-3 py-1.5 rounded-lg bg-white border border-sky-300 font-bold text-sky-900 hover:bg-sky-100"
