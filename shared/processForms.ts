@@ -15,6 +15,7 @@ import {
   formFields,
   groupFields,
   isCaseForm,
+  isExecution,
   startersOf,
 } from './hrCases.js';
 
@@ -184,13 +185,22 @@ export function formProblems(def: CaseFormDef, ctx: { roles: PathRole[]; departm
   out.push(...codedProblems(def));
   const choices = whoChoices(def, ctx.roles);
   const keys = new Set<string>();
+  // What is approved is carried out: «اجرا» comes after every approval, and never instead of one.
+  const firstRun = def.steps.findIndex(isExecution);
+  if (firstRun === 0) out.push({ at: 'path', error: 'پیش از مرحلهٔ «اجرا» دست‌کم یک مرحلهٔ تأیید لازم است.' });
+  if (firstRun >= 0 && def.steps.slice(firstRun).some((s) => !isExecution(s))) out.push({ at: 'path', error: 'مرحلهٔ «اجرا» پس از همهٔ مرحله‌های تأیید می‌آید.' });
   for (const s of def.steps) {
     const at = `step:${s.key}`;
     const say = (error: string) => out.push({ at, error });
     if (keys.has(s.key)) say('دو مرحله یک شناسه دارند.');
     keys.add(s.key);
     // A job in code is as the code has it.
-    if (s.task) continue;
+    if (s.task && !isExecution(s)) continue;
+    if (isExecution(s)) {
+      if (s.parts || s.everyone) say(`«${s.label}» را یک نفر انجام می‌دهد، نه چند امضا.`);
+      if (s.decisions.length !== 1) say(`«${s.label}» فقط «انجام شد» دارد.`);
+      if (s.from && !fields.some((f) => f.key === s.from && f.type === 'date' && f.required)) say(`روز شروع «${s.label}» باید یک تاریخ اجباری در فرم باشد.`);
+    }
     if (!s.label.trim()) say('نام مرحله را بنویسید.');
     if (!s.decisions.includes('approve')) say('هر مرحله باید «تأیید» داشته باشد.');
     if (s.parts) {

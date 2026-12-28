@@ -25,7 +25,7 @@ const CaseRowCard: React.FC<{ c: CaseView; onOpen: () => void }> = ({ c, onOpen 
           <span className="text-sm font-black text-ink">{caseTitle(c)}</span>
           {c.subject && <span className="text-xs text-muted">· {c.department}</span>}
           <span className="flex-1" />
-          <CaseStatusPill status={c.status} />
+          <CaseStatusPill status={c.status} executing={c.executing} />
         </div>
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
           <CaseProgress c={c} compact />

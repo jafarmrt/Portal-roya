@@ -79,8 +79,11 @@ export const hrInbox: InboxSource = {
           module: 'hr',
           kind: `فرم مدیران ${toPersianDigits(c.number)}`,
           title: c.title,
-          with: c.waitingOnMe ? 'خودتان' : namesInShort(c.waitingOn.map((p) => p.name)),
-          step: c.status === 'returned' ? 'برگشت برای اصلاح' : (c.steps.find((s) => s.step === c.currentStep)?.label ?? ''),
+          with: c.waitingOnMe ? 'خودتان' : c.startsLater ? (c.steps.find((s) => s.step === c.currentStep)?.signer ?? '') : namesInShort(c.waitingOn.map((p) => p.name)),
+          step:
+            c.status === 'returned'
+              ? 'برگشت برای اصلاح'
+              : [c.steps.find((s) => s.step === c.currentStep)?.label ?? '', c.startsLater ? `(از ${toPersianDigits(c.startsLater)})` : ''].filter(Boolean).join(' '),
           returned: c.status === 'returned',
           stuck: c.stuck,
           due: null,
