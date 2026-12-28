@@ -7,7 +7,7 @@ import { Letterhead, PrintPortal } from '../../common/PrintSheet';
 import { api, errorMessage } from '../../../lib/api';
 import { showFieldErrors } from '../../../lib/fieldErrors';
 import { formatDateTime, toPersianDigits } from '../../../lib/jalali';
-import { CASE_STATUS_LABELS, caseAbout, type CaseDecision, type CaseStatus, type CaseValues, groupFields, salaryTotal, scoreTotal, stepApplies, stepDef, valueProblems } from '../../../../shared/hrCases';
+import { CASE_STATUS_LABELS, caseAbout, type CaseDecision, type CaseStatus, type CaseValues, groupFields, partsToSign, salaryTotal, scoreTotal, stepApplies, stepDef, valueProblems } from '../../../../shared/hrCases';
 import { formatRial } from '../../../../shared/hrServices';
 import { hrChanged } from '../hrStore';
 import { CASE_ACTION_LABELS, type CaseDetail, type CaseEventView, type CaseStepView, type CaseView, useCase } from './caseStore';
@@ -119,7 +119,7 @@ const DECISION_TEXT: Record<CaseDecision, string> = { approve: 'تأیید شم�
 /** The signer's box: the fields this step fills in, a note, and the decisions this step allows. */
 const DecisionBox: React.FC<{ detail: CaseDetail }> = ({ detail }) => {
   const id = useId();
-  const { employees } = usePortal();
+  const { currentUser, employees } = usePortal();
   const def = stepDef(detail.def, detail.currentStep!)!;
   const [fields, setFields] = useState<CaseValues>(() => {
     const saved = detail.stepData[def.key] ?? {};
@@ -150,7 +150,7 @@ const DecisionBox: React.FC<{ detail: CaseDetail }> = ({ detail }) => {
     }
   };
   const current = detail.steps.find((s) => s.state === 'current');
-  const myParts = current?.parts?.filter((p) => !p.signed && p.approvers.length > 0) ?? [];
+  const myParts = partsToSign(current?.parts, currentUser?.id);
   return (
     <Box title={`${def.label}${current?.parts ? '' : ' (با شما)'}`}>
       {def.hint && <p className="text-sm text-ink-soft">{def.hint}</p>}

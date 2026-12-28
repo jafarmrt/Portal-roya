@@ -760,6 +760,10 @@ export const isCaseForm = (value: unknown): value is CaseFormId => typeof value 
 
 export const stepDef = (def: CaseFormDef, key: string) => def.steps.find((s) => s.key === key);
 
+/** Of the parts a step is signed in, those still waiting on this person: what their signature covers. */
+export const partsToSign = <P extends { signed: unknown; approvers: { id: string }[] }>(parts: P[] | null | undefined, personId: string | undefined): P[] =>
+  parts?.filter((p) => !p.signed && p.approvers.some((a) => a.id === personId)) ?? [];
+
 /** Every field a form's starter fills in. */
 export const formFields = (def: CaseFormDef) => groupFields(def.fields);
 

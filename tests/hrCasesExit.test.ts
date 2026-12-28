@@ -2,6 +2,7 @@ import { and, asc, eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { db, pool } from '../server/db/index';
 import { hrEvents, notifications } from '../server/db/schema';
+import { partsToSign } from '../shared/hrCases';
 import { toJalali } from '../shared/jalali';
 import { createEmployee, resetDatabase, setupAdmin } from './helpers';
 
@@ -124,6 +125,12 @@ describe('«ویژهٔ مدیران»: salary, clearance and handover', () => {
     const atUnits = (await ceo.agent.post(`/api/hr/cases/${exitId}/decision`).send({ decision: 'approve' }).expect(200)).body;
     expect(atUnits.currentStep).toBe('clearance');
     expect(atUnits.waitingOn.map((p: { id: string }) => p.id).sort()).toEqual([salesHead.id, treasury.id, warehouse.id, it_.id].sort());
+    // The page names each signer only the units their own signature covers, not every unit still left.
+    const units = atUnits.steps.find((s: { step: string }) => s.step === 'clearance').parts as { key: string; signed: unknown; approvers: { id: string }[] }[];
+    const covers = (id: string) => partsToSign(units, id).map((p) => p.key);
+    expect(covers(treasury.id)).toEqual(['treasury']);
+    expect(covers(it_.id)).toEqual(['it', 'assets']);
+    expect(covers(ceo.id)).toEqual([]);
     // Units only approve here; a debt goes in the note.
     await treasury.agent.post(`/api/hr/cases/${exitId}/decision`).send({ decision: 'reject', comment: 'x' }).expect(400);
     await warehouse.agent.post(`/api/hr/cases/${exitId}/decision`).send({ decision: 'approve', comment: 'یک دریل تحویل نشده' }).expect(200);
@@ -131,6 +138,7 @@ describe('«ویژهٔ مدیران»: salary, clearance and handover', () => {
     const afterIt = (await it_.agent.post(`/api/hr/cases/${exitId}/decision`).send({ decision: 'approve' }).expect(200)).body;
     const parts = afterIt.steps.find((s: { step: string }) => s.step === 'clearance').parts;
     expect(parts.filter((p: { signed: unknown }) => p.signed).map((p: { key: string }) => p.key).sort()).toEqual(['assets', 'it', 'warehouse']);
+    expect(partsToSign(parts, it_.id)).toEqual([]);
     expect(parts.find((p: { key: string }) => p.key === 'warehouse').signed.comment).toBe('یک دریل تحویل نشده');
     // The last two sign at the same moment; it moves on once.
     await Promise.all([
