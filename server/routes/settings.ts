@@ -563,6 +563,7 @@ const FEATURE_RESOURCES: Record<FeatureKey, ResourceName[]> = {
   mood: ['moods'],
   dayStart: [],
   missionCalendar: ['calendar'],
+  clashWarnings: [],
   todos: ['todos', 'notifications'],
   myWork: ['notifications'],
   waitingCard: [],

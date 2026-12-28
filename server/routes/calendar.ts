@@ -7,6 +7,7 @@ import { todayJalali, toPersianDigits } from '../../shared/jalali.js';
 import { audienceIncludes, audienceOfRow, checkAudience, withOrgRoles } from '../audience.js';
 import { audit, fromTo } from '../audit.js';
 import { can, requirePermission, type SessionUser } from '../auth.js';
+import { clashesOf } from '../clashes.js';
 import { config } from '../config.js';
 import { db } from '../db/index.js';
 import { calendarEvents, calendarRsvps, customHolidays, employees } from '../db/schema.js';
@@ -257,6 +258,42 @@ calendarRouter.delete(
     }
     broadcastChange('calendar');
     res.json({ success: true });
+  }),
+);
+
+const clashSchema = z.object({
+  date: jalaliDate,
+  startTime: optionalTime,
+  endTime: optionalTime,
+  people: z.array(requiredText(100)).max(500).optional(),
+  audience: z
+    .object({
+      departments: z.array(requiredText(100)).max(50),
+      locations: z.array(requiredText(100)).max(50),
+      roles: z.array(requiredText(100)).max(50),
+      userIds: z.array(requiredText(100)).max(300),
+    })
+    .optional(),
+  exceptMeeting: z.string().max(100).optional(),
+  exceptEvent: z.string().max(100).optional(),
+});
+
+/**
+ * «هشدار تداخل»: who among the invited is on a mission or in another meeting at that time, for whoever makes the
+ * invitation. Only that they are taken, never by what; and only for days to come.
+ */
+calendarRouter.post(
+  '/clashes',
+  route(async (req, res) => {
+    const viewer = currentUser(req);
+    const { audience, people, ...body } = parse(clashSchema, req.body);
+    const hidden = await hiddenFeatures(viewer);
+    const manager = can(viewer, 'calendar.manage');
+    if (audience ? !manager : !manager && hidden.has('meetings')) throw new HttpError(403, 'دسترسی ندارید.');
+    if (body.date < todayJalali()) return void res.json([]);
+    const personIds = audience ? await audienceIdsFor(audience) : (people ?? []);
+    // What a hidden part knows is not told through this either.
+    res.json(await clashesOf({ ...body, personIds }, { missions: !hidden.has('hrServices'), meetings: !hidden.has('meetings') }));
   }),
 );
 
