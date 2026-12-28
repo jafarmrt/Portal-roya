@@ -1,4 +1,4 @@
-import { and, asc, eq } from 'drizzle-orm';
+import { and, asc, eq, sql } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { db, pool } from '../server/db/index';
 import { hrCases, hrEvents, notifications } from '../server/db/schema';
@@ -224,5 +224,36 @@ describe('«ویژهٔ مدیران»: training and transfer', () => {
     expect(mine).toContain(trainingId);
     expect((await seller.agent.get('/api/hr/cases').expect(200)).body.cases).toEqual([]);
     expect((await hrManager.agent.get('/api/hr/cases').expect(200)).body.cases).toHaveLength(3);
+  });
+
+  const training = (title: string, comment = '') => ({ form: 'training', comment, data: { department: SALES, items: [{ title, reason: 'نیاز' }] } });
+
+  it('keeps the state of a form and its history together: neither is written without the other', async () => {
+    await db.execute(sql`create function no_boom() returns trigger language plpgsql as $$ begin if new.comment = 'boom' then raise exception 'boom'; end if; return new; end $$`);
+    await db.execute(sql`create trigger no_boom before insert on hr_events for each row execute function no_boom()`);
+    try {
+      const before = await db.$count(hrCases);
+      await salesHead.agent.post('/api/hr/cases').send(training('الف', 'boom')).expect(500);
+      expect(await db.$count(hrCases)).toBe(before);
+      const { id } = (await salesHead.agent.post('/api/hr/cases').send(training('ب')).expect(201)).body;
+      for (const decision of ['approve', 'return', 'reject']) await hrManager.agent.post(`/api/hr/cases/${id}/decision`).send({ decision, comment: 'boom' }).expect(500);
+      await salesHead.agent.post(`/api/hr/cases/${id}/cancel`).send({ comment: 'boom' }).expect(500);
+      expect((await hrManager.agent.get(`/api/hr/cases/${id}`).expect(200)).body).toMatchObject({ status: 'pending', currentStep: 'hr', waitingOnMe: true });
+      expect(await historyOf(id)).toEqual(['submitted', 'auto_approved:head']);
+    } finally {
+      await db.execute(sql`drop function no_boom() cascade`);
+    }
+  });
+
+  it('gives forms sent at the same moment a number each', async () => {
+    const sent = await Promise.all(['۱', '۲', '۳'].map((t) => salesHead.agent.post('/api/hr/cases').send(training(t)).expect(201)));
+    expect(new Set(sent.map((r) => r.body.number)).size).toBe(3);
+  });
+
+  it('lists every form, past the first thousand', async () => {
+    const [row] = await db.select().from(hrCases).where(eq(hrCases.id, trainingId));
+    const before = await db.$count(hrCases);
+    await db.insert(hrCases).values(Array.from({ length: 1100 }, (_, i) => ({ ...row, id: `many-${i}`, number: `1300/${i}` })));
+    expect((await hrManager.agent.get('/api/hr/cases').expect(200)).body.cases).toHaveLength(before + 1100);
   });
 });

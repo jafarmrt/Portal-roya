@@ -216,8 +216,11 @@ export async function visibleCase(access: Access, id: string) {
 
 type Action = 'submitted' | 'resubmitted' | 'approved' | 'auto_approved' | 'rejected' | 'returned' | 'cancelled';
 
-async function addEvent(id: string, actor: Pick<SessionUser, 'id' | 'firstName' | 'lastName' | 'position'>, action: Action, step: string | null = null, comment = '') {
-  await db.insert(hrEvents).values({
+/** The database, or a transaction in it: a case's new state and its line of history are written together. */
+type Runner = Pick<typeof db, 'insert' | 'update'>;
+
+async function addEvent(on: Runner, id: string, actor: Pick<SessionUser, 'id' | 'firstName' | 'lastName' | 'position'>, action: Action, step: string | null = null, comment = '') {
+  await on.insert(hrEvents).values({
     recordType: 'case',
     recordId: id,
     step: step as never,
@@ -244,9 +247,11 @@ const conflict = () => new HttpError(409, 'وضعیت این فرم همین ح�
 
 /**
  * Moves a case into step `index`, passing over the steps it does not need (see passesItself). Past the last
- * step it is done. The update lands only while the case is still where `expected` says.
+ * step it is done. The update lands only while the case is still where `expected` says; `on` is a transaction,
+ * so the case never moves without its history.
  */
 async function enterStep(
+  on: Runner,
   access: Access,
   c: CaseRow,
   index: number,
@@ -258,14 +263,14 @@ async function enterStep(
   const next = { ...c, ...extra };
   const { index: i, done, passed, signatures } = nextStep(access, next, index, actor);
   const now = new Date();
-  const [moved] = await db
+  const [moved] = await on
     .update(hrCases)
     .set({ ...extra, signatures, status: done ? 'done' : 'pending', stepIndex: done ? next.steps.length : i, stepSince: now, remindedAt: null, updatedAt: now })
     .where(and(eq(hrCases.id, c.id), eq(hrCases.status, expected.status), eq(hrCases.stepIndex, expected.stepIndex)))
     .returning();
   if (!moved) throw conflict();
-  if (lead) await addEvent(moved.id, actor, lead.action, lead.step ?? null, lead.comment ?? '');
-  for (const step of passed) await addEvent(moved.id, actor, 'auto_approved', step.key);
+  if (lead) await addEvent(on, moved.id, actor, lead.action, lead.step ?? null, lead.comment ?? '');
+  for (const step of passed) await addEvent(on, moved.id, actor, 'auto_approved', step.key);
   return moved;
 }
 
@@ -461,7 +466,7 @@ hrCasesRouter.get(
   route(async (req, res) => {
     const access = await accessOf(currentUser(req));
     const acted = await actedOn(access.viewer.id);
-    const rows = await db.select().from(hrCases).orderBy(desc(hrCases.createdAt)).limit(1000);
+    const rows = await db.select().from(hrCases).orderBy(desc(hrCases.createdAt));
     const cases = rows.filter((c) => sees(access, c, acted));
     // The versions those cases are on, once each: the pages draw every case from its own.
     const forms = Object.fromEntries(cases.map((c) => [versionKey(c.form, c.formVersion), access.forms.of(c)]));
@@ -624,41 +629,47 @@ hrCasesRouter.post(
     const now = new Date();
     const year = toJalali(now, 'jYYYY');
     const id = newId('case');
-    let created: CaseRow | undefined;
-    for (let attempt = 0; attempt < 5 && !created; attempt++) {
+    let moved: CaseRow | undefined;
+    for (let attempt = 0; attempt < 5 && !moved; attempt++) {
+      const number = await nextNumber(built.form, year);
       try {
-        [created] = await db
-          .insert(hrCases)
-          .values({
-            id,
-            form: built.form,
-            formVersion: built.version,
-            number: await nextNumber(built.form, year),
-            requesterId: viewer.id,
-            requesterName: fullName(viewer),
-            subjectId: built.subject?.id ?? null,
-            subjectName: built.subject ? fullName(built.subject) : '',
-            subjectCode: built.subject?.employeeCode ?? '',
-            subjectPosition: built.subject?.position ?? '',
-            department: built.department,
-            requestDate: toJalali(now),
-            data: built.data,
-            status: 'pending',
-            steps,
-            stepIndex: -1,
-            formCode: def.code,
-            formRevision: def.revision,
-          })
-          .returning();
+        // Its number, its files, where it goes first and the history of it, all at once or not at all.
+        moved = await db.transaction(async (tx) => {
+          const [created] = await tx
+            .insert(hrCases)
+            .values({
+              id,
+              form: built.form,
+              formVersion: built.version,
+              number,
+              requesterId: viewer.id,
+              requesterName: fullName(viewer),
+              subjectId: built.subject?.id ?? null,
+              subjectName: built.subject ? fullName(built.subject) : '',
+              subjectCode: built.subject?.employeeCode ?? '',
+              subjectPosition: built.subject?.position ?? '',
+              department: built.department,
+              requestDate: toJalali(now),
+              data: built.data,
+              status: 'pending',
+              steps,
+              stepIndex: -1,
+              formCode: def.code,
+              formRevision: def.revision,
+            })
+            .returning();
+          await files.bind(id, tx);
+          return enterStep(tx, access, created, 0, viewer, { status: 'pending', stepIndex: -1 }, {}, { action: 'submitted', comment: input.comment });
+        });
       } catch (err) {
-        if ((err as { code?: string }).code !== '23505' || attempt === 4) throw err;
+        // Someone else took the number at the same moment: the next one.
+        const code = (err as { code?: string }).code ?? (err as { cause?: { code?: string } }).cause?.code;
+        if (code !== '23505' || attempt === 4) throw err;
       }
     }
-    await files.bind(id);
-    const moved = await enterStep(access, created!, 0, viewer, { status: 'pending', stepIndex: -1 }, {}, { action: 'submitted', comment: input.comment });
-    await announce(access, moved, viewer);
+    await announce(access, moved!, viewer);
     broadcastChange('hr');
-    res.status(201).json(serialize(access, moved));
+    res.status(201).json(serialize(access, moved!));
   }),
 );
 
@@ -675,8 +686,11 @@ hrCasesRouter.put(
     const built = await build(access, { ...input, subjectId: c.subjectId ?? undefined }, { version: c.formVersion, def: access.forms.of(c) });
     const extra = { data: built.data, department: built.department, signatures: {} };
     requireApprovers(access, { ...c, ...extra });
-    await (await claimCaseFiles(formFields(built.def), built.data, viewer.id, c.id)).bind(c.id);
-    const moved = await enterStep(access, c, 0, viewer, { status: 'returned', stepIndex: c.stepIndex }, extra, { action: 'resubmitted', comment: input.comment });
+    const files = await claimCaseFiles(formFields(built.def), built.data, viewer.id, c.id);
+    const moved = await db.transaction(async (tx) => {
+      await files.bind(c.id, tx);
+      return enterStep(tx, access, c, 0, viewer, { status: 'returned', stepIndex: c.stepIndex }, extra, { action: 'resubmitted', comment: input.comment });
+    });
     await announce(access, moved, viewer);
     broadcastChange('hr');
     res.json(serialize(access, moved));
@@ -698,13 +712,16 @@ async function decide(access: Access, c: CaseRow, input: z.infer<typeof decision
   if (input.decision !== 'approve') {
     if (!input.comment) throw new HttpError(400, input.decision === 'reject' ? 'علت رد را بنویسید.' : 'بنویسید چه چیزی باید اصلاح شود.');
     const status: CaseStatus = input.decision === 'reject' ? 'rejected' : 'returned';
-    const [row] = await db
-      .update(hrCases)
-      .set({ status, signatures: {}, updatedAt: new Date(), stepSince: new Date(), remindedAt: null })
-      .where(and(eq(hrCases.id, c.id), eq(hrCases.status, 'pending'), eq(hrCases.stepIndex, c.stepIndex)))
-      .returning();
-    if (!row) throw conflict();
-    await addEvent(row.id, viewer, status, def.key, withStanding(standingFor(access, access.viewer.id, c, def.who), input.comment));
+    const row = await db.transaction(async (tx) => {
+      const [moved] = await tx
+        .update(hrCases)
+        .set({ status, signatures: {}, updatedAt: new Date(), stepSince: new Date(), remindedAt: null })
+        .where(and(eq(hrCases.id, c.id), eq(hrCases.status, 'pending'), eq(hrCases.stepIndex, c.stepIndex)))
+        .returning();
+      if (!moved) throw conflict();
+      await addEvent(tx, moved.id, viewer, status, def.key, withStanding(standingFor(access, access.viewer.id, c, def.who), input.comment));
+      return moved;
+    });
     await tell(
       [c.requesterId, ...(status === 'rejected' ? namedReaders(access, c) : [])],
       c,
@@ -720,36 +737,37 @@ async function decide(access: Access, c: CaseRow, input: z.infer<typeof decision
     const mine = signParts(access, c, def, parts, viewer, input.comment);
     if (mine.length === 0) throw new HttpError(403, 'سهم شما از این مرحله امضا شده است.');
     const add = Object.fromEntries(mine.map((p) => [p.key, p.signature]));
-    const [row] = await db
-      .update(hrCases)
-      .set({ signatures: sql`${hrCases.signatures} || ${JSON.stringify(add)}::jsonb`, updatedAt: new Date() })
-      .where(and(eq(hrCases.id, c.id), eq(hrCases.status, 'pending'), eq(hrCases.stepIndex, c.stepIndex)))
-      .returning();
-    if (!row) throw conflict();
-    for (const p of mine) await addEvent(row.id, viewer, 'approved', `${def.key}:${p.key}`, p.comment);
-    if (!parts.every((p) => row.signatures[p.key])) return row;
-    try {
-      const moved = await enterStep(access, row, row.stepIndex + 1, viewer, { status: 'pending', stepIndex: row.stepIndex });
-      await announce(access, moved, viewer);
-      return moved;
-    } catch (err) {
-      // Two last signatures at the same moment: the other one already moved it on.
-      if (err instanceof HttpError && err.status === 409) return (await caseOf(c.id))!;
-      throw err;
-    }
+    // The update holds the row, so of two last signatures at the same moment the later one sees both and moves it on.
+    const { row, through } = await db.transaction(async (tx) => {
+      const [signed] = await tx
+        .update(hrCases)
+        .set({ signatures: sql`${hrCases.signatures} || ${JSON.stringify(add)}::jsonb`, updatedAt: new Date() })
+        .where(and(eq(hrCases.id, c.id), eq(hrCases.status, 'pending'), eq(hrCases.stepIndex, c.stepIndex)))
+        .returning();
+      if (!signed) throw conflict();
+      for (const p of mine) await addEvent(tx, signed.id, viewer, 'approved', `${def.key}:${p.key}`, p.comment);
+      if (!parts.every((p) => signed.signatures[p.key])) return { row: signed, through: false };
+      return { row: await enterStep(tx, access, signed, signed.stepIndex + 1, viewer, { status: 'pending', stepIndex: signed.stepIndex }), through: true };
+    });
+    if (through) await announce(access, row, viewer);
+    return row;
   }
   let stepData = c.stepData;
+  let files: Awaited<ReturnType<typeof claimCaseFiles>> | null = null;
   if (def.fields) {
     const people = access.people;
     const checked = checkValues(groupFields(def.fields), input.fields, { departments: access.departments, hasPerson: (id) => people.has(id) });
     if ('error' in checked) throw new HttpError(400, checked.error);
-    await (await claimCaseFiles(groupFields(def.fields), checked.values, viewer.id, c.id)).bind(c.id);
+    files = await claimCaseFiles(groupFields(def.fields), checked.values, viewer.id, c.id);
     stepData = { ...c.stepData, [def.key]: checked.values };
   }
-  const moved = await enterStep(access, c, c.stepIndex + 1, viewer, { status: 'pending', stepIndex: c.stepIndex }, def.fields ? { stepData } : {}, {
-    action: 'approved',
-    step: def.key,
-    comment: withStanding(standingFor(access, access.viewer.id, c, def.who), input.comment),
+  const moved = await db.transaction(async (tx) => {
+    await files?.bind(c.id, tx);
+    return enterStep(tx, access, c, c.stepIndex + 1, viewer, { status: 'pending', stepIndex: c.stepIndex }, def.fields ? { stepData } : {}, {
+      action: 'approved',
+      step: def.key,
+      comment: withStanding(standingFor(access, access.viewer.id, c, def.who), input.comment),
+    });
   });
   await announce(access, moved, viewer);
   return moved;
@@ -775,13 +793,16 @@ hrCasesRouter.post(
     const access = await accessOf(viewer);
     const c = await visibleCase(access, req.params.id);
     if (!allowed(access, c).cancel) throw new HttpError(403, 'این فرم را نمی‌توانید لغو کنید.');
-    const [row] = await db
-      .update(hrCases)
-      .set({ status: 'cancelled', signatures: {}, updatedAt: new Date() })
-      .where(and(eq(hrCases.id, c.id), eq(hrCases.status, c.status), eq(hrCases.stepIndex, c.stepIndex)))
-      .returning();
-    if (!row) throw conflict();
-    await addEvent(row.id, viewer, 'cancelled', null, comment);
+    const row = await db.transaction(async (tx) => {
+      const [cancelled] = await tx
+        .update(hrCases)
+        .set({ status: 'cancelled', signatures: {}, updatedAt: new Date() })
+        .where(and(eq(hrCases.id, c.id), eq(hrCases.status, c.status), eq(hrCases.stepIndex, c.stepIndex)))
+        .returning();
+      if (!cancelled) throw conflict();
+      await addEvent(tx, cancelled.id, viewer, 'cancelled', null, comment);
+      return cancelled;
+    });
     // Whoever it was waiting on no longer needs to act.
     await tell([...waitingOn(access, c), c.requesterId], c, `${access.forms.of(c).label} لغو شد`, `${titleOf(access, c)} لغو شد: «${shorten(comment, 200)}»`, viewer.id);
     broadcastChange('hr');
