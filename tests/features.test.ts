@@ -46,9 +46,10 @@ describe('switching parts of the portal off until they are introduced', () => {
     // «صورت‌جلسات» starts in preview, for the person in charge to bring in the old files first (tests/meetings.test.ts).
     // The steps of the home page start switched off, each to be tried on its own (tests/homeSteps.test.ts).
     // «تارگت فروش» stays off until Rahkaran's sales views are there (tests/sales.test.ts).
+    // «پروندهٔ خروج» starts switched off (leaving.test.ts).
     // The changes of the calendar start switched off (tests/calendarTrips.test.ts, clashes.test.ts, meetingsOnePlace.test.ts).
     // «پرداخت‌ها در یک فهرست» starts switched off (tests/hrPayments.test.ts).
-    const notOn = ['dayStart', 'myWork', 'tasks', 'meetings', 'pushNotifications', 'recognition', 'recruitment', 'hrServices', 'salesTarget', 'crmFollowUps', 'missionCalendar', 'clashWarnings', 'meetingsOnePlace', ...FEATURES.filter((f) => isHomeStep(f.key)).map((f) => f.key), 'paymentsList'];
+    const notOn = ['dayStart', 'myWork', 'tasks', 'meetings', 'pushNotifications', 'recognition', 'recruitment', 'hrServices', 'salesTarget', 'crmFollowUps', 'missionCalendar', 'clashWarnings', 'meetingsOnePlace', 'leavingFile', ...FEATURES.filter((f) => isHomeStep(f.key)).map((f) => f.key), 'paymentsList'];
     expect(FEATURES.filter((f) => f.defaultState !== 'on').map((f) => f.key)).toEqual(notOn);
     expect(Object.keys(settings.features).sort()).toEqual(FEATURES.map((f) => f.key).filter((k) => !notOn.includes(k)).sort());
     expect(Object.values(settings.features).every((s) => s === 'on')).toBe(true);

@@ -164,7 +164,7 @@ const DecisionBox: React.FC<{ detail: CaseDetail }> = ({ detail }) => {
       {execution && detail.form === 'salary' && typeof detail.stepData.hr?.effectiveMonth === 'string' && (
         <p className="text-sm font-bold text-ink">از حقوق {jalaliMonthLabel(detail.stepData.hr.effectiveMonth)}</p>
       )}
-      {execution && detail.form === 'exit' && <CloseAccount execution={execution} name={detail.subject?.name ?? ''} />}
+      {execution && detail.form === 'exit' && <CloseAccount subject={execution.subject} name={detail.subject?.name ?? ''} />}
       {current?.parts && myParts.length > 0 && <p className="text-xs text-muted">به نام {myParts.map((p) => p.label).join(' و ')} امضا می‌کنید.</p>}
       {def.fields && (
         <CaseFieldsEditor idPrefix={`${id}-f`} groups={def.fields} values={fields} onChange={setFields} options={{ departments: () => [] }} />
