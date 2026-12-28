@@ -15,6 +15,7 @@ import {
   DELEGATIONS_MAX,
   delegationsOf,
   batchLabel,
+  FINISHED_PAGE,
   formatRial,
   HR_DECISIONS,
   HR_FORMS,
@@ -43,6 +44,7 @@ import {
   REFERENCE_MAX,
   REMIND_AFTER_WORKDAYS,
   REMIND_HOUR,
+  requestSearchText,
   settlementBalance,
   SHORT_MAX,
 } from '../../shared/hrServices.js';
@@ -57,6 +59,7 @@ import {
   normalizeSheba,
   plainDigits,
 } from '../../shared/hrInsurance.js';
+import { normalizeForSearch } from '../../shared/search.js';
 import { DEPUTIES_MAX, DEPUTY_TITLE_MAX } from '../../shared/recruitment.js';
 import { isSettlement } from '../../shared/codedForms.js';
 import { inPilotGroup } from '../../shared/features.js';
@@ -1014,18 +1017,30 @@ hrRouter.get(
   }),
 );
 
-/** The requests this person may read, newest first (the inbox and «درخواست‌های من» are made from it). */
+/**
+ * The requests this person may read, newest first (the inbox and «درخواست‌های من» are made from it): their own
+ * and every one still on its way, whatever their number, and the latest finished ones of others. `finished` asks
+ * for more of those, and `q` looks through all of them; `older` is how many are left.
+ */
 hrRouter.get(
   '/hr/requests',
   route(async (req, res) => {
     const access = await accessOf(currentUser(req));
     const acted = await actedOn(access.viewer.id);
-    const rows = await db.select().from(hrRequests).orderBy(desc(hrRequests.createdAt)).limit(1000);
-    const visible = rows.filter((r) => sees(access, r, acted));
+    const q = normalizeForSearch(typeof req.query.q === 'string' ? req.query.q.trim().slice(0, 100) : '');
+    const limit = Math.max(Number(req.query.finished) || FINISHED_PAGE, 1);
+    const rows = await db.select().from(hrRequests).orderBy(desc(hrRequests.createdAt));
+    let finished = 0;
+    const visible = rows.filter((r) => {
+      if (!sees(access, r, acted)) return false;
+      if (isMine(access, r) || r.status === 'pending' || r.status === 'returned' || r.status === 'approved') return true;
+      if (q && !normalizeForSearch(requestSearchText(r)).includes(q)) return false;
+      return ++finished <= limit;
+    });
     const batches = await batchMap(visible.map((r) => r.batchId));
     const marks = await stepMarksOf(visible.map((r) => r.id));
     const now = new Date();
-    res.json({ requests: visible.map((r) => serialize(r, access, batches, now, marks)) });
+    res.json({ requests: visible.map((r) => serialize(r, access, batches, now, marks)), older: Math.max(0, finished - limit) });
   }),
 );
 
@@ -1496,7 +1511,7 @@ hrRouter.get(
     const access = await accessOf(currentUser(req));
     if (!seesLists(access)) throw new HttpError(404, 'مسیر یافت نشد.');
     const pool = access.prepares ? await advancePool() : [];
-    const lists = await db.select().from(hrBatches).orderBy(desc(hrBatches.createdAt)).limit(36);
+    const lists = await db.select().from(hrBatches).orderBy(desc(hrBatches.createdAt));
     const items = await batchItems(lists.map((b) => b.id));
     res.json({
       canPrepare: access.prepares,

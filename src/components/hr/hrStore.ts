@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { HR_EVENT, usePortal } from '../../context/PortalContext';
 import { api } from '../../lib/api';
 import type { BatchStatus, HrAction, HrDecision, HrFormId, HrStatus } from '../../../shared/hrServices';
+import { FINISHED_PAGE } from '../../../shared/hrServices';
 import type { CaseCondition } from '../../../shared/hrCases';
 import type { RatingReport, RatingScore } from '../../../shared/hrRating';
 
@@ -285,8 +286,11 @@ export function useHrSummary(): HrSummary | null | undefined {
   return data && !data.hidden ? data : null;
 }
 
-export function useHrRequests(enabled: boolean) {
-  return useHrLive(enabled, () => api.get<{ requests: HrRequestView[] }>('/api/hr/requests'));
+/** Every request on its way and the person's own; of the others' finished ones the latest `finished`, or those `query` finds. */
+export function useHrRequests(enabled: boolean, query = '', finished = FINISHED_PAGE) {
+  const path = `/api/hr/requests?finished=${finished}${query ? `&q=${encodeURIComponent(query)}` : ''}`;
+  const load = useCallback(() => api.get<{ requests: HrRequestView[]; older: number }>(path), [path]);
+  return useHrLive(enabled, load, path);
 }
 
 export function useHrRequest(id: string | null) {
