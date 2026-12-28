@@ -102,6 +102,8 @@ const FEATURE_ROUTES: {
         canManage: false,
         canPrepareList: false,
         seesLists: false,
+        finance: false,
+        paymentsWaiting: 0,
         approver: false,
         waiting: 0,
         items: [],

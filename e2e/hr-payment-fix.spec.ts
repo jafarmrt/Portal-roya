@@ -81,4 +81,23 @@ test('finance takes back a row that was not paid and corrects a document number'
   await trip.getByRole('button', { name: 'برگرداندن ثبت' }).last().click();
   await expect(trip.getByRole('heading', { name: 'ثبت پرداخت مساعده' })).toBeVisible();
   await expect(trip.getByRole('list', { name: 'تاریخچه' })).toContainText('هنوز پرداخت نشده');
+
+  // With «پرداخت‌ها» on, finance has the list and the mission in one tab, and pays from there.
+  await page.route('**/api/settings', async (route) => {
+    const res = await route.fetch();
+    const body = await res.json();
+    if (body.features) body.features.paymentsList = 'on';
+    await route.fulfill({ response: res, json: body });
+  });
+  await page.goto('/#hr/list');
+  await page.reload();
+  await page.getByRole('tab', { name: /پرداخت‌ها/ }).click();
+  const waiting = page.getByRole('region', { name: 'منتظر شما' });
+  await expect(waiting.getByRole('button', { name: /فهرست .* مساعده/ }).first()).toBeVisible();
+  await waiting.getByRole('button', { name: /مساعدهٔ مأموریت .*زنجان/ }).click();
+  await trip.getByLabel('شمارهٔ سند در راهکاران (اختیاری)').fill('۸۰۲');
+  await trip.getByRole('button', { name: 'پرداخت شد' }).click();
+  await trip.getByRole('button', { name: 'بستن' }).last().click();
+  await page.getByRole('searchbox', { name: 'جست‌وجو در پرداخت‌شده‌ها' }).fill('802');
+  await expect(page.getByRole('region', { name: 'پرداخت‌شده' }).getByRole('button', { name: /زنجان/ })).toContainText('سند ۸۰۲');
 });

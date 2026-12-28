@@ -1,9 +1,9 @@
 import React, { useId, useState } from 'react';
-import { ArrowDown, ArrowUp, Columns3, GitBranch, GripVertical, Lock, Pencil, Plus, Trash2, X } from 'lucide-react';
+import { ArrowDown, ArrowUp, ClipboardCheck, Columns3, GitBranch, GripVertical, Lock, Pencil, Plus, Trash2, X } from 'lucide-react';
 import { inputClass, labelClass, secondaryButtonClass } from '../../common/Modal';
 import { toPersianDigits } from '../../../lib/jalali';
 import { isCodedForm, setsLabel } from '../../../../shared/codedForms';
-import { type CaseDecision, type CaseFormDef, type CaseStepDef, type CaseWho, formFields, groupFields } from '../../../../shared/hrCases';
+import { type CaseDecision, type CaseFormDef, type CaseStepDef, type CaseWho, formFields, groupFields, isExecution, withExecution } from '../../../../shared/hrCases';
 import { type FormProblem, type PathRole, newKey, newStep, PARTS_MAX, STEPS_MAX, whoChoices, whoLabel } from '../../../../shared/processForms';
 import { Check, ConditionEditor, conditionText, Labeled, Problems } from './bits';
 import { FieldsEditor } from './FieldsEditor';
@@ -48,6 +48,9 @@ const StepForm: React.FC<{ step: CaseStepDef; def: CaseFormDef; roles: PathRole[
   const id = useId();
   const set = (part: Partial<CaseStepDef>) => onChange({ ...s, ...part });
   const coded = isCodedForm(def.id);
+  // «اجرا» is done by one person, who only says it is done.
+  const run = isExecution(s);
+  const dates = formFields(def).filter((f) => f.type === 'date' && f.required);
   const settles = setsLabel(def.id);
   // How many of the CEO and the deputy sign is a setting of recruitment.
   const ruledElsewhere = def.id === 'staffing' && s.key === 'final';
@@ -58,7 +61,7 @@ const StepForm: React.FC<{ step: CaseStepDef; def: CaseFormDef; roles: PathRole[
         <Labeled label="نام مرحله" htmlFor={`${id}-label`}>
           <input id={`${id}-label`} value={s.label} maxLength={200} onChange={(e) => set({ label: e.target.value })} className={inputClass} />
         </Labeled>
-        <Labeled label="امضاکننده در یک یا دو کلمه" htmlFor={`${id}-signer`}>
+        <Labeled label={run ? 'مسئول اجرا در یک یا دو کلمه' : 'امضاکننده در یک یا دو کلمه'} htmlFor={`${id}-signer`}>
           <input id={`${id}-signer`} value={s.signer} maxLength={100} placeholder="مثلاً مدیر مالی" onChange={(e) => set({ signer: e.target.value })} className={inputClass} />
         </Labeled>
       </div>
@@ -87,7 +90,7 @@ const StepForm: React.FC<{ step: CaseStepDef; def: CaseFormDef; roles: PathRole[
       ) : (
         <>
           <WhoPicker id={`${id}-who`} label="با چه کسی است؟" value={s.who} def={def} roles={roles} onChange={(who) => set({ who, signer: s.signer || (who[0] ? whoLabel(who[0], formFields(def), roles).slice(0, 100) : '') })} />
-          {ruledElsewhere ? (
+          {run ? null : ruledElsewhere ? (
             <p className="text-xs text-muted">اینکه تأیید یکی کافی است یا همه باید امضا کنند، در «مرکز تنظیمات» تعیین می‌شود.</p>
           ) : (
             <Labeled label="اگر این نقش چند نفر دارد" htmlFor={`${id}-every`}>
@@ -104,20 +107,33 @@ const StepForm: React.FC<{ step: CaseStepDef; def: CaseFormDef; roles: PathRole[
           )}
         </>
       )}
-      <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
-        <span className="text-xs font-bold text-muted">به‌جز تأیید، می‌تواند:</span>
-        <Check checked={s.decisions.includes('return')} onChange={(v) => setDecision('return', v)}>
-          برای اصلاح برگرداند
-        </Check>
-        <Check checked={s.decisions.includes('reject')} onChange={(v) => setDecision('reject', v)}>
-          رد کند
-        </Check>
-      </div>
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-        <Labeled label="نوشتهٔ دکمهٔ تأیید (اختیاری)" htmlFor={`${id}-approve`}>
-          <input id={`${id}-approve`} value={s.approveLabel ?? ''} maxLength={60} placeholder="تأیید" onChange={(e) => set({ approveLabel: e.target.value || undefined })} className={inputClass} />
+      {run ? (
+        <Labeled label="از چه روزی منتظر او باشد؟" htmlFor={`${id}-from`}>
+          <select id={`${id}-from`} value={s.from ?? ''} onChange={(e) => set({ from: e.target.value || undefined })} className={inputClass}>
+            <option value="">بلافاصله پس از آخرین تأیید</option>
+            {dates.map((f) => (
+              <option key={f.key} value={f.key}>
+                از روز «{f.label}»
+              </option>
+            ))}
+          </select>
         </Labeled>
-        <Labeled label="راهنما برای امضاکننده (اختیاری)" htmlFor={`${id}-hint`}>
+      ) : (
+        <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
+          <span className="text-xs font-bold text-muted">به‌جز تأیید، می‌تواند:</span>
+          <Check checked={s.decisions.includes('return')} onChange={(v) => setDecision('return', v)}>
+            برای اصلاح برگرداند
+          </Check>
+          <Check checked={s.decisions.includes('reject')} onChange={(v) => setDecision('reject', v)}>
+            رد کند
+          </Check>
+        </div>
+      )}
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        <Labeled label={run ? 'نوشتهٔ دکمه (اختیاری)' : 'نوشتهٔ دکمهٔ تأیید (اختیاری)'} htmlFor={`${id}-approve`}>
+          <input id={`${id}-approve`} value={s.approveLabel ?? ''} maxLength={60} placeholder={run ? 'انجام شد' : 'تأیید'} onChange={(e) => set({ approveLabel: e.target.value || undefined })} className={inputClass} />
+        </Labeled>
+        <Labeled label={run ? 'چه کاری باید انجام شود؟ (اختیاری)' : 'راهنما برای امضاکننده (اختیاری)'} htmlFor={`${id}-hint`}>
           <input id={`${id}-hint`} value={s.hint ?? ''} maxLength={600} onChange={(e) => set({ hint: e.target.value || undefined })} className={inputClass} />
         </Labeled>
       </div>
@@ -130,7 +146,7 @@ const StepForm: React.FC<{ step: CaseStepDef; def: CaseFormDef; roles: PathRole[
       {!coded && !s.parts && !s.everyone && (
         <div className="space-y-2">
           <Check checked={Boolean(s.fields)} onChange={(v) => set({ fields: v ? [{ fields: [] }] : undefined })}>
-            امضاکننده چیزی هم پر می‌کند (مثلاً شمارهٔ سند)
+            {run ? 'هنگام ثبت، چیزی هم پر می‌کند (مثلاً شمارهٔ حکم)' : 'امضاکننده چیزی هم پر می‌کند (مثلاً شمارهٔ سند)'}
           </Check>
           {s.fields && <FieldsEditor nested groups={s.fields} onChange={(fields) => set({ fields })} problems={(key) => problems(`step:${s.key}/field:${key}`)} />}
         </div>
@@ -140,10 +156,11 @@ const StepForm: React.FC<{ step: CaseStepDef; def: CaseFormDef; roles: PathRole[
 };
 
 /** The approval path: each step reads as a sentence and opens to be changed. */
-export const PathEditor: React.FC<{ def: CaseFormDef; roles: PathRole[]; problems: FormProblem[]; onChange: (steps: CaseStepDef[]) => void }> = ({ def, roles, problems, onChange }) => {
+export const PathEditor: React.FC<{ def: CaseFormDef; roles: PathRole[]; problems: FormProblem[]; onChange: (part: Pick<CaseFormDef, 'steps'> & Partial<CaseFormDef>) => void }> = ({ def, roles, problems, onChange: change }) => {
   const [open, setOpen] = useState<string | null>(null);
   const [dragging, setDragging] = useState<string | null>(null);
   const { steps } = def;
+  const onChange = (next: CaseStepDef[]) => change({ steps: next });
   const coded = isCodedForm(def.id);
   const fields = formFields(def);
   const at = (place: string) => problems.filter((p) => p.at === place).map((p) => p.error);
@@ -153,8 +170,15 @@ export const PathEditor: React.FC<{ def: CaseFormDef; roles: PathRole[]; problem
     onChange(next);
   };
   const add = (step: CaseStepDef) => {
-    onChange([...steps, step]);
+    // An approval comes before «اجرا».
+    const at = steps.findIndex(isExecution);
+    onChange(at < 0 ? [...steps, step] : [...steps.slice(0, at), step, ...steps.slice(at)]);
     setOpen(step.key);
+  };
+  const addExecution = () => {
+    const next = withExecution(def);
+    change({ steps: next.steps, doneText: next.doneText });
+    setOpen(next.steps.at(-1)!.key);
   };
   return (
     <div className="space-y-3">
@@ -162,7 +186,8 @@ export const PathEditor: React.FC<{ def: CaseFormDef; roles: PathRole[]; problem
       <ol className="space-y-3">
         {steps.map((s, i) => {
           // A job of the portal itself (a payment, the trip's report): it stays where it is.
-          const job = Boolean(s.task);
+          const run = isExecution(s);
+          const job = Boolean(s.task) && !run;
           const isOpen = open === s.key && !job;
           const who = s.parts ? s.parts.map((p) => p.label || 'بی‌نام').join('، ') : s.who.map((w) => whoLabel(w, fields, roles)).join(' یا ') || 'هنوز تعیین نشده';
           const nested = problems.filter((p) => p.at.startsWith(`step:${s.key}/`)).length > 0 && !isOpen ? ['یکی از فیلدهای این مرحله کامل نیست.'] : [];
@@ -179,10 +204,13 @@ export const PathEditor: React.FC<{ def: CaseFormDef; roles: PathRole[]; problem
               <div className="flex items-start gap-3">
                 <span className="w-7 h-7 rounded-full bg-action text-white text-xs font-black grid place-items-center shrink-0">{toPersianDigits(i + 1)}</span>
                 <button type="button" disabled={job} onClick={() => setOpen(isOpen ? null : s.key)} aria-expanded={isOpen} className="flex-1 min-w-0 text-right space-y-1">
-                  <span className="block text-sm font-black text-ink">{s.label || 'مرحلهٔ بی‌نام'}</span>
+                  <span className="block text-sm font-black text-ink">
+                    {s.label || 'مرحلهٔ بی‌نام'}
+                    {run && <span className="mr-2 px-2 py-0.5 rounded-full bg-sky-100 text-sky-900 text-[11px]">اجرا</span>}
+                  </span>
                   <span className="block text-xs text-ink-soft">
                     {who}
-                    {s.parts ? ' (هم‌زمان)' : s.everyone ? ' (همه امضا کنند)' : ''} · {(['approve', 'return', 'reject'] as const).filter((d) => s.decisions.includes(d)).map((d) => (d === 'approve' && s.approveLabel) || DECISIONS[d]).join(' / ')}
+                    {s.parts ? ' (هم‌زمان)' : s.everyone ? ' (همه امضا کنند)' : ''} · {(['approve', 'return', 'reject'] as const).filter((d) => s.decisions.includes(d)).map((d) => (d === 'approve' && (s.approveLabel || (run && 'انجام شد'))) || DECISIONS[d]).join(' / ')}
                   </span>
                   {s.fields && <span className="block text-xs text-muted">پر می‌کند: {groupFields(s.fields).map((f) => f.label || 'بی‌نام').join('، ') || 'هنوز فیلدی ندارد'}</span>}
                   {s.when && (
@@ -236,8 +264,14 @@ export const PathEditor: React.FC<{ def: CaseFormDef; roles: PathRole[]; problem
           >
             <Columns3 className="w-4 h-4" /> چند امضای هم‌زمان
           </button>
+          {!coded && !steps.some(isExecution) && (
+            <button type="button" onClick={addExecution} className={secondaryButtonClass}>
+              <ClipboardCheck className="w-4 h-4" /> اجرا پس از تأیید
+            </button>
+          )}
         </div>
       )}
+      {steps.some(isExecution) && <p className="text-xs text-muted">مرحلهٔ «اجرا» امضا نیست: پس از آخرین تأیید در «منتظر من» مسئولش می‌ماند تا انجامش را ثبت کند، و بعد به فرستنده خبر می‌رود.</p>}
       <p className="text-xs text-muted">اگر فرستنده خودش امضاکنندهٔ یک مرحله باشد، ارسال او همان امضاست و درخواست به مرحلهٔ بعد می‌رود{coded ? '.' : '؛ مگر مرحله‌ای که فیلد دارد.'}</p>
     </div>
   );

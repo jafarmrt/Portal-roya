@@ -169,4 +169,27 @@ describe('correcting a recorded payment', () => {
     expect(open.data.settlement.settledAt).toBeUndefined();
     expect((await payer.agent.post(`${url}/settled`).send({ reference: '۳۰۲' }).expect(200)).body.status).toBe('done');
   });
+
+  it('«پرداخت‌ها»: the lists and the missions of finance in one list, open and paid, for finance only', async () => {
+    const costs = [{ title: 'اقامت', basis: '', amount: 7_000_000, note: '' }];
+    const id = (await staff[2].agent.post('/api/hr/requests').send({ form: 'mission', destination: 'کرمان', purpose: 'بازدید', fromDate: inDays(3), toDate: inDays(4), costs }).expect(201)).body.id;
+    for (const p of [head, hrManager]) await p.agent.post(`/api/hr/requests/${id}/decision`).send({ decision: 'approve' }).expect(200);
+    for (const p of [hrManager, staff[0]]) await p.agent.get('/api/hr/payments').expect(404);
+    const manager = (await finance.agent.get('/api/hr/payments').expect(200)).body;
+    expect(manager.open).toMatchObject([
+      { kind: 'mission', id, task: 'approve', amount: 7_000_000, waitingOnMe: true },
+      { kind: 'list', id: batchId, task: 'pay', waitingOnMe: false },
+    ]);
+    const mine = (await payer.agent.get('/api/hr/payments').expect(200)).body;
+    expect(mine.open.map((p: { id: string; waitingOnMe: boolean }) => [p.id, p.waitingOnMe])).toEqual([[batchId, true], [id, false]]);
+    expect(mine.open[0].amount).toBe(40_000_000);
+    // The mission of the test before this one: its advance, and its settlement.
+    expect(mine.paid.map((p: { reference: string; amount: number }) => [p.reference, p.amount]).sort()).toEqual([['۲۰۲', 20_000_000], ['۳۰۲', 5_000_000]]);
+    expect(mine.paidCount).toBe(2);
+    const found = (await payer.agent.get(`/api/hr/payments?q=${encodeURIComponent('302')}&limit=1`).expect(200)).body;
+    expect(found.paid.map((p: { reference: string }) => p.reference)).toEqual(['۳۰۲']);
+    expect((await payer.agent.get('/api/hr/summary').expect(200)).body).toMatchObject({ finance: true, paymentsWaiting: 1, waiting: 1 });
+    expect((await finance.agent.get('/api/hr/summary').expect(200)).body).toMatchObject({ finance: true, paymentsWaiting: 1 });
+    expect((await hrManager.agent.get('/api/hr/summary').expect(200)).body).toMatchObject({ finance: false, paymentsWaiting: 0 });
+  });
 });

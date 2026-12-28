@@ -27,6 +27,8 @@ export interface CaseStepView {
   label: string;
   signer: string;
   state: 'done' | 'current' | 'later';
+  /** «اجرا»: carrying out what the steps before it approved. */
+  execution: boolean;
   /** The form's answers do not call for this step. */
   skipped: boolean;
   approvers: NamedPerson[];
@@ -56,6 +58,10 @@ export interface CaseView {
   waitingOnMe: boolean;
   mine: boolean;
   stuck: boolean;
+  /** Approved by everyone and waiting to be carried out. */
+  executing: boolean;
+  /** The day it can be carried out from, while that is still to come. */
+  startsLater: string | null;
   daysWaiting: number;
   formCode: string;
   formRevision: string;
@@ -66,7 +72,7 @@ export interface CaseView {
 export interface CaseEventView {
   id: number;
   step: string | null;
-  action: 'submitted' | 'resubmitted' | 'approved' | 'auto_approved' | 'rejected' | 'returned' | 'cancelled';
+  action: 'submitted' | 'resubmitted' | 'approved' | 'executed' | 'auto_approved' | 'rejected' | 'returned' | 'cancelled';
   actorName: string;
   actorPosition: string;
   comment: string;
@@ -77,6 +83,11 @@ export interface CaseDetail extends CaseView {
   events: CaseEventView[];
   /** Forms about the same colleague (a clearance and its handover). */
   related: { id: string; form: string; label: string; number: string; status: CaseStatus }[];
+  /** For whoever carries it out: the colleague as they are now, and where a transfer takes them. */
+  execution: {
+    subject: { id: string; department: string; position: string; active: boolean; account: boolean } | null;
+    move: { department: string; position: string } | null;
+  } | null;
   can: { decide: boolean; decisions: CaseDecision[]; edit: boolean; cancel: boolean };
 }
 
@@ -97,6 +108,7 @@ export const CASE_ACTION_LABELS: Record<CaseEventView['action'], string> = {
   submitted: 'ثبت و ارسال',
   resubmitted: 'اصلاح و ارسال دوباره',
   approved: 'تأیید',
+  executed: 'اجرا شد',
   auto_approved: 'بدون این مرحله',
   rejected: 'رد',
   returned: 'برگشت برای اصلاح',

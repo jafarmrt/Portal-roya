@@ -1,21 +1,27 @@
-import { and, eq, inArray } from 'drizzle-orm';
+import { and, eq, inArray, isNotNull, or, sql } from 'drizzle-orm';
 import { Router } from 'express';
 import { z } from 'zod';
 import { isValidJalaliDate, toJalali, toPersianDigits } from '../../shared/jalali.js';
 import { batchLabel, formatRial, HR_FORMS, REFERENCE_MAX } from '../../shared/hrServices.js';
+import { normalizeForSearch } from '../../shared/search.js';
 import type { SessionUser } from '../auth.js';
 import { db } from '../db/index.js';
-import { hrRequests } from '../db/schema.js';
+import { hrBatches, hrRequests } from '../db/schema.js';
 import { broadcastChange } from '../events.js';
 import { HttpError, currentUser, parse, route } from '../http.js';
-import { shorten } from '../people.js';
+import { person, shorten } from '../people.js';
 import { fullName } from '../serializers.js';
 import {
   type Access,
   accessOf,
   addEvent,
+  atFinance,
+  balanceOf,
   batchDetail,
+  batchWaitingOn,
   conflict,
+  currentStep,
+  daysSince,
   fixesPayment,
   listWatchers,
   lockBatch,
@@ -34,6 +40,7 @@ import {
   undoable,
   visibleBatch,
   visibleRequest,
+  waitingOn,
   withBehalf,
   withSubstitutes,
 } from './hr.js';
@@ -69,6 +76,95 @@ function changesOf(before: { date: string; reference: string }, after: { date: s
 /** The finance managers hear of every correction they did not make themselves. */
 const tellFinance = (access: Access, linkId: string, title: string, changes: string, reason: string, viewer: SessionUser) =>
   tell(withSubstitutes(access, access.org.financeManagerIds), linkId, title, `${fullName(viewer)}${changes ? `: ${toPersianDigits(changes)}` : ''}. علت: «${shorten(reason, 200)}»`, viewer.id);
+
+// ——— «پرداخت‌ها»: everything finance approves, pays and settles, in one list ———
+
+/** Rows of the paid ones sent at a time; the page asks for more. */
+const PAID_PAGE = 50;
+
+hrPaymentsRouter.get(
+  '/hr/payments',
+  route(async (req, res) => {
+    const access = await accessOf(currentUser(req));
+    if (!access.financeManager && !access.payer) throw new HttpError(404, 'مسیر یافت نشد.');
+    const q = normalizeForSearch(typeof req.query.q === 'string' ? req.query.q.trim().slice(0, 100) : '');
+    const limit = Math.min(Math.max(Number(req.query.limit) || PAID_PAGE, 1), 5000);
+    const [batches, missions, totals] = await Promise.all([
+      db.select().from(hrBatches),
+      db.select().from(hrRequests).where(and(eq(hrRequests.form, 'mission'), or(eq(hrRequests.status, 'pending'), isNotNull(hrRequests.paidAt), eq(hrRequests.status, 'done')))),
+      db
+        .select({ batchId: hrRequests.batchId, status: hrRequests.status, count: sql<number>`count(*)::int`, total: sql<number>`sum(${hrRequests.amount})::float8` })
+        .from(hrRequests)
+        .where(and(isNotNull(hrRequests.batchId), inArray(hrRequests.status, ['approved', 'done'])))
+        .groupBy(hrRequests.batchId, hrRequests.status),
+    ]);
+    const rowsOf = (batchId: string, status: 'approved' | 'done') => totals.find((t) => t.batchId === batchId && t.status === status) ?? { count: 0, total: 0 };
+    const people = (ids: string[]) => ids.map((id) => person(access.people, id)).filter((p) => p !== null && p !== undefined);
+    const me = access.viewer.id;
+    const now = new Date();
+
+    const open = [
+      ...batches
+        .filter((b) => b.status === 'finance' || b.status === 'payment')
+        .map((b) => {
+          const rows = rowsOf(b.id, 'approved');
+          const waiting = batchWaitingOn(access, b);
+          return {
+            kind: 'list' as const,
+            id: b.id,
+            title: `${batchLabel(b.number)} مساعده`,
+            detail: `${toPersianDigits(rows.count)} درخواست`,
+            amount: rows.total,
+            task: b.status === 'finance' ? ('approve' as const) : ('pay' as const),
+            waitingOn: people(waiting),
+            waitingOnMe: waiting.includes(me),
+            daysWaiting: daysSince(b.stepSince, now),
+          };
+        }),
+      ...missions.flatMap((r) => {
+        const step = r.status === 'pending' ? currentStep(access, r) : null;
+        if (!step || !atFinance(step)) return [];
+        const waiting = waitingOn(access, r);
+        return [
+          {
+            kind: 'mission' as const,
+            id: r.id,
+            title: `${step.task === 'settle' ? 'تسویهٔ مأموریت' : 'مساعدهٔ مأموریت'} ${r.subjectName}`,
+            detail: `${(r.data as { destination?: string }).destination ?? ''} · ${r.department}`,
+            // Negative when the colleague gives money back.
+            amount: step.task === 'settle' ? (balanceOf(r) ?? 0) : r.amount,
+            task: step.task === 'settle' ? ('settle' as const) : step.task === 'pay' ? ('pay' as const) : ('approve' as const),
+            waitingOn: people(waiting),
+            waitingOnMe: waiting.includes(me),
+            daysWaiting: daysSince(r.stepSince, now),
+          },
+        ];
+      }),
+    ].sort((a, b) => Number(b.waitingOnMe) - Number(a.waitingOnMe) || b.daysWaiting - a.daysWaiting);
+
+    const paid = [
+      ...batches
+        .filter((b) => b.paidDate)
+        .map((b) => {
+          const rows = rowsOf(b.id, 'done');
+          return { kind: 'list' as const, id: b.id, key: b.id, title: `${batchLabel(b.number)} مساعده`, detail: `${toPersianDigits(rows.count)} درخواست`, amount: rows.total, date: b.paidDate, reference: b.paymentRef };
+        }),
+      ...missions.flatMap((r) => {
+        const settlement = settlementOf(r);
+        const base = { kind: 'mission' as const, id: r.id, detail: `${(r.data as { destination?: string }).destination ?? ''} · ${toPersianDigits(r.number)}` };
+        return [
+          ...(r.paidAt ? [{ ...base, key: `${r.id}:payment`, title: `مساعدهٔ مأموریت ${r.subjectName}`, amount: r.amount, date: r.paidDate || toJalali(r.paidAt), reference: r.paymentRef }] : []),
+          ...(settlement?.settledAt
+            ? [{ ...base, key: `${r.id}:settlement`, title: `تسویهٔ مأموریت ${r.subjectName}`, amount: balanceOf(r) ?? 0, date: settlement.settledDate ?? toJalali(new Date(settlement.settledAt)), reference: settlement.reference ?? '' }]
+            : []),
+        ];
+      }),
+    ]
+      .filter((p) => !q || normalizeForSearch(`${p.title} ${p.detail} ${p.date} ${p.reference}`).includes(q))
+      .sort((a, b) => b.date.localeCompare(a.date) || b.key.localeCompare(a.key));
+    res.json({ open, paid: paid.slice(0, limit), paidCount: paid.length });
+  }),
+);
 
 // ——— Advances, by the rows of their list ———
 

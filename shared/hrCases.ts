@@ -336,8 +336,13 @@ export interface CaseStepDef {
   hint?: string;
   /** The step is only for requests whose form says so (an amount above a limit); the others pass it by. */
   when?: CaseCondition;
-  /** Forms in code (shared/codedForms.ts): the step is a job of its own there, not an approval. */
-  task?: 'pay' | 'receive' | 'report' | 'settle';
+  /**
+   * The step is a job, not an approval. 'execute' («اجرا») is for any form: what was approved waits with whoever
+   * carries it out until they say it is done. The others are of the forms in code (shared/codedForms.ts).
+   */
+  task?: 'pay' | 'receive' | 'report' | 'settle' | 'execute';
+  /** For 'execute': the date field of the form whose day it waits for (the last day of a colleague who leaves). */
+  from?: string;
   /** Forms in code: what the signer may change while approving. */
   sets?: 'amount' | 'grade';
 }
@@ -390,6 +395,15 @@ export const caseAbout = (def: CaseFormDef, c: { subject?: string; requester: st
 
 /** Whether a step is for a request with these answers. */
 export const stepApplies = (def: CaseFormDef, step: CaseStepDef, data: CaseValues) => !step.when || conditionHolds(step.when, formFields(def), data);
+
+/** Whether a step is «اجرا»: the request is approved and waits to be carried out. */
+export const isExecution = (step: Pick<CaseStepDef, 'task'> | undefined) => step?.task === 'execute';
+
+/** The day an «اجرا» step waits for in a request with these answers, if it waits for one. */
+export function startsOn(step: Pick<CaseStepDef, 'task' | 'from'> | undefined, data: CaseValues): string | null {
+  const day = step && isExecution(step) && step.from ? data[step.from] : null;
+  return typeof day === 'string' && isValidJalaliDate(day) ? day : null;
+}
 
 const DECIDE_ALL: CaseDecision[] = ['approve', 'reject', 'return'];
 
@@ -754,6 +768,51 @@ export const CASE_FORMS: Record<CaseFormId, CaseFormDef> = {
   },
 };
 
+const execution = (label: string, signer: string, who: CaseWho, approveLabel: string, hint: string, from?: string): CaseStepDef => ({
+  key: 'execute',
+  label,
+  signer,
+  who: [who],
+  decisions: ['approve'],
+  approveLabel,
+  hint,
+  task: 'execute',
+  ...(from ? { from } : {}),
+});
+
+/**
+ * What each form leaves to be done once it is approved, and what its end then means. Offered in the form builder
+ * as the form's «اجرا» step; an installed portal got each as a draft to publish (drizzle/0101).
+ */
+export const FORM_EXECUTION: Partial<Record<string, { step: CaseStepDef; doneText: string }>> = {
+  training: {
+    step: execution('برنامه‌ریزی دوره', 'منابع انسانی', 'hr', 'برنامه‌ریزی شد', 'برای هر آموزش یک دوره بسازید یا بیرون از پرتال هماهنگ کنید.'),
+    doneText: 'آموزش برنامه‌ریزی شد.',
+  },
+  transfer: {
+    step: execution('اجرای جابه‌جایی', 'منابع انسانی', 'hr', 'انجام شد', 'واحد و سمت همکار را در پرتال و سامانه‌های دیگر عوض کنید.'),
+    doneText: 'جابه‌جایی انجام شد.',
+  },
+  salary: {
+    step: execution('اعمال در حقوق', 'مسئول پرداخت', 'payment', 'در حقوق اعمال شد', 'حقوق تازه را از ماه تعیین‌شده در محاسبهٔ حقوق وارد کنید.'),
+    doneText: 'در حقوق اعمال شد.',
+  },
+  exit: {
+    step: execution('بستن حساب و تعیین جانشین', 'منابع انسانی', 'hr', 'انجام شد', 'صفحهٔ دوم فرم (رسید و اثر انگشت) را چاپ کنید تا همکار امضا کند، بعد حساب او را ببندید و جانشینش را تعیین کنید.', 'lastDay'),
+    doneText: 'تسویه‌حساب تمام شد.',
+  },
+};
+
+/** The form with an «اجرا» step at its end: the one offered for it, or an empty one to fill in. */
+export function withExecution(def: CaseFormDef): CaseFormDef {
+  const own = FORM_EXECUTION[def.id];
+  const step = own?.step ?? { ...execution('اجرا', '', 'hr', 'انجام شد', ''), who: [], hint: undefined };
+  let key = step.key;
+  for (let n = 2; def.steps.some((s) => s.key === key); n++) key = `${step.key}${n}`;
+  const unchanged = isCaseForm(def.id) && def.doneText === CASE_FORMS[def.id].doneText;
+  return { ...def, steps: [...def.steps, { ...step, key }], ...(own && unchanged ? { doneText: own.doneText } : {}) };
+}
+
 /** The forms live in the portal now, in the order of the catalog. */
 export const CASE_FORM_IDS: CaseFormId[] = ['training', 'transfer', 'salary', 'exit', 'handover'];
 export const isCaseForm = (value: unknown): value is CaseFormId => typeof value === 'string' && (CASE_FORM_IDS as string[]).includes(value);
@@ -780,6 +839,9 @@ export const CASE_STATUS_LABELS: Record<CaseStatus, string> = {
   cancelled: 'لغو شد',
   done: 'تأیید شد',
 };
+
+/** What a request that is approved and waits to be carried out is called; its status is still 'pending'. */
+export const EXECUTION_LABEL = 'تأیید شد، منتظر اجرا';
 
 /** A part of the step being signed now: who signed it and what they wrote. */
 export interface CaseSignature {

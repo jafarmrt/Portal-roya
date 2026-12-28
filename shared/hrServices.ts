@@ -137,6 +137,7 @@ export type HrAction =
   | 'submitted'
   | 'resubmitted'
   | 'approved'
+  | 'executed'
   | 'auto_approved'
   | 'rejected'
   | 'returned'
@@ -157,6 +158,7 @@ export const HR_ACTION_LABELS: Record<HrAction, string> = {
   submitted: 'ثبت و ارسال',
   resubmitted: 'اصلاح و ارسال دوباره',
   approved: 'تأیید',
+  executed: 'اجرا شد',
   auto_approved: 'بدون این مرحله (درخواست خود تأییدکننده)',
   rejected: 'رد',
   returned: 'برگشت برای اصلاح',
