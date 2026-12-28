@@ -112,6 +112,8 @@ export interface HrRequestView {
   nextListDate: string | null;
   paymentRef: string;
   paidAt: string | null;
+  /** The day the money was paid (Jalali); '' while it was not. */
+  paidDate: string;
   /** The mission advance the colleague received (0 until finance recorded the payment). */
   advancePaid: number;
   /** After the trip's report: what finance settles (positive: paid to the colleague; negative: returned). */
@@ -151,6 +153,8 @@ export interface HrRequestDetail extends HrRequestView {
     settle: boolean;
     edit: boolean;
     cancel: boolean;
+    /** Correct what finance recorded on a mission, or take it back. */
+    fix: Record<'payment' | 'settlement', { correct: boolean; undo: boolean }>;
   };
 }
 
@@ -161,6 +165,8 @@ export interface BatchView {
   status: BatchStatus;
   preparedBy: { id: string | null; name: string };
   count: number;
+  /** Rows of it still to be paid. */
+  unpaid: number;
   total: number;
   waitingOn: NamedPerson[];
   waitingOnMe: boolean;
@@ -170,10 +176,26 @@ export interface BatchView {
   createdAt: string;
 }
 
+/** A row of a list: why it is still unpaid after its turn, and whether this person may take its payment back. */
+export interface BatchItem extends HrRequestView {
+  unpaidReason: string | null;
+  canUndo: boolean;
+}
+
+/** Rows of a list paid together: one day and one document. */
+export interface BatchPayment {
+  date: string;
+  reference: string;
+  ids: string[];
+  total: number;
+  canFix: boolean;
+}
+
 export interface BatchDetail extends BatchView {
-  items: HrRequestView[];
+  items: BatchItem[];
+  payments: BatchPayment[];
   events: HrEventView[];
-  can: { approve: boolean; pay: boolean };
+  can: { approve: boolean; pay: boolean; remove: boolean };
 }
 
 export interface AdvanceLists {

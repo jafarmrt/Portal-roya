@@ -11,9 +11,10 @@ import { showFieldErrors } from '../../lib/fieldErrors';
 import { downloadCsv } from '../../lib/download';
 import { formatDateTime, todayJalali, toPersianDigits } from '../../lib/jalali';
 import { type AdvanceData, ADVANCE_LIST_FORM, BATCH_STATUS_LABELS, batchLabel, type BatchStatus, COMMENT_MAX, formatRial, HR_ACTION_LABELS, REFERENCE_MAX, rialWords } from '../../../shared/hrServices';
-import { type BatchDetail, type BatchView, hrChanged, type HrRequestView, useAdvanceLists, useBatch } from './hrStore';
+import { type BatchDetail, type BatchItem, type BatchView, hrChanged, type HrRequestView, useAdvanceLists, useBatch } from './hrStore';
 import { monthLabel } from './parts';
 import { AdvanceListSheet } from './HrSheets';
+import { CorrectPayment, FixButtons, ReasonForm } from './PaymentFix';
 
 const BATCH_TONES: Record<BatchStatus, string> = {
   finance: 'bg-amber-100 text-amber-900',
@@ -25,6 +26,9 @@ const BATCH_TONES: Record<BatchStatus, string> = {
 export const BatchStatusPill: React.FC<{ status: BatchStatus }> = ({ status }) => (
   <span className={`shrink-0 px-2 py-0.5 rounded-full text-xs font-bold ${BATCH_TONES[status]}`}>{BATCH_STATUS_LABELS[status]}</span>
 );
+
+/** A list some rows of which were paid and some not. */
+const partlyPaid = (b: BatchView) => b.status === 'payment' && b.unpaid < b.count;
 
 /** The list as finance takes it into Excel (F-FI-007's columns, with the months and the request numbers). */
 function exportBatch(batch: BatchDetail) {
@@ -39,7 +43,7 @@ function exportBatch(batch: BatchDetail) {
       monthLabel(d.month),
       monthLabel(d.deductMonth),
       r.number,
-      r.status === 'rejected' ? 'حذف شد' : r.status === 'done' ? 'واریز شد' : 'تأیید منابع انسانی',
+      r.status === 'approved' && r.unpaidReason === null ? 'تأیید منابع انسانی' : rowStatus(r),
     ];
   });
   downloadCsv(`advance-list-${batch.number.replace(/\//g, '-')}.csv`, [
@@ -48,6 +52,60 @@ function exportBatch(batch: BatchDetail) {
     ['', 'جمع', '', '', String(batch.items.filter((r) => r.status !== 'rejected').reduce((s, r) => s + r.amount, 0)), '', '', '', ''],
   ]);
 }
+
+/** Rows of a list, some of them set apart with a reason their colleague is told (taken out, or not paid). */
+const RowPicker: React.FC<{
+  id: string;
+  rows: BatchItem[];
+  picked: Record<string, string>;
+  onChange: (picked: Record<string, string>) => void;
+  action: string;
+  reasonLabel: string;
+}> = ({ id, rows, picked, onChange, action, reasonLabel }) => (
+  <ul className="divide-y divide-line border border-line rounded-xl bg-white">
+    {rows.map((r) => {
+      const out = r.id in picked;
+      return (
+        <li key={r.id} className={`p-2.5 space-y-2 ${out ? 'bg-danger-50' : ''}`}>
+          <div className="flex flex-wrap items-center gap-2 text-xs">
+            <span className={`font-bold ${out ? 'line-through text-muted' : 'text-ink'}`}>{r.subject.name}</span>
+            <span className="text-muted">{r.department}</span>
+            <span className="flex-1" />
+            <span className="tabular-nums font-bold">{formatRial(r.amount)}</span>
+            {out ? (
+              <button
+                type="button"
+                onClick={() => {
+                  const next = { ...picked };
+                  delete next[r.id];
+                  onChange(next);
+                }}
+                className="flex items-center gap-1 font-bold text-ink hover:underline"
+              >
+                <Undo2 className="w-3.5 h-3.5" /> برگرداندن
+              </button>
+            ) : (
+              <button type="button" onClick={() => onChange({ ...picked, [r.id]: '' })} aria-label={`${action}: ${r.subject.name}`} className="flex items-center gap-1 font-bold text-danger-800 hover:underline">
+                <X className="w-3.5 h-3.5" /> {action}
+              </button>
+            )}
+          </div>
+          {out && (
+            <input
+              id={`${id}-why-${r.id}`}
+              aria-label={`${reasonLabel} ${r.subject.name}`}
+              placeholder={`${reasonLabel} (به همکار گفته می‌شود)`}
+              value={picked[r.id]}
+              maxLength={COMMENT_MAX}
+              onChange={(e) => onChange({ ...picked, [r.id]: e.target.value })}
+              className={inputClass}
+            />
+          )}
+        </li>
+      );
+    })}
+  </ul>
+);
 
 /** The finance manager approves the list, taking out rows with a reason. */
 const ApproveBox: React.FC<{ batch: BatchDetail }> = ({ batch }) => {
@@ -73,51 +131,7 @@ const ApproveBox: React.FC<{ batch: BatchDetail }> = ({ batch }) => {
   return (
     <section className="p-4 rounded-2xl border border-amber-300 bg-amber-50/60 space-y-3">
       <h4 className="text-sm font-black text-ink">تأیید شما (مدیر مالی)</h4>
-      <ul className="divide-y divide-line border border-line rounded-xl bg-white">
-        {batch.items
-          .filter((r) => r.status === 'approved')
-          .map((r) => {
-            const out = r.id in removed;
-            return (
-              <li key={r.id} className={`p-2.5 space-y-2 ${out ? 'bg-danger-50' : ''}`}>
-                <div className="flex flex-wrap items-center gap-2 text-xs">
-                  <span className={`font-bold ${out ? 'line-through text-muted' : 'text-ink'}`}>{r.subject.name}</span>
-                  <span className="text-muted">{r.department}</span>
-                  <span className="flex-1" />
-                  <span className="tabular-nums font-bold">{formatRial(r.amount)}</span>
-                  {out ? (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        const next = { ...removed };
-                        delete next[r.id];
-                        setRemoved(next);
-                      }}
-                      className="flex items-center gap-1 font-bold text-ink hover:underline"
-                    >
-                      <Undo2 className="w-3.5 h-3.5" /> برگرداندن
-                    </button>
-                  ) : (
-                    <button type="button" onClick={() => setRemoved({ ...removed, [r.id]: '' })} className="flex items-center gap-1 font-bold text-danger-800 hover:underline">
-                      <X className="w-3.5 h-3.5" /> حذف از فهرست
-                    </button>
-                  )}
-                </div>
-                {out && (
-                  <input
-                    id={`${id}-why-${r.id}`}
-                    aria-label={`علت حذف ${r.subject.name}`}
-                    placeholder="علت حذف (به همکار گفته می‌شود)"
-                    value={removed[r.id]}
-                    maxLength={COMMENT_MAX}
-                    onChange={(e) => setRemoved({ ...removed, [r.id]: e.target.value })}
-                    className={inputClass}
-                  />
-                )}
-              </li>
-            );
-          })}
-      </ul>
+      <RowPicker id={id} rows={batch.items.filter((r) => r.status === 'approved')} picked={removed} onChange={setRemoved} action="حذف از فهرست" reasonLabel="علت حذف" />
       <div>
         <label htmlFor={`${id}-comment`} className={labelClass}>
           نظر (اختیاری)
@@ -140,12 +154,19 @@ const PayBox: React.FC<{ batch: BatchDetail }> = ({ batch }) => {
   const id = useId();
   const [date, setDate] = useState(todayJalali());
   const [reference, setReference] = useState('');
+  const [failed, setFailed] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
+  const due = batch.items.filter((r) => r.status === 'approved');
+  const failing = Object.keys(failed);
+  const paid = due.filter((r) => !(r.id in failed));
+  const total = paid.reduce((s, r) => s + r.amount, 0);
   const pay = async () => {
+    if (showFieldErrors(Object.fromEntries(failing.map((rid) => [`${id}-why-${rid}`, !failed[rid].trim() && 'علت واریز نشدن این ردیف را بنویسید.'])))) return;
     setBusy(true);
     try {
-      await api.post(`/api/hr/batches/${batch.id}/paid`, { date, reference: reference.trim() });
-      toast.success('واریز فهرست ثبت شد.');
+      await api.post(`/api/hr/batches/${batch.id}/paid`, { date, reference: reference.trim(), failed: failing.map((rid) => ({ id: rid, comment: failed[rid].trim() })) });
+      setFailed({});
+      toast.success(failing.length === 0 ? 'واریز فهرست ثبت شد.' : `ثبت شد؛ ${toPersianDigits(failing.length)} ردیف منتظر واریز می‌ماند.`);
       hrChanged();
     } catch (err) {
       toast.error(errorMessage(err));
@@ -170,10 +191,128 @@ const PayBox: React.FC<{ batch: BatchDetail }> = ({ batch }) => {
           <input id={`${id}-ref`} value={reference} maxLength={REFERENCE_MAX} onChange={(e) => setReference(e.target.value)} className={inputClass} dir="ltr" />
         </div>
       </div>
+      <div className="space-y-1.5">
+        <p className="text-xs text-ink-soft">اگر واریز ردیفی انجام نشد، پیش از ثبت آن را جدا کنید. همان ردیف منتظر واریز می‌ماند و بعد ثبت می‌شود.</p>
+        <RowPicker id={id} rows={due} picked={failed} onChange={setFailed} action="واریز نشد" reasonLabel="علت واریز نشدن" />
+      </div>
+      <p className="text-sm">
+        جمع واریز: <b className="tabular-nums">{formatRial(total)} ریال</b>
+        <span className="block text-xs text-muted">{total > 0 && rialWords(total)}</span>
+      </p>
       <button type="button" onClick={pay} disabled={busy} className={primaryButtonClass}>
-        <Banknote className="w-4 h-4" /> واریز شد
+        <Banknote className="w-4 h-4" /> {failing.length === 0 ? 'واریز شد' : paid.length > 0 ? `واریز شد، جز ${toPersianDigits(failing.length)} ردیف` : 'هیچ ردیفی واریز نشد'}
       </button>
     </section>
+  );
+};
+
+/** What was paid of a list and when; whoever recorded it (or the finance manager) corrects it here. */
+const PaymentsBox: React.FC<{ batch: BatchDetail }> = ({ batch }) => {
+  const [open, setOpen] = useState<{ key: string; how: 'correct' | 'undo' } | null>(null);
+  if (!batch.payments.some((p) => p.canFix)) return null;
+  return (
+    <section className="p-4 rounded-2xl border border-line bg-white space-y-3" aria-label="واریزهای ثبت‌شده">
+      <h4 className="text-sm font-black text-ink">واریزهای ثبت‌شده</h4>
+      <ul className="space-y-3">
+        {batch.payments.map((p) => {
+          const key = `${p.date}|${p.reference}`;
+          return (
+            <li key={key} className="space-y-2">
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-xs">
+                <b className="text-ink">{toPersianDigits(p.date)}</b>
+                <span className="text-ink-soft">{p.reference ? `سند ${toPersianDigits(p.reference)}` : 'بدون شمارهٔ سند'}</span>
+                <span className="text-muted">
+                  {toPersianDigits(p.ids.length)} ردیف · {formatRial(p.total)} ریال
+                </span>
+                <span className="flex-1" />
+                {p.canFix && <FixButtons onCorrect={() => setOpen({ key, how: 'correct' })} onUndo={() => setOpen({ key, how: 'undo' })} />}
+              </div>
+              {open?.key === key && open.how === 'correct' && (
+                <CorrectPayment date={p.date} reference={p.reference} onClose={() => setOpen(null)} save={(input) => api.put(`/api/hr/batches/${batch.id}/payment`, { ids: p.ids, ...input })} />
+              )}
+              {open?.key === key && open.how === 'undo' && (
+                <ReasonForm
+                  title={p.ids.length === 1 ? 'این ردیف دوباره منتظر واریز شود؟' : `هر ${toPersianDigits(p.ids.length)} ردیف دوباره منتظر واریز شوند؟`}
+                  hint="برای وقتی که کل این واریز اشتباه ثبت شده است. به همکاران و مدیر مالی گفته می‌شود. اگر فقط یک ردیف واریز نشده، «ثبت واریز نشدن» را کنار همان ردیف بزنید."
+                  submit="برگرداندن ثبت پرداخت"
+                  done="ثبت پرداخت برگشت."
+                  onClose={() => setOpen(null)}
+                  save={(comment) => api.post(`/api/hr/batches/${batch.id}/unpaid`, { ids: p.ids, comment })}
+                />
+              )}
+            </li>
+          );
+        })}
+      </ul>
+    </section>
+  );
+};
+
+const rowStatus = (r: BatchItem) => (r.status === 'rejected' ? 'حذف شد' : r.status === 'done' ? 'واریز شد' : r.unpaidReason !== null ? 'واریز نشد' : 'در فهرست');
+
+/** A row of the list, with what finance may still do with it alone. */
+const ItemRow: React.FC<{ batch: BatchDetail; item: BatchItem; index: number; actions: boolean; onOpen: () => void }> = ({ batch, item: r, index, actions, onOpen }) => {
+  const [open, setOpen] = useState<'unpaid' | 'remove' | null>(null);
+  const out = r.status === 'rejected';
+  const removable = batch.can.remove && r.status === 'approved';
+  return (
+    <>
+      <tr className={`border-b border-line last:border-0 ${out ? 'text-faint line-through' : ''}`}>
+        <td className="py-2">{toPersianDigits(index + 1)}</td>
+        <td className="py-2">
+          <button type="button" onClick={onOpen} className="font-bold text-ink hover:underline">
+            {r.subject.name}
+          </button>
+        </td>
+        <td className="py-2">{toPersianDigits(r.subject.code) || '—'}</td>
+        <td className="py-2">{r.department}</td>
+        <td className="py-2 tabular-nums font-bold">{formatRial(r.amount)}</td>
+        <td className="py-2">{monthLabel((r.data as unknown as AdvanceData).deductMonth)}</td>
+        <td className="py-2">
+          <span className={r.unpaidReason !== null ? 'font-bold text-danger-800' : ''}>{rowStatus(r)}</span>
+          {r.unpaidReason && <span className="block text-muted">«{r.unpaidReason}»</span>}
+        </td>
+        {actions && (
+          <td className="py-2 text-left whitespace-nowrap">
+            {r.canUndo && (
+              <button type="button" onClick={() => setOpen('unpaid')} aria-label={`ثبت واریز نشدن: ${r.subject.name}`} className="font-bold text-danger-800 hover:underline">
+                ثبت واریز نشدن
+              </button>
+            )}
+            {removable && (
+              <button type="button" onClick={() => setOpen('remove')} aria-label={`حذف از فهرست: ${r.subject.name}`} className="font-bold text-danger-800 hover:underline">
+                حذف از فهرست
+              </button>
+            )}
+          </td>
+        )}
+      </tr>
+      {((open === 'unpaid' && r.canUndo) || (open === 'remove' && removable)) && (
+        <tr>
+          <td colSpan={8} className="py-2">
+            {open === 'unpaid' ? (
+              <ReasonForm
+                title={`واریز ${r.subject.name} انجام نشد؟`}
+                hint="این ردیف دوباره منتظر واریز می‌شود و علت به همکار و مدیر مالی گفته می‌شود."
+                submit="واریز نشد"
+                done="این ردیف دوباره منتظر واریز است."
+                onClose={() => setOpen(null)}
+                save={(comment) => api.post(`/api/hr/batches/${batch.id}/unpaid`, { ids: [r.id], comment, failed: true })}
+              />
+            ) : (
+              <ReasonForm
+                title={`${r.subject.name} از فهرست حذف شود؟`}
+                hint="درخواست او رد می‌شود و علت به او گفته می‌شود. اگر بعداً واریز می‌شود، حذف نکنید."
+                submit="حذف از فهرست"
+                done="ردیف از فهرست حذف شد."
+                onClose={() => setOpen(null)}
+                save={(comment) => api.post(`/api/hr/batches/${batch.id}/remove`, { id: r.id, comment })}
+              />
+            )}
+          </td>
+        </tr>
+      )}
+    </>
   );
 };
 
@@ -190,6 +329,7 @@ export const BatchModal: React.FC<{ id: string; onClose: () => void; onOpenReque
     );
   }
   const live = batch.items.filter((r) => r.status !== 'rejected');
+  const actions = batch.items.some((r) => r.canUndo || (batch.can.remove && r.status === 'approved'));
   return (
     <Modal
       title={`${batchLabel(batch.number)} مساعده`}
@@ -214,6 +354,7 @@ export const BatchModal: React.FC<{ id: string; onClose: () => void; onOpenReque
       <div className="space-y-5">
         <div className="flex flex-wrap items-center gap-2 text-xs">
           <BatchStatusPill status={batch.status} />
+          {partlyPaid(batch) && <span className="font-bold text-danger-800">{toPersianDigits(batch.unpaid)} ردیف مانده</span>}
           <span className="text-muted">
             {toPersianDigits(live.length)} درخواست · جمع <b className="text-ink tabular-nums">{formatRial(live.reduce((s, r) => s + r.amount, 0))}</b> ریال · تهیه: {batch.preparedBy.name}
           </span>
@@ -226,7 +367,8 @@ export const BatchModal: React.FC<{ id: string; onClose: () => void; onOpenReque
           )}
         </div>
         {batch.can.approve && <ApproveBox key={batch.id} batch={batch} />}
-        {batch.can.pay && <PayBox batch={batch} />}
+        {batch.can.pay && <PayBox key={`${batch.id}:${batch.unpaid}`} batch={batch} />}
+        <PaymentsBox batch={batch} />
 
         <div className="overflow-x-auto">
           <table className="w-full text-xs">
@@ -239,23 +381,12 @@ export const BatchModal: React.FC<{ id: string; onClose: () => void; onOpenReque
                 <th className="py-2 font-bold">مبلغ (ریال)</th>
                 <th className="py-2 font-bold">کسر از</th>
                 <th className="py-2 font-bold">وضعیت</th>
+                {actions && <th className="py-2" aria-label="اصلاح" />}
               </tr>
             </thead>
             <tbody>
               {batch.items.map((r, i) => (
-                <tr key={r.id} className={`border-b border-line last:border-0 ${r.status === 'rejected' ? 'text-faint line-through' : ''}`}>
-                  <td className="py-2">{toPersianDigits(i + 1)}</td>
-                  <td className="py-2">
-                    <button type="button" onClick={() => onOpenRequest(r.id)} className="font-bold text-ink hover:underline">
-                      {r.subject.name}
-                    </button>
-                  </td>
-                  <td className="py-2">{toPersianDigits(r.subject.code) || '—'}</td>
-                  <td className="py-2">{r.department}</td>
-                  <td className="py-2 tabular-nums font-bold">{formatRial(r.amount)}</td>
-                  <td className="py-2">{monthLabel((r.data as unknown as AdvanceData).deductMonth)}</td>
-                  <td className="py-2">{r.status === 'rejected' ? 'حذف شد' : r.status === 'done' ? 'واریز شد' : 'در فهرست'}</td>
-                </tr>
+                <ItemRow key={r.id} batch={batch} item={r} index={i} actions={actions} onOpen={() => onOpenRequest(r.id)} />
               ))}
             </tbody>
           </table>
@@ -360,6 +491,7 @@ const BatchRow: React.FC<{ batch: BatchView; onOpen: () => void }> = ({ batch: b
       <span className="flex-1" />
       {b.waitingOnMe && <span className="text-xs font-bold text-amber-800">منتظر شما</span>}
       {!b.waitingOnMe && b.waitingOn.length > 0 && <span className="text-xs text-muted">نزد {b.waitingOn.map((p) => p.name).join('، ')}</span>}
+      {partlyPaid(b) && <span className="text-xs font-bold text-danger-800">{toPersianDigits(b.unpaid)} ردیف مانده</span>}
       <BatchStatusPill status={b.status} />
     </button>
   </li>

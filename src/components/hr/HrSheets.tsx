@@ -25,7 +25,20 @@ export function currentRound(events: HrEventView[]): HrEventView[] {
   events.forEach((e, i) => {
     if (e.action === 'submitted' || e.action === 'resubmitted') start = i;
   });
-  return events.slice(start);
+  return standing(events.slice(start));
+}
+
+const RECORDS = ['paid', 'list_paid', 'settled'];
+
+/** Without the payments taken back since, and without the day and document written before a correction. */
+function standing(events: HrEventView[]): HrEventView[] {
+  const later = (i: number, actions: string[]) => events.slice(i + 1).some((e) => e.step === events[i].step && actions.includes(e.action));
+  return events.flatMap((e, i) => {
+    if (e.action === 'pay_failed' || e.action === 'payment_undone' || e.action === 'payment_corrected') return [];
+    if (!RECORDS.includes(e.action)) return [e];
+    if (later(i, ['pay_failed', 'payment_undone'])) return [];
+    return [later(i, ['payment_corrected']) ? { ...e, comment: e.comment.split(' · ').filter((part) => part.startsWith('به جانشینی از')).join('') } : e];
+  });
 }
 
 const SIGNED = new Set(['approved', 'auto_approved', 'list_approved', 'paid', 'list_paid', 'received', 'settled']);
@@ -139,7 +152,7 @@ export const AdvanceSheet: React.FC<{ detail: HrRequestDetail }> = ({ detail }) 
       <StepBox index={detail.steps.filter((s) => s.state !== 'skipped').length + 2} step={{ label: HR_STEP_LABELS.finance, signer: HR_STEP_SIGNERS.finance }} events={round.filter((e) => e.action === 'list_approved' || e.action === 'list_removed' || e.action === 'list_paid')}>
         {detail.batch && <p>{batchLabel(detail.batch.number)} مساعده</p>}
         <p>
-          مبلغ <b>{paid?.amount ? formatRial(paid.amount) : '…………'}</b> ریال در تاریخ <b>{detail.batch?.paidDate ? toPersianDigits(detail.batch.paidDate) : '…………'}</b> واریز گردید.
+          مبلغ <b>{paid?.amount ? formatRial(paid.amount) : '…………'}</b> ریال در تاریخ <b>{detail.paidDate ? toPersianDigits(detail.paidDate) : '…………'}</b> واریز گردید.
           {detail.paymentRef && ` شمارهٔ سند: ${toPersianDigits(detail.paymentRef)}`}
         </p>
       </StepBox>
@@ -304,7 +317,7 @@ export const AdvanceListSheet: React.FC<{ batch: BatchDetail }> = ({ batch }) =>
   const rows = batch.items;
   const total = rows.filter((r) => r.status !== 'rejected').reduce((sum, r) => sum + r.amount, 0);
   const approved = batch.events.find((e) => e.action === 'list_approved');
-  const paid = batch.events.find((e) => e.action === 'list_paid');
+  const paid = batch.paidDate ? [...batch.events].reverse().find((e) => e.action === 'list_paid') : undefined;
   const closed = batch.events.find((e) => e.action === 'list_closed');
   return (
     <div className="sheet-page staff-form">
