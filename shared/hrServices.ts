@@ -148,6 +148,9 @@ export type HrAction =
   | 'list_removed'
   | 'list_paid'
   | 'list_closed'
+  | 'pay_failed'
+  | 'payment_undone'
+  | 'payment_corrected'
   | 'reported'
   | 'settled';
 export const HR_ACTION_LABELS: Record<HrAction, string> = {
@@ -165,6 +168,9 @@ export const HR_ACTION_LABELS: Record<HrAction, string> = {
   list_removed: 'حذف از فهرست مساعده',
   list_paid: 'واریز فهرست مساعده',
   list_closed: 'بستن فهرست و ارسال برای مالی',
+  pay_failed: 'واریز نشد',
+  payment_undone: 'برگرداندن ثبت پرداخت',
+  payment_corrected: 'اصلاح ثبت پرداخت',
   reported: 'ارسال گزارش تسویه',
   settled: 'تسویهٔ نهایی',
 };
@@ -380,6 +386,8 @@ export interface MissionSettlement {
   /** Finance's record of the settlement: the voucher number and a note. */
   reference?: string;
   settledAt?: string;
+  /** The day it was settled (Jalali), as finance wrote it. */
+  settledDate?: string;
 }
 
 /** «وضعیت نهایی»: positive when the company owes the colleague, negative when the colleague returns money. */
