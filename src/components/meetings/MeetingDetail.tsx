@@ -4,6 +4,7 @@ import { Ban, CalendarPlus, Check, CheckCircle2, ClipboardCheck, Eye, History, L
 import { api, errorMessage } from '../../lib/api';
 import { formatDateTime, toPersianDigits } from '../../lib/jalali';
 import { actionStatus, attendanceLabel, meetingKindLabel, REASON_MAX } from '../../../shared/meetings';
+import { ClashNote } from '../calendar/ClashNote';
 import { Modal, inputClass, labelClass, primaryButtonClass, secondaryButtonClass } from '../common/Modal';
 import { Letterhead, PrintPortal } from '../common/PrintSheet';
 import { SkeletonRows } from '../common/Placeholder';
@@ -425,6 +426,16 @@ export const MeetingDetailModal: React.FC<{ id: string; summary: MeetingsSummary
               </button>
             </div>
           </div>
+        )}
+
+        {m.can.invite && m.date && (
+          <ClashNote
+            date={m.date}
+            startTime={m.startTime}
+            endTime={m.endTime}
+            people={[...new Set([m.secretary?.id, m.chair?.id, ...m.people.filter((p) => p.role === 'attendee' && p.attendance === 'present' && p.rsvp !== 'no').map((p) => p.employeeId)].filter((id): id is string => Boolean(id)))]}
+            exceptMeeting={m.id}
+          />
         )}
 
         {m.people.length > 0 && (
