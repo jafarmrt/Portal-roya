@@ -1,7 +1,8 @@
+import type { FeatureState } from '../../../../shared/features';
 import { DESKS } from '../../../../shared/org';
 import { PERMISSIONS } from '../../../../shared/permissions';
 import { normalizeForSearch } from '../../../../shared/search';
-import { HISTORY_PAGE, SETTING_FIELDS, SETTINGS_GROUPS, type SettingsPageInfo } from '../../../../shared/settingsCentre';
+import { HISTORY_PAGE, isOffered, SETTING_FIELDS, SETTINGS_GROUPS, type SettingsPageInfo } from '../../../../shared/settingsCentre';
 import { toPersianDigits } from '../../../lib/jalali';
 import type { OrgData } from '../../../types';
 import type { SettingsForm } from './useSettingsForms';
@@ -45,7 +46,7 @@ export function settingsIndex({ pages, has, value, nameOf, forms, isAdmin, org }
   const group = (id: string) => SETTINGS_GROUPS.find((g) => g.id === open.get(id)?.group)?.label ?? '';
   const entries: SearchEntry[] = pages.map((p) => ({ id: `page:${p.id}`, where: group(p.id), title: p.label, text: `${p.hint} ${p.keywords ?? ''}`, page: p.id }));
   for (const f of SETTING_FIELDS) {
-    if (!open.has(f.page) || !has(f.key)) continue;
+    if (!open.has(f.page) || !has(f.key) || !isOffered(f.key, value('feature.roleHome') as FeatureState)) continue;
     const inside = f.kind === 'people' || f.kind === 'custom' || f.kind === 'lines' || f.kind === 'text' ? words(value(f.key), nameOf) : [];
     const options = f.kind === 'select' && f.page !== 'features' && f.options.length < 10 ? f.options.map((o) => o.label) : [];
     entries.push({

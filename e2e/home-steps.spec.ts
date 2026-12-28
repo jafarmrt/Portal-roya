@@ -169,3 +169,42 @@ test('one page of the settings has the cards, their order and their switches', a
   await expect(page.getByRole('region', { name: 'تغییرهای ذخیره‌نشده' })).toBeVisible();
   await admin.close();
 });
+
+test('the home page by role is offered no more; where it was left on it is switched off and goes', async ({ browser }) => {
+  const admin = await browser.newContext({ storageState: 'e2e/.auth/admin.json' });
+  const page = await admin.newPage();
+  // Its state is this page's own: the other tests run on it at the same time.
+  let state = 'preview';
+  const withState = (body: { values: Record<string, unknown> }) => ({ ...body, values: { ...body.values, 'feature.roleHome': state } });
+  await page.route('**/api/settings/centre', async (route) => {
+    if (route.request().method() === 'GET') {
+      const response = await route.fetch();
+      return route.fulfill({ response, json: withState(await response.json()) });
+    }
+    const { changes } = route.request().postDataJSON() as { changes: { key: string; value: string }[] };
+    expect(changes.map((c) => [c.key, c.value])).toEqual([['feature.roleHome', 'off']]);
+    state = 'off';
+    const saved = await (await page.request.get('/api/settings/centre')).json();
+    return route.fulfill({ json: { saved: ['feature.roleHome'], failed: [], ...withState(saved) } });
+  });
+  await page.goto('/#admin/dashboard');
+  const cards = page.locator('[id="settings-portal.dashboardCards"]');
+  const roleHome = page.locator('[id="settings-feature.roleHome"]');
+  const search = page.getByLabel('جستجو در تنظیمات');
+  const found = page.getByRole('region', { name: 'نتیجهٔ جست‌وجو' });
+  await expect(cards.getByText(/«خانهٔ تازه بر اساس نقش» در پیش‌نمایش است/)).toBeVisible();
+  await search.fill('خانهٔ تازه بر اساس نقش');
+  await expect(found.getByRole('button', { name: /خانهٔ تازه بر اساس نقش$/ })).toBeVisible();
+
+  // It stays in sight until «خاموش» is saved.
+  await roleHome.getByRole('radio', { name: 'خاموش' }).click();
+  await expect(roleHome.getByText('ذخیره نشده')).toBeVisible();
+  await page.getByRole('button', { name: 'ذخیره', exact: true }).click();
+  await expect(page.getByText('تغییرها ذخیره شد.')).toBeVisible();
+  await expect(roleHome).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'چیدمان خانهٔ هر نقش' })).toHaveCount(0);
+  await expect(found.getByRole('button', { name: /خانهٔ تازه بر اساس نقش$/ })).toHaveCount(0);
+  await expect(cards.getByRole('radiogroup', { name: 'وضعیت امروز و فردا' })).toBeVisible();
+  await page.unrouteAll({ behavior: 'ignoreErrors' });
+  await admin.close();
+});
