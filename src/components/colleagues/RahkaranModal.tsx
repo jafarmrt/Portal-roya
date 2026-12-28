@@ -135,7 +135,7 @@ export const RahkaranModal: React.FC<{ status: RahkaranStatus; onChange: (status
           </p>
         </div>
 
-        <MissingColleagues status={status} onChange={onChange} onUnlink={(id) => link(id, null)} busyId={busyId} />
+        <MissingColleagues status={status} onChange={onChange} onUnlink={(id) => link(id, null)} onLeave={onClose} busyId={busyId} />
         <p className="p-4 rounded-2xl border border-line bg-white text-xs text-ink-soft leading-relaxed">
           غیرفعال کردن خودکار کسانی که از راهکاران حذف می‌شوند <b>{status.settings.autoDeactivate ? 'روشن' : 'خاموش'}</b> است.{' '}
           <button

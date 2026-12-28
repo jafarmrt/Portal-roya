@@ -159,7 +159,7 @@ const personNames = (c: Pick<CaseRow, 'data'>) => {
   return names;
 };
 
-function serialize(access: Access, c: CaseRow, now = new Date()) {
+export function serialize(access: Access, c: CaseRow, now = new Date()) {
   const def = currentDef(access, c);
   const waiting = waitingOn(access, c);
   const startsLater = waitsFor(access, c);
@@ -419,7 +419,8 @@ async function build(access: Access, input: z.infer<typeof formSchema>, { versio
   }
   if (!input.subjectId) throw new HttpError(400, `${def.subjectLabel ?? 'همکار'} را انتخاب کنید.`);
   const [subject] = await db.select().from(employees).where(eq(employees.id, input.subjectId));
-  if (!subject?.isActive) throw new HttpError(400, 'همکار پیدا نشد.');
+  // Rahkaran's sync may have closed the account of someone who left before their clearance was sent.
+  if (!subject || (!subject.isActive && form !== 'exit')) throw new HttpError(400, 'همکار پیدا نشد.');
   if (subject.id === access.viewer.id && form !== 'handover') throw new HttpError(400, 'این فرم را برای خودتان نمی‌توانید بفرستید.');
   const toDepartment = typeof data.toDepartment === 'string' ? data.toDepartment : '';
   if (form === 'transfer' && toDepartment === subject.department) throw new HttpError(400, 'واحد مقصد همان واحد فعلی همکار است.');

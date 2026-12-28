@@ -20,13 +20,14 @@ import type { CaseFormDef } from '../../../shared/hrCases';
 import type { CaseView } from './cases/caseStore';
 import { CaseFormModal } from './cases/CaseFormModal';
 import { CaseModal } from './cases/CaseModal';
+import { LeavingPage } from './leaving/LeavingPage';
 import { FormsPage } from './forms/FormsPage';
 import { CaseList, useManagerCases } from './cases/ManagerForms';
 import { HrFrame, type HrTab } from './HrFrame';
 import { InsuranceFormModal } from './InsuranceFormModal';
 import { RatingReportModal } from './RatingParts';
 import type { RatingScore } from '../../../shared/hrRating';
-import { useHrSection } from './hrSection';
+import { useHrSection, useSeesLeaving } from './hrSection';
 import { DelegationBar } from './Delegations';
 import { Catalog, FormTile } from './Catalog';
 import { DoneRow, RequestTracker } from './Tracker';
@@ -348,7 +349,7 @@ const HrHome: React.FC<{ summary: HrSummary }> = ({ summary }) => {
           : myOpen
             ? 'mine'
             : 'new');
-  const requestId = focusId && !['new', 'mine', 'inbox', 'list', 'settings', 'ratings', 'forms', 'new-advance', 'new-mission', 'new-insurance'].includes(focusId) && !focusId.startsWith('forms-') && !batchId && !caseId ? focusId : null;
+  const requestId = focusId && !['new', 'mine', 'inbox', 'list', 'settings', 'ratings', 'forms', 'leaving', 'new-advance', 'new-mission', 'new-insurance'].includes(focusId) && !focusId.startsWith('forms-') && !focusId.startsWith('leaving-') && !batchId && !caseId ? focusId : null;
   const newForm: HrFormId | null = focusId === 'new-advance' ? 'advance' : focusId === 'new-mission' ? 'mission' : focusId === 'new-insurance' ? 'insurance' : null;
   // A new insurance form starts from the colleague's last one: the family and the account rarely change.
   const lastInsurance = requests.find((r) => r.mine && r.form === 'insurance' && r.subject.id === r.requester.id);
@@ -458,8 +459,10 @@ const HrHome: React.FC<{ summary: HrSummary }> = ({ summary }) => {
 export const HrPage: React.FC = () => {
   const { focusId, isGuest } = usePortal();
   const summary = useHrSummary();
+  const leaving = useSeesLeaving(summary);
   if (isGuest) return null;
   if (!summary) return <p className="text-sm text-muted text-center py-10" role="status">در حال دریافت…</p>;
   if (summary.canBuildForms && (focusId === 'forms' || focusId?.startsWith('forms-'))) return <FormsPage formId={focusId === 'forms' ? null : focusId.slice(6)} />;
+  if (leaving && (focusId === 'leaving' || focusId?.startsWith('leaving-'))) return <LeavingPage openId={focusId === 'leaving' ? null : focusId.slice(8)} />;
   return focusId === 'settings' && summary.canManage ? <MovedToSettings page="roles" /> : <HrHome summary={summary} />;
 };
