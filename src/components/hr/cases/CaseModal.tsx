@@ -1,18 +1,19 @@
 import React, { useId, useState } from 'react';
 import toast from 'react-hot-toast';
-import { AlertTriangle, Ban, Check, Circle, Clock, Pencil, Printer, RotateCcw, XCircle } from 'lucide-react';
+import { AlertTriangle, ArrowLeftRight, Ban, Check, Circle, Clock, Pencil, Printer, RotateCcw, XCircle } from 'lucide-react';
 import { usePortal } from '../../../context/PortalContext';
 import { Modal, inputClass, labelClass, primaryButtonClass, secondaryButtonClass } from '../../common/Modal';
 import { Letterhead, PrintPortal } from '../../common/PrintSheet';
 import { api, errorMessage } from '../../../lib/api';
 import { showFieldErrors } from '../../../lib/fieldErrors';
-import { formatDateTime, toPersianDigits } from '../../../lib/jalali';
-import { CASE_STATUS_LABELS, caseAbout, type CaseDecision, type CaseStatus, type CaseValues, groupFields, partsToSign, salaryTotal, scoreTotal, stepApplies, stepDef, valueProblems } from '../../../../shared/hrCases';
+import { formatDateTime, jalaliMonthLabel, toPersianDigits } from '../../../lib/jalali';
+import { CASE_STATUS_LABELS, EXECUTION_LABEL, caseAbout, type CaseDecision, type CaseStatus, type CaseValues, groupFields, isExecution, partsToSign, salaryTotal, scoreTotal, stepApplies, stepDef, valueProblems } from '../../../../shared/hrCases';
 import { formatRial } from '../../../../shared/hrServices';
 import { hrChanged } from '../hrStore';
 import { CASE_ACTION_LABELS, type CaseDetail, type CaseEventView, type CaseStepView, type CaseView, useCase } from './caseStore';
 import { CaseFieldsEditor, CaseFieldsView } from './CaseFields';
 import { caseIcon } from './CaseFormModal';
+import { CloseAccount, NewCourses, TransferNote } from './ExecutionParts';
 
 const STATUS_STYLES: Record<CaseStatus, string> = {
   pending: 'bg-amber-100 text-amber-900',
@@ -22,8 +23,8 @@ const STATUS_STYLES: Record<CaseStatus, string> = {
   done: 'bg-emerald-100 text-emerald-900',
 };
 
-export const CaseStatusPill: React.FC<{ status: CaseStatus }> = ({ status }) => (
-  <span className={`shrink-0 px-2 py-0.5 rounded-full text-xs font-bold ${STATUS_STYLES[status]}`}>{CASE_STATUS_LABELS[status]}</span>
+export const CaseStatusPill: React.FC<{ status: CaseStatus; executing?: boolean }> = ({ status, executing }) => (
+  <span className={`shrink-0 px-2 py-0.5 rounded-full text-xs font-bold ${executing ? 'bg-sky-100 text-sky-900' : STATUS_STYLES[status]}`}>{executing ? EXECUTION_LABEL : CASE_STATUS_LABELS[status]}</span>
 );
 
 /** «آموزش واحدی فروش», «جابه‌جایی علی رضایی». */
@@ -35,6 +36,7 @@ export function caseWhere(c: CaseView): { text: string; mine: boolean } {
   if (c.status === 'returned') return { text: c.waitingOnMe ? 'برای اصلاح نزد شماست' : 'برگشت برای اصلاح', mine: c.waitingOnMe };
   if (c.status === 'pending') {
     const step = c.steps.find((s) => s.state === 'current');
+    if (c.startsLater) return { text: `${step?.label ?? ''}: از ${toPersianDigits(c.startsLater)} با ${step?.signer ?? ''}`, mine: false };
     if (c.waitingOnMe) return { text: `منتظر شما: ${step?.label ?? ''}`, mine: true };
     if (c.stuck) return { text: `برای «${step?.signer ?? ''}» کسی تعیین نشده است`, mine: false };
     if (step?.parts) {
@@ -74,7 +76,7 @@ export const CaseProgress: React.FC<{ c: CaseView; compact?: boolean }> = ({ c, 
           <li key={s.step} className="flex items-center gap-1 text-xs min-w-0">
             <span className={`h-0.5 ${compact ? 'w-3' : 'w-4'} ${state === 'done' ? 'bg-emerald-600' : 'bg-line-strong'}`} aria-hidden="true" />
             <StepIcon state={state} />
-            {!compact && <span className={state === 'current' ? 'font-bold text-amber-900' : state === 'done' ? 'text-ink-soft' : 'text-faint'}>{s.signer}</span>}
+            {!compact && <span className={state === 'current' ? 'font-bold text-amber-900' : state === 'done' ? 'text-ink-soft' : 'text-faint'}>{s.execution ? `اجرا: ${s.signer}` : s.signer}</span>}
             <span className="sr-only">
               {s.label}: {state === 'done' ? 'انجام شد' : state === 'current' ? 'در جریان' : 'بعداً'}
             </span>
@@ -129,7 +131,10 @@ const DecisionBox: React.FC<{ detail: CaseDetail }> = ({ detail }) => {
   });
   const [comment, setComment] = useState('');
   const [busy, setBusy] = useState(false);
-  const decide = async (decision: CaseDecision) => {
+  const execution = isExecution(def) ? detail.execution : null;
+  const alreadyMoved = Boolean(execution?.move && execution.subject?.department === execution.move.department && execution.subject.position === execution.move.position);
+  const moves = Boolean(execution?.move) && !alreadyMoved;
+  const decide = async (decision: CaseDecision, move = false) => {
     const why = decision === 'reject' ? 'علت رد را بنویسید.' : 'بنویسید چه چیزی باید اصلاح شود.';
     const people = { departments: [], hasPerson: (pid: string) => employees.some((e) => e.id === pid) };
     const checked = decision === 'approve' && def.fields ? valueProblems(groupFields(def.fields), fields, people) : [];
@@ -140,8 +145,8 @@ const DecisionBox: React.FC<{ detail: CaseDetail }> = ({ detail }) => {
     if (wrong) return;
     setBusy(true);
     try {
-      await api.post(`/api/hr/cases/${detail.id}/decision`, { decision, comment: comment.trim(), ...(def.fields && decision === 'approve' ? { fields } : {}) });
-      toast.success(DECISION_TEXT[decision]);
+      await api.post(`/api/hr/cases/${detail.id}/decision`, { decision, comment: comment.trim(), ...(move ? { move } : {}), ...(def.fields && decision === 'approve' ? { fields } : {}) });
+      toast.success(isExecution(def) ? (move ? 'واحد و سمت همکار عوض شد و فرم بسته شد.' : 'ثبت شد. به فرستنده خبر داده شد.') : DECISION_TEXT[decision]);
       hrChanged();
     } catch (err) {
       toast.error(errorMessage(err));
@@ -154,6 +159,12 @@ const DecisionBox: React.FC<{ detail: CaseDetail }> = ({ detail }) => {
   return (
     <Box title={`${def.label}${current?.parts ? '' : ' (با شما)'}`}>
       {def.hint && <p className="text-sm text-ink-soft">{def.hint}</p>}
+      {execution && detail.form === 'transfer' && <TransferNote detail={detail} execution={execution} done={alreadyMoved} />}
+      {execution && detail.form === 'training' && <NewCourses detail={detail} />}
+      {execution && detail.form === 'salary' && typeof detail.stepData.hr?.effectiveMonth === 'string' && (
+        <p className="text-sm font-bold text-ink">از حقوق {jalaliMonthLabel(detail.stepData.hr.effectiveMonth)}</p>
+      )}
+      {execution && detail.form === 'exit' && <CloseAccount execution={execution} name={detail.subject?.name ?? ''} />}
       {current?.parts && myParts.length > 0 && <p className="text-xs text-muted">به نام {myParts.map((p) => p.label).join(' و ')} امضا می‌کنید.</p>}
       {def.fields && (
         <CaseFieldsEditor idPrefix={`${id}-f`} groups={def.fields} values={fields} onChange={setFields} options={{ departments: () => [] }} />
@@ -170,8 +181,13 @@ const DecisionBox: React.FC<{ detail: CaseDetail }> = ({ detail }) => {
         <textarea id={`${id}-comment`} rows={2} value={comment} maxLength={1500} onChange={(e) => setComment(e.target.value)} className={inputClass} />
       </div>
       <div className="flex flex-wrap gap-2">
-        <button type="button" onClick={() => decide('approve')} disabled={busy} className={primaryButtonClass}>
-          <Check className="w-4 h-4" /> {def.approveLabel ?? 'تأیید'}
+        {moves && (
+          <button type="button" onClick={() => decide('approve', true)} disabled={busy} className={primaryButtonClass}>
+            <ArrowLeftRight className="w-4 h-4" /> واحد و سمت عوض شود
+          </button>
+        )}
+        <button type="button" onClick={() => decide('approve')} disabled={busy} className={moves ? secondaryButtonClass : primaryButtonClass}>
+          <Check className="w-4 h-4" /> {moves ? 'قبلاً انجام شده، فقط ثبت شود' : (def.approveLabel ?? 'تأیید')}
         </button>
         {def.decisions.includes('return') && (
           <button type="button" onClick={() => decide('return')} disabled={busy} className={secondaryButtonClass}>
@@ -364,10 +380,10 @@ const CaseSheet: React.FC<{ detail: CaseDetail }> = ({ detail }) => {
       <Letterhead title={def.title} />
       <div className="staff-meta">
         {detail.formCode && `شمارهٔ سند: ${detail.formCode} · شمارهٔ بازنگری: ${toPersianDigits(detail.formRevision)} · `}شمارهٔ فرم: {toPersianDigits(detail.number)} · تاریخ:{' '}
-        {toPersianDigits(detail.requestDate)} · وضعیت: {CASE_STATUS_LABELS[detail.status]}
+        {toPersianDigits(detail.requestDate)} · وضعیت: {detail.executing ? EXECUTION_LABEL : CASE_STATUS_LABELS[detail.status]}
       </div>
       <Details detail={detail} />
-      {def.steps.filter((s) => stepApplies(def, s, detail.data)).map((s, i) => {
+      {def.steps.filter((s) => stepApplies(def, s, detail.data) && (!isExecution(s) || detail.status === 'done')).map((s, i) => {
         const signed = round.filter((e) => e.step === s.key || e.step?.startsWith(`${s.key}:`));
         return (
           <section key={s.key} className="staff-box">
@@ -380,7 +396,7 @@ const CaseSheet: React.FC<{ detail: CaseDetail }> = ({ detail }) => {
               ) : (
                 signed.map((e) => (
                   <p key={e.id}>
-                    {e.action === 'rejected' ? 'مخالفت' : e.action === 'returned' ? 'برگشت' : e.action === 'auto_approved' ? 'بدون این مرحله' : 'تأیید'} الکترونیکی
+                    {e.action === 'rejected' ? 'مخالفت' : e.action === 'returned' ? 'برگشت' : e.action === 'auto_approved' ? 'بدون این مرحله' : e.action === 'executed' ? 'ثبت انجام' : 'تأیید'} الکترونیکی
                     {e.step?.includes(':') ? ` (${stepName(detail, e.step)})` : ''}: {e.actorName}
                     {e.actorPosition ? ` (${e.actorPosition})` : ''} · {formatDateTime(e.at)}
                     {e.comment ? ` · «${e.comment}»` : ''}
@@ -434,7 +450,7 @@ export const CaseModal: React.FC<{ id: string; onClose: () => void; onEdit: (det
       <div className="space-y-5">
         <div className="space-y-2">
           <div className="flex flex-wrap items-center gap-2">
-            <CaseStatusPill status={detail.status} />
+            <CaseStatusPill status={detail.status} executing={detail.executing} />
             <span className={`text-xs ${where.mine ? 'font-bold text-amber-800' : 'text-muted'}`}>{where.text}</span>
           </div>
           <CaseProgress c={detail} />

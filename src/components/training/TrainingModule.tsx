@@ -1,7 +1,11 @@
 import React, { useEffect, useState } from 'react';
+import toast from 'react-hot-toast';
 import { usePortal } from '../../context/PortalContext';
 import { formatDate, formatFileSize, todayJalali, toPersianDigits } from '../../lib/jalali';
-import type { TrainingProgram } from '../../types';
+import type { TrainingInput, TrainingProgram } from '../../types';
+import type { CaseValues } from '../../../shared/hrCases';
+import { api, errorMessage } from '../../lib/api';
+import { courseFrom, readCourseLink } from './courseFromRequest';
 import { Modal, primaryButtonClass, secondaryButtonClass } from '../common/Modal';
 import { AddTrainingModal } from './AddTrainingModal';
 import { EnrollmentsModal } from './EnrollmentsModal';
@@ -26,7 +30,7 @@ import {
 import { PageHeader } from '../common/PageHeader';
 
 export const TrainingModule: React.FC = () => {
-  const { trainings, currentUser, can, enrollTraining, leaveTraining, deleteTraining, appSettings, focusId } = usePortal();
+  const { trainings, currentUser, can, enrollTraining, leaveTraining, deleteTraining, appSettings, focusId, setActiveTab } = usePortal();
   const [pendingDelete, setPendingDelete] = useState<{ id: string; title: string } | null>(null);
   const today = todayJalali();
 
@@ -59,6 +63,22 @@ export const TrainingModule: React.FC = () => {
 
   // A course linked from a notification, "my tasks" or a profile (#training/<id>): scroll to it, and
   // ask for feedback when the course has taken place and this person has not given it yet.
+  // From an approved unit training («اجرا» in the managers' forms): a new course with its title and people.
+  const [requested, setRequested] = useState<Partial<TrainingInput> | null>(null);
+  const mayAdd = can('trainings.manage');
+  useEffect(() => {
+    const from = mayAdd ? readCourseLink(focusId) : null;
+    if (!from) return setRequested(null);
+    let live = true;
+    api
+      .get<{ data: CaseValues }>(`/api/hr/cases/${encodeURIComponent(from.caseId)}`)
+      .then((c) => live && setRequested(courseFrom(c.data, from.row)))
+      .catch((err) => live && toast.error(errorMessage(err)));
+    return () => {
+      live = false;
+    };
+  }, [focusId, mayAdd]);
+
   const loaded = trainings.length > 0;
   useEffect(() => {
     if (!focusId) return;
@@ -367,6 +387,17 @@ export const TrainingModule: React.FC = () => {
         </Modal>
       )}
 
+      {requested && (
+        <AddTrainingModal
+          start={requested}
+          onClose={() => {
+            const from = readCourseLink(focusId);
+            setRequested(null);
+            // Back to the request, where the other courses and «برنامه‌ریزی شد» are.
+            setActiveTab('hr', from ? `case-${from.caseId}` : undefined);
+          }}
+        />
+      )}
       {isAddModalOpen && <AddTrainingModal onClose={() => setIsAddModalOpen(false)} />}
       {editing && <AddTrainingModal key={editing.id} training={editing} onClose={() => setEditingId(null)} />}
       {enrollmentsFor && <EnrollmentsModal training={enrollmentsFor} onClose={() => setEnrollmentsId(null)} />}

@@ -1,8 +1,8 @@
 import { eq } from 'drizzle-orm';
 import { isSettlement } from '../shared/codedForms.js';
-import { type CaseRoles, type CaseSignature, type CaseStepDef, type CaseValues, type CaseWho, stepApplies, stepDef } from '../shared/hrCases.js';
+import { type CaseRoles, type CaseSignature, type CaseStepDef, type CaseValues, type CaseWho, isExecution, startsOn, stepApplies, stepDef } from '../shared/hrCases.js';
 import { activeDelegations, delegationsOf, type OrgStructure } from '../shared/hrServices.js';
-import { toJalali } from '../shared/jalali.js';
+import { jalaliToDate, toJalali, todayJalali } from '../shared/jalali.js';
 import type { SessionUser } from './auth.js';
 import { db } from './db/index.js';
 import { settings } from './db/schema.js';
@@ -243,9 +243,11 @@ export const stepPeople = (engine: Engine, c: Shape, step: CaseStepDef) => parts
 export function passesItself(engine: Engine, c: Shape, step: CaseStepDef): 'skip' | 'self' | null {
   const def = engine.forms.of(c);
   if (!stepApplies(def, step, c.data)) return 'skip';
-  if (step.parts || step.everyone || step.task) return null;
+  if (step.parts || step.everyone || (step.task && !isExecution(step))) return null;
   const approvers = approversOf(engine, c, step.who);
   if (approvers.length === 0) return step.optional ? 'skip' : null;
+  // Sending a request does not carry it out.
+  if (isExecution(step)) return null;
   const signers = signersAmong(engine, c, step, step.who, approvers);
   if (signers.length === 0) return 'self';
   if (def.signs !== 'others' && !step.fields && c.requesterId && signers.includes(c.requesterId)) return 'self';
@@ -255,11 +257,24 @@ export function passesItself(engine: Engine, c: Shape, step: CaseStepDef): 'skip
 export const currentDef = (engine: Pick<Engine, 'forms'>, c: Pick<OnItsWay, 'form' | 'formVersion' | 'status' | 'steps' | 'stepIndex'>) =>
   c.status === 'pending' ? stepDef(engine.forms.of(c), c.steps[c.stepIndex] ?? '') : undefined;
 
+/** The day the step a request is on starts, while that day has not come: it waits on nobody until then. */
+export function waitsFor(engine: Pick<Engine, 'forms'>, c: OnItsWay, today = todayJalali()): string | null {
+  const day = startsOn(currentDef(engine, c), c.data);
+  return day && day > today ? day : null;
+}
+
+/** Since when a request has waited on its step: the day it starts, where that came after the request did. */
+export function waitingSince(engine: Pick<Engine, 'forms'>, c: OnItsWay & { stepSince: Date }): Date {
+  const day = startsOn(currentDef(engine, c), c.data);
+  const start = day ? jalaliToDate(day) : null;
+  return start && start > c.stepSince ? start : c.stepSince;
+}
+
 /** Who a request waits on now: its step's signers (those of the parts not signed yet), or its sender when it came back. */
 export function waitingOn(engine: Engine, c: OnItsWay): string[] {
   if (c.status === 'returned') return c.requesterId && engine.people.has(c.requesterId) ? [c.requesterId] : [];
   const step = currentDef(engine, c);
-  if (!step) return [];
+  if (!step || waitsFor(engine, c)) return [];
   const parts = partsOf(engine, c, step);
   if (parts) return [...new Set(parts.filter((p) => !c.signatures[p.key]).flatMap((p) => p.signers))];
   return stepSigners(engine, c, step);

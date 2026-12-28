@@ -11,11 +11,14 @@ import {
   caseNumber,
   type CaseRoles,
   type CaseStatus,
+  type CaseStepDef,
   type CaseValues,
   checkValues,
   formFields,
   groupFields,
+  isExecution,
   startersOf,
+  startsOn,
   stepApplies,
   stepDef,
   versionKey,
@@ -24,6 +27,7 @@ import { isCodedForm } from '../../shared/codedForms.js';
 import { inPilotGroup } from '../../shared/features.js';
 import { can, type SessionUser } from '../auth.js';
 import { checkRoom, fileName, receiveFiles } from '../candidateFiles.js';
+import { preparedMove } from '../employeeMove.js';
 import { isDayOff } from '../dayWeek.js';
 import { db } from '../db/index.js';
 import { employees, hrCases, hrEvents } from '../db/schema.js';
@@ -52,6 +56,8 @@ import {
   standsFor,
   stepSigners,
   waitingOn,
+  waitingSince,
+  waitsFor,
   withStanding,
 } from '../processEngine.js';
 import type { FormBook } from '../processForms.js';
@@ -117,6 +123,8 @@ function namedReaders(access: Access, c: Shape): string[] {
 function sees(access: Access, c: CaseRow, acted: Set<string>) {
   const me = access.viewer.id;
   if (access.seesAll || isMine(access, c) || acted.has(c.id) || namedReaders(access, c).includes(me)) return true;
+  // Whoever is told once it is approved reads it from then on, whether it is carried out yet or not.
+  const approved = c.status === 'done' || isExecution(currentDef(access, c));
   const reached = c.status === 'done' ? c.steps : c.steps.slice(0, c.stepIndex + 1);
   for (const key of reached) {
     const def = stepDef(access.forms.of(c), key);
@@ -126,7 +134,7 @@ function sees(access: Access, c: CaseRow, acted: Set<string>) {
     if (parts ? parts.some((p) => p.ids.includes(me)) : approversOf(access, c, def.who).includes(me)) return true;
   }
   const told = access.forms.of(c).notifyDone ?? [];
-  return c.status === 'done' && ((told.includes('payment') && access.payer) || (told.includes('finance') && access.finance));
+  return approved && ((told.includes('payment') && access.payer) || (told.includes('finance') && access.finance));
 }
 
 async function actedOn(viewerId: string) {
@@ -149,6 +157,7 @@ const personNames = (c: Pick<CaseRow, 'data'>) => {
 function serialize(access: Access, c: CaseRow, now = new Date()) {
   const def = currentDef(access, c);
   const waiting = waitingOn(access, c);
+  const startsLater = waitsFor(access, c);
   const finished = c.status === 'done';
   const named = (ids: string[]) => ids.map((id) => person(access.people, id)!).filter(Boolean);
   return {
@@ -172,6 +181,7 @@ function serialize(access: Access, c: CaseRow, now = new Date()) {
         step: key,
         label: s.label,
         signer: s.signer,
+        execution: isExecution(s),
         skipped: !stepApplies(access.forms.of(c), s, c.data),
         state: finished || i < c.stepIndex ? 'done' : current ? 'current' : 'later',
         approvers: named(stepSigners(access, c, s)),
@@ -183,8 +193,11 @@ function serialize(access: Access, c: CaseRow, now = new Date()) {
     waitingOn: named(waiting),
     waitingOnMe: waiting.includes(access.viewer.id),
     mine: isMine(access, c),
-    stuck: c.status === 'pending' && waiting.length === 0,
-    daysWaiting: daysSince(c.stepSince, now),
+    stuck: c.status === 'pending' && waiting.length === 0 && !(def && startsLater && stepSigners(access, c, def).length > 0),
+    /** Every approval is there; what is left is to carry it out, from this day on when it is still to come. */
+    executing: isExecution(def),
+    startsLater,
+    daysWaiting: daysSince(waitingSince(access, c), now),
     formCode: c.formCode,
     formRevision: c.formRevision,
     createdAt: c.createdAt.toISOString(),
@@ -194,12 +207,14 @@ function serialize(access: Access, c: CaseRow, now = new Date()) {
 
 function allowed(access: Access, c: CaseRow) {
   const def = currentDef(access, c);
-  const waitsOnMe = waitingOn(access, c).includes(access.viewer.id);
+  // «اجرا» may be done ahead of its day, by whoever it will wait on.
+  const waitsOnMe = waitingOn(access, c).includes(access.viewer.id) || Boolean(def && isExecution(def) && stepSigners(access, c, def).includes(access.viewer.id));
   return {
     decide: Boolean(def && waitsOnMe),
     decisions: def && waitsOnMe ? def.decisions : [],
     edit: c.status === 'returned' && isMine(access, c),
-    cancel: (c.status === 'pending' || c.status === 'returned') && (isMine(access, c) || access.manage),
+    // What everyone approved is no longer its sender's to take back.
+    cancel: isExecution(def) ? access.seesAll : (c.status === 'pending' || c.status === 'returned') && (isMine(access, c) || access.manage),
   };
 }
 
@@ -214,7 +229,7 @@ export async function visibleCase(access: Access, id: string) {
   return c;
 }
 
-type Action = 'submitted' | 'resubmitted' | 'approved' | 'auto_approved' | 'rejected' | 'returned' | 'cancelled';
+type Action = 'submitted' | 'resubmitted' | 'approved' | 'executed' | 'auto_approved' | 'rejected' | 'returned' | 'cancelled';
 
 /** The database, or a transaction in it: a case's new state and its line of history are written together. */
 type Runner = Pick<typeof db, 'insert' | 'update'>;
@@ -274,16 +289,37 @@ async function enterStep(
   return moved;
 }
 
-/** Tells whoever the case now waits on, or its people once it is through. */
-async function announce(access: Access, c: CaseRow, actor: SessionUser) {
+/** Tells whoever carries a case out that it is theirs now. */
+const askToExecute = (access: Engine, c: CaseRow, step: CaseStepDef, ids: string[], actorId?: string) =>
+  tell(ids, c, `منتظر شما: ${nameOf(access, c)}`, `${titleOf(access, c)} تأیید شده و «${step.label}» با شماست. پس از انجام، «${step.approveLabel ?? 'انجام شد'}» را بزنید.`, actorId, true);
+
+/** Tells whoever the case now waits on, or its people once it is through; `acted` is the step just signed. */
+async function announce(access: Access, c: CaseRow, actor: SessionUser, acted?: CaseStepDef) {
   const def = access.forms.of(c);
+  const people = [c.requesterId, ...namedReaders(access, c)];
+  if (c.status === 'done' && isExecution(acted)) {
+    // Someone whose account was closed by it has nobody to read this.
+    await tell(people.filter((id) => id && access.people.has(id) && !(def.id === 'exit' && id === c.subjectId)), c, `${def.label} اجرا شد`, `${titleOf(access, c)}: ${def.doneText}`, actor.id);
+    return;
+  }
+  const extra = (def.notifyDone ?? []).flatMap((r) => (r === 'payment' ? access.org.paymentIds : r === 'finance' ? access.org.financeManagerIds : access.org.hrManagerIds));
   if (c.status === 'done') {
-    const extra = (def.notifyDone ?? []).flatMap((r) => (r === 'payment' ? access.org.paymentIds : r === 'finance' ? access.org.financeManagerIds : access.org.hrManagerIds));
-    await tell([c.requesterId, ...namedReaders(access, c), ...extra], c, `${def.label} تأیید شد`, `${titleOf(access, c)}: ${def.doneText}`, actor.id);
+    await tell([...people, ...extra], c, `${def.label} تأیید شد`, `${titleOf(access, c)}: ${def.doneText}`, actor.id);
     return;
   }
   const step = currentDef(access, c);
   if (!step) return;
+  if (isExecution(step)) {
+    const signers = stepSigners(access, c, step);
+    const later = waitsFor(access, c);
+    if (!isExecution(acted)) {
+      const next = `«${step.label}» ${later ? `از ${toPersianDigits(later)} ` : ''}با ${step.signer} است${later ? '' : ' و پس از انجام خبر می‌گیرید'}.`;
+      await tell([...people, ...extra].filter((id) => later || !id || !signers.includes(id)), c, `${def.label} تأیید شد`, `${titleOf(access, c)} همهٔ تأییدها را گرفت. ${next}`, actor.id);
+    }
+    // Before its day it asks nobody; processCaseReminders does on that morning.
+    if (!later) await askToExecute(access, c, step, signers, actor.id);
+    return;
+  }
   await tell(
     waitingOn(access, c),
     c,
@@ -610,6 +646,7 @@ hrCasesRouter.get(
       related: related.map((r) => ({ id: r.id, form: r.form, label: access.forms.of(r).label, number: r.number, status: r.status })),
       events: events.map((e) => ({ id: e.id, step: e.step, action: e.action, actorName: e.actorName, actorPosition: e.actorPosition, comment: e.comment, at: e.createdAt.toISOString() })),
       can: allowed(access, c),
+      execution: await executionOf(access, c),
     });
   }),
 );
@@ -701,7 +738,28 @@ const decisionSchema = z.object({
   decision: z.enum(['approve', 'reject', 'return']),
   comment: z.string().trim().max(1500).optional().default(''),
   fields: z.record(z.string(), z.unknown()).optional(),
+  /** With an approved transfer's «اجرا»: the colleague's unit and job title are changed too. */
+  move: z.boolean().optional(),
 });
+
+/** Whether carrying this case out can change the colleague's unit and job title: it is an approved transfer. */
+const mayMove = (access: Access, c: CaseRow) => c.form === 'transfer' && Boolean(c.subjectId) && access.departments.includes(moveOf(access, c).department);
+
+/** Where a transfer takes the colleague; the unit by the name it has now. */
+const moveOf = (access: Access, c: CaseRow) => {
+  const to = String(c.data.toDepartment ?? '');
+  return { department: access.units?.unitNamed(to)?.name ?? to, position: String(c.data.newTitle ?? '') };
+};
+
+/** For whoever carries a case out: how the colleague it is about stands now, and where a transfer takes them. */
+async function executionOf(access: Access, c: CaseRow) {
+  if (!isExecution(currentDef(access, c)) || !allowed(access, c).decide) return null;
+  const [now] = c.subjectId ? await db.select().from(employees).where(eq(employees.id, c.subjectId)) : [];
+  return {
+    subject: now ? { id: now.id, department: now.department, position: now.position, active: now.isActive, account: now.isActive && now.hasAccount } : null,
+    move: now && mayMove(access, c) ? moveOf(access, c) : null,
+  };
+}
 
 async function decide(access: Access, c: CaseRow, input: z.infer<typeof decisionSchema>) {
   const viewer = access.viewer;
@@ -749,10 +807,16 @@ async function decide(access: Access, c: CaseRow, input: z.infer<typeof decision
       if (!parts.every((p) => signed.signatures[p.key])) return { row: signed, through: false };
       return { row: await enterStep(tx, access, signed, signed.stepIndex + 1, viewer, { status: 'pending', stepIndex: signed.stepIndex }), through: true };
     });
-    if (through) await announce(access, row, viewer);
+    if (through) await announce(access, row, viewer, def);
     return row;
   }
   let stepData = c.stepData;
+  let move: Awaited<ReturnType<typeof preparedMove>> | null = null;
+  if (input.move) {
+    if (!isExecution(def) || !mayMove(access, c)) throw new HttpError(400, 'این فرم واحد و سمت کسی را عوض نمی‌کند.');
+    const [person] = await db.select().from(employees).where(eq(employees.id, c.subjectId!));
+    move = await preparedMove(viewer, person, moveOf(access, c), titleOf(access, c));
+  }
   let files: Awaited<ReturnType<typeof claimCaseFiles>> | null = null;
   if (def.fields) {
     const people = access.people;
@@ -763,13 +827,15 @@ async function decide(access: Access, c: CaseRow, input: z.infer<typeof decision
   }
   const moved = await db.transaction(async (tx) => {
     await files?.bind(c.id, tx);
+    await move?.apply(tx);
     return enterStep(tx, access, c, c.stepIndex + 1, viewer, { status: 'pending', stepIndex: c.stepIndex }, def.fields ? { stepData } : {}, {
-      action: 'approved',
+      action: isExecution(def) ? 'executed' : 'approved',
       step: def.key,
       comment: withStanding(standingFor(access, access.viewer.id, c, def.who), input.comment),
     });
   });
-  await announce(access, moved, viewer);
+  await move?.after();
+  await announce(access, moved, viewer, def);
   return moved;
 }
 
@@ -817,24 +883,41 @@ hrCasesRouter.post(
 export async function processCaseReminders(now = new Date()) {
   if (now.getHours() < REMIND_HOUR) return 0;
   const pending = await db.select().from(hrCases).where(eq(hrCases.status, 'pending'));
-  if (pending.length === 0 || (await isDayOff(now))) return 0;
+  if (pending.length === 0) return 0;
   const access = await loadEngine();
   const cache = new Map<string, boolean>();
   let reminded = 0;
-  for (const c of pending) {
-    const after = access.forms.of(c).remindAfter ?? REMIND_AFTER_WORKDAYS;
-    if (after === 0 || (await workdaysBetween(c.remindedAt ?? c.stepSince, now, cache)) < after) continue;
+  const today = toJalali(now);
+  /** Marks a case as told, unless it moved on or was told by another run meanwhile. */
+  const claim = async (c: CaseRow) => {
     const [claimed] = await db
       .update(hrCases)
       .set({ remindedAt: now })
       .where(and(eq(hrCases.id, c.id), eq(hrCases.stepIndex, c.stepIndex), eq(hrCases.status, 'pending')))
       .returning({ id: hrCases.id });
-    if (!claimed) continue;
+    return Boolean(claimed);
+  };
+  const dayOff = await isDayOff(now);
+  for (const c of pending) {
+    // «اجرا» that waited for its day: asked for on that morning, a day off or not.
+    const step = currentDef(access, c);
+    const day = startsOn(step, c.data);
+    if (day && day > today) continue;
+    if (day && !c.remindedAt && toJalali(c.stepSince) < day) {
+      if (!(await claim(c))) continue;
+      await askToExecute(access, c, step!, stepSigners(access, c, step!));
+      reminded++;
+      continue;
+    }
+    if (dayOff) continue;
+    const after = access.forms.of(c).remindAfter ?? REMIND_AFTER_WORKDAYS;
+    if (after === 0 || (await workdaysBetween(c.remindedAt ?? c.stepSince, now, cache)) < after) continue;
+    if (!(await claim(c))) continue;
     await tell(
       waitingOn(access, c),
       c,
       `یادآوری: ${access.forms.of(c).label} منتظر شما است`,
-      `${titleOf(access, c)} ${toPersianDigits(await workdaysBetween(c.stepSince, now, cache))} روز کاری است منتظر «${currentDef(access, c)?.label ?? ''}» است.`,
+      `${titleOf(access, c)} ${toPersianDigits(await workdaysBetween(waitingSince(access, c), now, cache))} روز کاری است منتظر «${currentDef(access, c)?.label ?? ''}» است.`,
       undefined,
       true,
     );
