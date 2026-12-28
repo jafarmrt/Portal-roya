@@ -25,6 +25,7 @@ import { FeatureRows, FeatureSwitch, NameAndHint, SeeAsColleague, useLaunchDates
 const fa = toPersianDigits;
 const ROLE_HOME: FeatureKey = 'roleHome';
 const CARD_SIZES: FeatureKey = 'cardSizes';
+const MY_DESK: FeatureKey = 'myDesk';
 
 /** «خاموش» or «روشن» for a card that has no pilot stage. */
 const CardSwitch: React.FC<{ label: string; on: boolean; onChange: (on: boolean) => void }> = ({ label, on, onChange }) => (
@@ -59,8 +60,10 @@ function useCardsOn() {
     const part = featureOfCard(id);
     return part && stateOf(part) === 'off' ? part : null;
   };
-  const on = (id: DashboardCardKey) => (isHomeStepCard(id) ? stateOf(HOME_STEPS[id]) !== 'off' : switched[id] !== false && !partOff(id));
-  return { stateOf, partOff, on };
+  /** With «میز من» on for everyone, «کار امروز من» stands in the place of the list of what waits. */
+  const replaced = (id: string) => id === 'myTasks' && stateOf(MY_DESK) === 'on';
+  const on = (id: DashboardCardKey) => !replaced(id) && (isHomeStepCard(id) ? stateOf(HOME_STEPS[id]) !== 'off' : switched[id] !== false && !partOff(id));
+  return { stateOf, partOff, replaced, on };
 }
 
 /** The part a card needs that stands on the page by itself, without a switch in the list of cards. */
@@ -93,7 +96,7 @@ const Sizes: React.FC<{ dates: Partial<Record<string, string>> }> = ({ dates }) 
 /** Every card of the first page in its order: on or off, for the pilot group alone, up or down. */
 const Cards: React.FC<{ dates: Partial<Record<string, string>> }> = ({ dates }) => {
   const { setActiveTab } = usePortal();
-  const { stateOf, partOff, on } = useCardsOn();
+  const { stateOf, partOff, replaced, on } = useCardsOn();
   const { value: switched, set: setSwitched } = useSetting<Record<string, boolean>>('portal.dashboardCards');
   const { value: saved, set: setOrder } = useSetting<string[]>('portal.dashboardDefaultOrder');
   const order = dashboardOrder(saved);
@@ -144,6 +147,8 @@ const Cards: React.FC<{ dates: Partial<Record<string, string>> }> = ({ dates }) 
               <FeatureSwitch feature={step} label={label} launchedAt={dates[step]} />
               <WaitsFor feature={step} />
             </>
+          ) : replaced(id) ? (
+            <p className="text-xs text-muted">کارت «کار امروز من» جای آن را گرفته است.</p>
           ) : card && !off ? (
             <CardSwitch label={label} on={switched[card.id] !== false} onChange={(value) => setCard(card.id, value)} />
           ) : off ? (
@@ -300,10 +305,13 @@ export const HomePageSettings: React.FC<{ openRoles?: boolean }> = ({ openRoles 
   const [open, setOpen] = useState(openRoles);
   // What is saved decides: the switch stays in sight until «خاموش» is saved.
   const roleHomeOffered = isOffered(`feature.${ROLE_HOME}`, useCentre().saved<FeatureState>(`feature.${ROLE_HOME}`));
-  const ofCards = new Set<FeatureKey>([...Object.values(HOME_STEPS), ROLE_HOME, CARD_SIZES]);
+  const ofCards = new Set<FeatureKey>([...Object.values(HOME_STEPS), ROLE_HOME, CARD_SIZES, MY_DESK]);
   const switches = fieldsOf('dashboard').flatMap((f) => (f.key.startsWith('feature.') ? [f.key.slice('feature.'.length) as FeatureKey] : []));
   return (
     <>
+      <Card title="کارها در «میز من»" hint="صفحهٔ اول می‌گوید در رویا چه خبر است و «میز من» می‌گوید هر همکار امروز چه کار دارد. این کلید هر دو را با هم می‌آورد: برگهٔ «میز من» و کارتی که از صفحهٔ اول به آن می‌رود.">
+        <FeatureRows features={[MY_DESK]} dates={dates} />
+      </Card>
       <Cards dates={dates} />
       <Sizes dates={dates} />
       <Card title="کارت‌ها چطور کار کنند" hint="هر کلید یک چیز را در کارت‌هایی که از قبل هست عوض می‌کند و کارت تازه‌ای نمی‌آورد.">

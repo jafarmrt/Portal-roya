@@ -15,6 +15,7 @@ const EVENTS = new Set(['meeting', 'event', 'holiday']);
 
 interface Plan {
   key: string;
+  kind: 'meeting' | 'other' | 'notes';
   tab: ModuleId;
   id?: string;
   title: string;
@@ -24,7 +25,7 @@ interface Plan {
 }
 
 /** What this person attends today and tomorrow, and their notes of these days in one row. */
-function usePlans(): Plan[] {
+export function usePlans(): Plan[] {
   const { trainings, calendarEvents, todos, featureOn } = usePortal();
   const today = todayJalali();
   const notesOn = featureOn('todos');
@@ -37,6 +38,7 @@ function usePlans(): Plan[] {
         .filter((e) => e.forMe && !e.trainingId && EVENTS.has(e.type) && near(e.date) && e.myRsvp !== false)
         .map((e): Plan => ({
           key: `e-${e.id}`,
+          kind: e.type === 'meeting' ? 'meeting' : 'other',
           tab: e.meetingId ? 'meetings' : 'calendar',
           id: e.meetingId ?? e.id,
           title: e.title,
@@ -44,11 +46,11 @@ function usePlans(): Plan[] {
           date: e.date,
           time: e.time ?? '',
         })),
-      ...trainings.filter((t) => t.myStatus && near(t.date)).map((t): Plan => ({ key: `t-${t.id}`, tab: 'training', id: t.id, title: t.title, about: 'دورهٔ آموزشی', date: t.date, time: t.time ?? '' })),
+      ...trainings.filter((t) => t.myStatus && near(t.date)).map((t): Plan => ({ key: `t-${t.id}`, kind: 'other', tab: 'training', id: t.id, title: t.title, about: 'دورهٔ آموزشی', date: t.date, time: t.time ?? '' })),
       ...[today, tomorrow].flatMap((date): Plan[] => {
         const own = notes.filter((n) => n.dueDate === date);
         if (own.length === 0) return [];
-        return [{ key: `n-${date}`, tab: 'todos', title: own[0].title, about: own.length > 1 ? `یادداشت من، و ${toPersianDigits(own.length - 1)} یادداشت دیگر` : 'یادداشت من', date, time: '' }];
+        return [{ key: `n-${date}`, kind: 'notes', tab: 'todos', title: own[0].title, about: own.length > 1 ? `یادداشت من، و ${toPersianDigits(own.length - 1)} یادداشت دیگر` : 'یادداشت من', date, time: '' }];
       }),
     ];
     // What has an hour comes in its order; the rest of the day after it.

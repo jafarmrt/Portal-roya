@@ -5,6 +5,7 @@ import { EMPTY_INBOX, type Inbox, type InboxAction, type InboxCall, type InboxIt
 import { UNDO_MS, undoToast } from '../components/common/UndoToast';
 import { LIVE_EVENT, usePortal } from '../context/PortalContext';
 import { api, errorMessage, SAVED_EVENT } from './api';
+import { tabOn } from './features';
 
 // The one copy of «کار من» on a page of the portal: the menu's number, the phone's bar, the dashboard's
 // card and the page itself read it, so they always say the same number. It is read again after anything this
@@ -90,10 +91,10 @@ export interface InboxView extends Inbox {
   busy: ReadonlySet<string>;
 }
 
-/** The person's list; null while neither «کار من» nor `card`, the home card that asks, is switched on for them. */
+/** The person's list; null while neither the page «کار من» nor `card`, the home card that asks, is switched on for them. */
 export function useInbox(card?: (typeof INBOX_CARDS)[number]): InboxView | null {
-  const { currentUser, featureOn } = usePortal();
-  const seen = featureOn('myWork') || (card !== undefined && featureOn(card));
+  const { currentUser, featureOn, appSettings } = usePortal();
+  const seen = tabOn(appSettings, 'work') || (card !== undefined && featureOn(card));
   // Every reader asks for the same person, so one that sees nothing does not empty the list of the others.
   const userId = currentUser && (featureOn('myWork') || INBOX_CARDS.some(featureOn)) ? currentUser.id : null;
   const now = useSyncExternalStore(subscribe, () => state);

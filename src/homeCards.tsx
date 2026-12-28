@@ -27,6 +27,7 @@ import { MyTargetCard, UnitTargetCard, useMyTargetStatus, useUnitTargetStatus, u
 import { ThanksCard } from './components/thanks/ThanksCard';
 import { useThanks } from './components/thanks/thanksStore';
 import { type LoadedResource, usePortal } from './context/PortalContext';
+import { tabOn } from './lib/features';
 import { daysUntilBirthday } from './lib/jalali';
 
 export interface HomeCardView {
@@ -43,9 +44,9 @@ const shownIf = (there: boolean | undefined): HomeStatus => (there === undefined
 const always = (): HomeStatus => 'filled';
 
 function useTodosStatus(): HomeStatus {
-  const { todos, featureOn } = usePortal();
+  const { todos, appSettings } = usePortal();
   // Without «کار من» the card also lists the work handed over, and says itself when there is none.
-  if (!featureOn('myWork')) return 'filled';
+  if (!tabOn(appSettings, 'work')) return 'filled';
   return todos.some((t) => !t.doneAt) ? 'filled' : 'empty';
 }
 

@@ -43,17 +43,19 @@ const WaitingRow: React.FC<{ item: InboxItem; busy: boolean }> = ({ item, busy }
 
 /** «منتظر من» at the head of every role's home page: the top of «کار من», most of it answered right here. */
 export const WaitingCard: React.FC = () => {
-  const { setActiveTab, appSettings } = usePortal();
+  const { setActiveTab, appSettings, featureOn } = usePortal();
   const inbox = useInbox('waitingCard');
   // Without the page «کار من» the whole list is here.
   const [all, setAll] = useState(false);
   const page = tabOn(appSettings, 'work');
+  // With «میز من», where this card then stands, the whole list is the page's second tab.
+  const openAll = () => setActiveTab('work', featureOn('myDesk') ? 'waiting' : undefined);
   // Without «کار من» for this person, the older list of the same things.
   if (!inbox) return <MyTasksCard />;
   const shown = all ? inbox.count : SHOWN;
   const more = inbox.count - shown;
   return (
-    <HomeCard icon={<ListChecks />} title="منتظر من" count={inbox.count} action={page ? { label: 'همهٔ کارهای من', onClick: () => setActiveTab('work') } : undefined}>
+    <HomeCard icon={<ListChecks />} title="منتظر من" count={inbox.count} action={page ? { label: 'همهٔ کارهای من', onClick: openAll } : undefined}>
       {!inbox.loaded ? (
         <SkeletonRows rows={SHOWN} />
       ) : inbox.count === 0 ? (
@@ -68,7 +70,7 @@ export const WaitingCard: React.FC = () => {
         </ul>
       )}
       {more > 0 && (
-        <button type="button" onClick={() => (page ? setActiveTab('work') : setAll(true))} className="tap-area mt-auto self-start flex items-center gap-1 text-xs font-bold text-muted hover:text-brand">
+        <button type="button" onClick={() => (page ? openAll() : setAll(true))} className="tap-area mt-auto self-start flex items-center gap-1 text-xs font-bold text-muted hover:text-brand">
           {toPersianDigits(more)} مورد دیگر <ChevronLeft className="w-3.5 h-3.5" />
         </button>
       )}

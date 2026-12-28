@@ -99,6 +99,22 @@ export const allLayouts = (stored: HomeLayouts | null | undefined): Record<Layou
 export const changedLayouts = (layouts: HomeLayouts): HomeLayouts =>
   Object.fromEntries(Object.entries(layouts).filter(([key, ids]) => JSON.stringify(cleanCards(ids ?? [])) !== JSON.stringify(DEFAULT_LAYOUTS[key])));
 
+// ——— «میز من» ———
+
+/** What everyone's desk begins with; these stay in their place on a quiet day too. */
+export const DESK_CARDS = ['myTasks', 'today', 'todos'] as const satisfies readonly HomeCardId[];
+/** These are about the whole organisation and stay on the first page. */
+const OF_FIRST_PAGE: readonly HomeCardId[] = ['systems', 'calendar'];
+/** For anyone they hold something for, whatever their role: a card with nothing for a person takes no room. */
+const DESK_REST: readonly HomeCardId[] = ['salesTarget', 'followUps', 'unitTarget', 'unit', 'posts', 'hr', 'tools'];
+
+/** The cards of «میز من» in «کار من»: the person's work first, then what their roles' desks hold. */
+export function deskCards({ roles, offered }: Pick<HomeChoice, 'roles' | 'offered'>): HomeCardId[] {
+  const own = roleCards({ layouts: {}, fixed: [], roles, offered }).filter((id) => homeCard(id).band === 'work' && !OF_FIRST_PAGE.includes(id));
+  const all: HomeCardId[] = ['myTasks', 'today', 'firstWeek', 'onboarding', 'todos', ...own, ...DESK_REST];
+  return [...new Set(all)].filter(offered);
+}
+
 // ——— The organisation's layer ———
 
 export const DEFAULT_FIXED: HomeCardId[] = ['myTasks', 'today'];

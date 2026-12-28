@@ -10,7 +10,7 @@ import { MeetingActionsStrip } from '../meetings/MeetingActionsStrip';
 import { taskOpen } from '../../../shared/tasks';
 import { DueDateField, QuickDueDates } from '../todos/DueDateField';
 import { useTickTodo } from '../todos/useTickTodo';
-import { featureInPreview } from '../../lib/features';
+import { featureInPreview, tabOn } from '../../lib/features';
 import { haptic, pop } from '../../lib/feedback';
 import { isValidJalaliDate, toJalali, toPersianDigits, todayJalali } from '../../lib/jalali';
 import { byImportanceAndDue, GROUP_STYLE, shortDue } from '../todos/todoText';
@@ -40,7 +40,7 @@ export const PersonalTodosCard: React.FC = () => {
   const today = todayJalali();
   // Work colleagues handed over shows above the notes (see AssignedTasksStrip); the empty state then shrinks.
   // With «کار من» or its card on, what others gave is there; here are only the person's own notes.
-  const inboxOn = featureOn('myWork') || featureOn('waitingCard');
+  const inboxOn = tabOn(appSettings, 'work') || featureOn('waitingCard');
   const hasAssigned = !inboxOn && featureOn('tasks') && tasks.mine.some((t) => taskOpen(t.status));
   const open = todos.filter((t) => !t.doneAt);
   // Only what was ticked off today; earlier days are on the «یادداشت‌های من» page until archived.

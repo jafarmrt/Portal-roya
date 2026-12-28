@@ -17,7 +17,7 @@ describe('the switches of the home page', () => {
   it('are one for each card, one for the desk page and one for the whole page', () => {
     const cards = Object.values(HOME_STEPS) as FeatureKey[];
     expect(new Set(cards).size).toBe(cards.length);
-    expect(STEPS.map((f) => f.key).sort()).toEqual([...cards, 'waitingCard', 'deskPage', 'cardSizes', 'roleHome'].sort());
+    expect(STEPS.map((f) => f.key).sort()).toEqual([...cards, 'waitingCard', 'deskPage', 'myDesk', 'cardSizes', 'roleHome'].sort());
     expect(STEPS.every((f) => f.defaultState === 'off')).toBe(true);
     // The one that replaces the page comes last.
     expect(STEPS.at(-1)!.key).toBe('roleHome');
@@ -63,7 +63,7 @@ describe('the steps on the server', () => {
     expect((await sara.get('/api/inbox').expect(200)).body.waiting).toEqual([]);
     await sara.get('/api/inbox/unit?unit=x').expect(404);
     await admin.post('/api/news').send({ title: 'بخشنامهٔ گام', summary: 'خلاصه', content: 'متن', category: 'بخشنامه', requiresAck: true }).expect(201);
-    for (const key of ['waitingCard', 'unitCard'] as const) {
+    for (const key of ['waitingCard', 'unitCard', 'myDesk'] as const) {
       await put(key, 'on');
       expect((await sara.get('/api/inbox').expect(200)).body.waiting.map((i: { title: string }) => i.title)).toEqual(['بخشنامهٔ گام']);
       expect((await seen()).features).not.toHaveProperty('myWork');
@@ -74,7 +74,7 @@ describe('the steps on the server', () => {
 
   it('send the links of the desks to the tools and to the desk page', async () => {
     expect((await seen()).desks).toEqual({});
-    for (const key of ['toolsCard', 'deskPage'] as const) {
+    for (const key of ['toolsCard', 'deskPage', 'myDesk'] as const) {
       await put(key, 'on');
       const { desks, home } = await seen();
       expect(desks.sales.length).toBeGreaterThan(0);

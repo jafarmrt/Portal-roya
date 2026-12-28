@@ -15,7 +15,7 @@ export const HrDashboardCard: React.FC = () => {
   const summary = useHrSummary();
   if (!summary || !tabOn(appSettings, 'hr')) return null;
   // With «کار من» or its card on, what waits on this person is there.
-  const inboxOn = featureOn('myWork') || featureOn('waitingCard');
+  const inboxOn = tabOn(appSettings, 'work') || featureOn('waitingCard');
   const waiting = inboxOn ? [] : summary.items.slice(0, 4);
   const mine = summary.mine.filter((r) => !summary.items.some((i) => i.id === r.id)).slice(0, 3);
   return (

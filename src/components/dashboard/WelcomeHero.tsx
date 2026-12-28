@@ -50,20 +50,22 @@ export const WelcomeHero: React.FC<{
   const openPolls = polls.filter((p) => p.isActive && (isGuest || p.forMe) && !p.hasVoted).length;
   // Until the main lists have arrived the card says nothing about them (never "all read" by mistake).
   const inbox = useInbox();
+  // «کار امروز من», right under this, says what waits and what the day holds.
+  const workCard = featureOn('myDesk');
   const ready = isLoaded('news') && isLoaded('polls') && (!inbox || inbox.loaded);
 
   const parts = currentUser && ready
     ? todaySummary({
-        ...(inbox ? { waiting: inbox.count } : {}),
+        ...(inbox ? { waiting: workCard ? 0 : inbox.count } : {}),
         pendingAcks: published.filter((n) => n.requiresAck && !n.acknowledgedAt).length,
         tasksWaiting: featureOn('tasks') ? tasks.mine.filter((t) => t.status === 'new').length : 0,
         tasksDue: featureOn('tasks')
           ? tasks.mine.filter((t) => (t.status === 'accepted' || t.status === 'in_progress') && t.dueDate <= today).length
           : 0,
-        eventsToday: calendarEvents
+        eventsToday: (workCard ? [] : calendarEvents)
           .filter((e) => e.forMe && e.date === today && !e.trainingId)
           .map((e) => ({ title: e.title, time: e.time ?? '' })),
-        dueNotes: featureOn('todos') ? todos.filter((t) => !t.doneAt && t.dueDate !== null && t.dueDate <= today).length : 0,
+        dueNotes: featureOn('todos') && !workCard ? todos.filter((t) => !t.doneAt && t.dueDate !== null && t.dueDate <= today).length : 0,
         birthdaysToday: employees
           .filter((e) => e.isActive && e.id !== currentUser.id && daysUntilBirthday(e.birthDay) === 0)
           .map((e) => `${e.firstName} ${e.lastName}`),
@@ -89,7 +91,7 @@ export const WelcomeHero: React.FC<{
             امروز {dateText}<span className="hidden sm:inline"> ({hijri})</span>
             {occasion && !told && <span className="font-bold text-white">؛ {occasion.title}{occasion.isHoliday ? ' (تعطیل رسمی)' : ''}</span>}
           </p>
-          {currentUser && ready && (parts.length > 0 || !(showPolls || showNews)) && (
+          {currentUser && ready && (parts.length > 0 || !(showPolls || showNews || workCard)) && (
             <p className="text-white text-sm leading-relaxed max-w-2xl">
               {parts.length > 0 ? parts.join('، ') : 'کاری منتظر شما نیست؛ روز خوبی داشته باشید ☕'}
             </p>

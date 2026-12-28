@@ -22,12 +22,12 @@ export const useToolsStatus = (): HomeStatus => (useTools().length > 0 ? 'filled
 
 /** «ابزار فروش», «ابزار مالی»…: the pages, forms and apps of the person's desks, one tap away. */
 export const ToolsCard: React.FC = () => {
-  const { setActiveTab } = usePortal();
+  const { setActiveTab, featureOn } = usePortal();
   const items = useTools();
   if (items.length === 0) return null;
   const shelf = items.find((i) => i.id === 'desk');
   return (
-    <HomeCard icon={<Store />} title={`ابزار ${deskLabel(items[0].desk)}`} action={shelf && { label: 'میز من', onClick: () => setActiveTab('desk', shelf.desk) }}>
+    <HomeCard icon={<Store />} title={`ابزار ${deskLabel(items[0].desk)}`} action={shelf && { label: featureOn('myDesk') ? 'اسناد' : 'میز من', onClick: () => setActiveTab('desk', shelf.desk) }}>
       <ul className="grid grid-cols-2 gap-2">
         {items.slice(0, SHOWN).map((i) => (
           <li key={i.link}>
