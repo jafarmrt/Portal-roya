@@ -14,7 +14,6 @@ import { checkRows, type ImportRow, importRowsSchema, type ImportUpdate, MAX_IMP
 import type { ReactionCount } from '../../shared/reactions.js';
 import { dropReactions, reactionCounts } from './reactions.js';
 import { birthdayWishes, colleagueWishes, employees, newColleagues, roles } from '../db/schema.js';
-import { loadOrg } from '../org.js';
 import { broadcastChange } from '../events.js';
 import { currentUser, HttpError, newId, parse, route, viewerOf } from '../http.js';
 import { canListDirectory, DIRECTORY_PASSWORD_MESSAGE, DirectoryUnavailableError, isDirectoryEnabled, listDirectoryUsers } from '../ldap.js';
@@ -28,7 +27,7 @@ import { type OpenWorkItem, openWorkText } from '../../shared/openWork.js';
 import { lockedFields, RAHKARAN_FIELD_LABELS } from '../rahkaran.js';
 import { readSpreadsheet, SpreadsheetError } from '../spreadsheet.js';
 import { accountRules, roleExists } from '../roles.js';
-import { clearUnitHead, setUnitHead } from '../unitHeads.js';
+import { clearUnitHead } from '../unitHeads.js';
 import { ADMIN_ROLE_ID, DEFAULT_ROLE_ID } from '../../shared/permissions.js';
 import { assetUrl, assetUrlValue, jalaliDateValue, optionalJalaliDate, optionalText, password, requiredText, textValue, username } from '../validation.js';
 
@@ -440,8 +439,6 @@ const managerOnlyFields = {
   hireDate: jalaliDateValue,
   directManagerId: z.string().max(100).nullable(),
   isActive: z.boolean(),
-  // Whether they head their unit (its «مسئول واحد»); kept on the unit's page, not on the person.
-  isUnitHead: z.boolean(),
   // With isActive false: who takes over their roles and open work, or null to leave it as it is.
   handoverTo: z.string().max(100).nullable(),
 };
@@ -494,14 +491,14 @@ employeesRouter.patch(
     if (body.handoverTo && !leaves) throw new HttpError(400, 'جانشین هنگام غیرفعال کردن همکار تعیین می‌شود.');
     const successor = leaves ? await successorFor(viewer, target, body.handoverTo) : null;
 
-    const { avatar, isUnitHead, handoverTo: _successor, ...rest } = body;
+    const { avatar, handoverTo: _successor, ...rest } = body;
     const columns = {
       ...rest,
       ...(avatar !== undefined ? { avatarUrl: avatar } : {}),
       // Someone Rahkaran does not list who is switched on again stays on; the next sync would undo it otherwise.
       ...(!target.isActive && body.isActive && target.rahkaranMissingSince ? { rahkaranKeepActive: true, rahkaranDeactivatedAt: null } : {}),
     };
-    // Only the unit headship may be changing, which lives on the unit's page.
+    // Nothing of the person's own row to change.
     const { result: [updated], left } = Object.keys(columns).length === 0
       ? { result: [target], left: [] }
       : await leaveWith(viewer, target, successor, (on) => on.update(employees).set(columns).where(eq(employees.id, target.id)).returning());
@@ -517,11 +514,6 @@ employeesRouter.patch(
     // A unit's head is one of its people: moving to another unit, leaving or losing the account ends it.
     if (!updated.isActive || !updated.hasAccount) await clearUnitHead(viewer, updated.id);
     else if (updated.department !== target.department && target.department) await clearUnitHead(viewer, updated.id, target.department);
-    if (isUnitHead !== undefined && updated.department) {
-      const heads = (await loadOrg()).headOf(updated.department) === updated.id;
-      if (isUnitHead && !heads) await setUnitHead(viewer, updated.department, updated.id);
-      if (!isUnitHead && heads) await setUnitHead(viewer, updated.department, null);
-    }
     broadcastChange('employees');
     res.json({ ...serializeEmployee(updated, viewer), ...handoverLeft(left) });
   }),

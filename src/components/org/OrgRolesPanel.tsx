@@ -92,13 +92,15 @@ interface PastHolding {
 }
 
 /** Who holds a role, giving it to others, and (for an admin) what it is called and what it lets its holders do. */
-const RoleModal: React.FC<{ role: OrgRole; onClose: () => void }> = ({ role, onClose }) => {
+const RoleModal: React.FC<{ role: OrgRole; /** Opened for this unit alone. */ forUnit?: string; onClose: () => void }> = ({ role, forUnit, onClose }) => {
   const { org } = usePortal();
   const id = useId();
   const { busy, run } = useOrgChange();
   const holdings = org.assignments.filter((a) => a.roleId === role.id);
+  const [only, setOnly] = useState(role.scope === 'unit' ? org.units.find((u) => u.id === forUnit) : undefined);
+  const shown = only ? holdings.filter((a) => a.unitId === only.id) : holdings;
   const [people, setPeople] = useState<string[]>([]);
-  const [unitId, setUnitId] = useState('');
+  const [unitId, setUnitId] = useState(only?.id ?? '');
   const [from, setFrom] = useState('');
   const [to, setTo] = useState('');
   const [main, setMain] = useState(false);
@@ -118,7 +120,7 @@ const RoleModal: React.FC<{ role: OrgRole; onClose: () => void }> = ({ role, onC
     );
     if (!done) return;
     setPeople([]);
-    setUnitId('');
+    setUnitId(only?.id ?? '');
     setFrom('');
     setTo('');
     setMain(false);
@@ -130,10 +132,13 @@ const RoleModal: React.FC<{ role: OrgRole; onClose: () => void }> = ({ role, onC
     <Modal title={role.name} subtitle={role.description || undefined} icon={<UserCog className="w-5 h-5" />} onClose={onClose}>
       <div className="space-y-6">
         <section className="space-y-2" aria-label="دارندگان نقش">
-          <h4 className="text-sm font-black text-ink">دارندگان</h4>
-          {holdings.length === 0 && <p className="text-muted">هنوز کسی این نقش را ندارد.</p>}
+          <div className="flex flex-wrap items-center gap-x-3">
+            <h4 className="text-sm font-black text-ink">{only ? `دارندهٔ این نقش در ${only.name}` : 'دارندگان'}</h4>
+            {only && holdings.length > shown.length && <button type="button" onClick={() => setOnly(undefined)} className="font-bold text-red-700 hover:underline">همهٔ واحدها</button>}
+          </div>
+          {shown.length === 0 && <p className="text-muted">هنوز کسی این نقش را ندارد.</p>}
           <ul className="space-y-1.5">
-            {holdings.map((a) => <Holding key={a.id} a={a} role={role} busy={busy} run={run} />)}
+            {shown.map((a) => <Holding key={a.id} a={a} role={role} busy={busy} run={run} />)}
           </ul>
           {org.canManage.assign && (
             past === null ? (
@@ -287,7 +292,7 @@ const GROUPS: { kind: OrgRole['kind']; title: string; hint: string }[] = [
 ];
 
 /** The roles in the organisation, who holds each, and giving and taking them. */
-export const OrgRolesPanel: React.FC<{ openRoleId?: string | null; onClosed?: () => void; /** The forms whose approval path goes to a role. */ pathsOf?: (roleId: string) => string[] }> = ({ openRoleId = null, onClosed, pathsOf }) => {
+export const OrgRolesPanel: React.FC<{ openRoleId?: string | null; forUnit?: string; onClosed?: () => void; /** The forms whose approval path goes to a role. */ pathsOf?: (roleId: string) => string[] }> = ({ openRoleId = null, forUnit, onClosed, pathsOf }) => {
   const { org } = usePortal();
   const nameOf = usePersonName();
   const [open, setOpen] = useState<string | null>(openRoleId);
@@ -332,7 +337,7 @@ export const OrgRolesPanel: React.FC<{ openRoleId?: string | null; onClosed?: ()
           </div>
         ))}
       </div>
-      {chosen && <RoleModal key={chosen.id} role={chosen} onClose={() => (setOpen(null), onClosed?.())} />}
+      {chosen && <RoleModal key={`${chosen.id}@${forUnit ?? ''}`} role={chosen} forUnit={forUnit} onClose={() => (setOpen(null), onClosed?.())} />}
     </section>
   );
 };

@@ -242,7 +242,7 @@ export const SalesPage: React.FC = () => {
             </Panel>
           )}
           {data && data.reports.length > 0 && (
-            <Panel title="همکاران زیر نظر من" note="کسانی که در پرتال مدیر مستقیمشان هستید.">
+            <Panel title="همکاران زیر نظر من" note="کسانی که مدیرشان شمایید: مدیر مستقیم، و اگر تعیین نشده باشد مسئول واحد.">
               <People people={data.reports} sales={sales} />
             </Panel>
           )}

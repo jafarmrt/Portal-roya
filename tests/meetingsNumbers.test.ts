@@ -6,7 +6,7 @@ import { processMeetingReminders } from '../server/meetings';
 import { isValidJalaliDate, toJalali } from '../shared/jalali';
 import { parseCellDate } from '../shared/meetings';
 import { ensureDepartment } from '../server/departments';
-import { setUnitHead } from '../server/unitHeads';
+import { setHead } from '../server/org';
 import { createEmployee, resetDatabase, setupAdmin, remindOnHolidays } from './helpers';
 import { buildWorkbook } from './xlsxFile';
 
@@ -142,7 +142,7 @@ describe('«صورت‌جلسات»: numbers, cancelling, unit heads and the Exc
 
   it('hands a unit’s action to the unit’s new head, unless someone was named for it', async () => {
     await ensureDepartment('مالی');
-    await setUnitHead('آزمون', 'مالی', ali.id);
+    await db.transaction((tx) => setHead(tx, null, 'مالی', ali.id));
     const d = await create({
       items: [
         {
@@ -160,7 +160,7 @@ describe('«صورت‌جلسات»: numbers, cancelling, unit heads and the Exc
     expect(followed.responderId).toBe(ali.id);
     expect(owners.filter((o) => o.responderAuto)).toHaveLength(1);
 
-    await setUnitHead('آزمون', 'مالی', sara.id);
+    await db.transaction((tx) => setHead(tx, null, 'مالی', sara.id));
     await processMeetingReminders(atHour(23));
     owners = await db.select().from(meetingActionOwners).where(eq(meetingActionOwners.meetingId, d.id));
     expect(owners.find((o) => o.id === followed.id)?.responderId).toBe(sara.id);

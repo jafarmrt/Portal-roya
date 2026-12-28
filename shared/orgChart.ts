@@ -64,8 +64,8 @@ export function buildOrg<P extends OrgPerson>(people: readonly P[], heads: Reado
   const byId = new Map(people.map((p) => [p.id, p]));
   const manager = new Map<string, string | null>();
   for (const p of people) {
-    const m = managerOf(p, heads)?.id;
-    manager.set(p.id, m && m !== p.id && byId.has(m) ? m : null);
+    const m = managerOf(p, heads, (id) => byId.has(id))?.id;
+    manager.set(p.id, m && m !== p.id ? m : null);
   }
   // A reporting cycle would leave its people unreachable: break it at the first person seen in it.
   for (const p of people) {

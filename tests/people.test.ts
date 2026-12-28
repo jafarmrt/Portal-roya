@@ -267,7 +267,7 @@ describe('colleagues without a unit or position yet', () => {
   });
 });
 
-describe('unit heads from staff management', () => {
+describe('the head of a unit', () => {
   let admin: Agent;
 
   beforeAll(async () => {
@@ -278,42 +278,43 @@ describe('unit heads from staff management', () => {
   const headOf = async (department: string) =>
     ((await admin.get('/api/department_pages').expect(200)).body as { department: string; headId: string | null }[]).find((p) => p.department === department)
       ?.headId ?? null;
+  /** As «نقش‌ها» does it. */
+  const makeHead = async (department: string, personId: string, status = 201) => {
+    const org = (await admin.get('/api/org').expect(200)).body as { units: { id: string; name: string }[] };
+    await admin.post('/api/org/assignments').send({ personIds: [personId], roleId: 'unit-head', unitId: org.units.find((u) => u.name === department)!.id }).expect(status);
+  };
 
-  it('makes a colleague the head of their unit, replacing the previous head, and records it', async () => {
+  it('is chosen in «نقش‌ها» and never in the colleague’s own file', async () => {
     const first = await createEmployee(admin, { username: 'head.one', department: 'فروش' });
     const second = await createEmployee(admin, { username: 'head.two', department: 'فروش' });
-    await admin.patch(`/api/employees/${first.id}`).send({ isUnitHead: true }).expect(200);
+    await makeHead('فروش', first.id);
     expect(await headOf('فروش')).toBe(first.id);
-    await admin.patch(`/api/employees/${second.id}`).send({ isUnitHead: true }).expect(200);
+    await makeHead('فروش', second.id);
     expect(await headOf('فروش')).toBe(second.id);
-    await admin.patch(`/api/employees/${second.id}`).send({ isUnitHead: false }).expect(200);
-    expect(await headOf('فروش')).toBeNull();
-
-    const history = JSON.stringify((await admin.get('/api/audit-log').expect(200)).body);
-    expect(history).toContain('مسئول واحد: همکار head.two');
-    expect(history).toContain('مسئول واحد: بدون مسئول');
-    // It is a staff-management change, not something colleagues set on their own profile.
-    await first.agent.patch(`/api/employees/${first.id}`).send({ isUnitHead: true }).expect(403);
+    await admin.patch(`/api/employees/${first.id}`).send({ isUnitHead: true }).expect(200);
+    expect(await headOf('فروش')).toBe(second.id);
+    expect(JSON.stringify((await admin.get('/api/audit-log').expect(200)).body)).toContain('همکار head.two');
   });
 
-  it('ends the headship when the head moves to another unit, leaves or loses the account', async () => {
+  it('ends when the head moves to another unit, leaves or loses the account', async () => {
     const head = await createEmployee(admin, { username: 'head.mover', department: 'طراحی' });
-    await admin.patch(`/api/employees/${head.id}`).send({ isUnitHead: true }).expect(200);
+    await makeHead('طراحی', head.id);
     await admin.patch(`/api/employees/${head.id}`).send({ department: 'تولید' }).expect(200);
     expect(await headOf('طراحی')).toBeNull();
 
-    // Moving with the box ticked makes them head of the new unit instead.
-    await admin.patch(`/api/employees/${head.id}`).send({ department: 'طراحی', isUnitHead: true }).expect(200);
-    expect(await headOf('طراحی')).toBe(head.id);
+    await admin.patch(`/api/employees/${head.id}`).send({ department: 'طراحی' }).expect(200);
+    expect(await headOf('طراحی')).toBeNull();
+    await makeHead('طراحی', head.id);
     await admin.delete(`/api/employees/${head.id}/account`).send({ handoverTo: null }).expect(200);
     expect(await headOf('طراحی')).toBeNull();
 
     const phoneBookOnly = await admin.post('/api/employees').send({ ...worker, hasAccount: false }).expect(201);
-    await admin.patch(`/api/employees/${phoneBookOnly.body.employee.id}`).send({ isUnitHead: true }).expect(400);
+    await makeHead('طراحی', phoneBookOnly.body.employee.id, 400);
 
     const leaver = await createEmployee(admin, { username: 'head.leaver', department: 'تولید' });
-    await admin.patch(`/api/employees/${leaver.id}`).send({ isUnitHead: true }).expect(200);
+    await makeHead('تولید', leaver.id);
     await admin.patch(`/api/employees/${leaver.id}`).send({ isActive: false, handoverTo: null }).expect(200);
     expect(await headOf('تولید')).toBeNull();
+    expect(JSON.stringify((await admin.get('/api/audit-log').expect(200)).body)).toContain('مسئول واحد: بدون مسئول');
   });
 });

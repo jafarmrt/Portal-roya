@@ -2,7 +2,6 @@ import { and, eq, getTableColumns, gte, inArray, isNotNull, isNull, lte, ne, or,
 import { addJalaliDays } from '../shared/todos.js';
 import { jalaliToDate, toJalali, toPersianDigits } from '../shared/jalali.js';
 import { type MeetingSettings, meetingSettings, shorten } from '../shared/meetings.js';
-import { managerOf } from '../shared/profile.js';
 import { featureVisible } from '../shared/features.js';
 import { normalizeForSearch } from '../shared/search.js';
 import type { SessionUser } from './auth.js';
@@ -11,6 +10,7 @@ import { db } from './db/index.js';
 import { employees, meetingActionEvents, meetingActionOwners, meetingDecisions, meetingItems, meetingPeople, meetings, settings } from './db/schema.js';
 import { loadOrg } from './org.js';
 import { isDayOff } from './dayWeek.js';
+import { loadManagers } from './managers.js';
 import { signalUser } from './events.js';
 import { newId } from './http.js';
 import { featureConfig } from './features.js';
@@ -287,13 +287,9 @@ export async function processMeetingReminders(now = new Date()) {
     byUser.set(userId, [...(byUser.get(userId) ?? []), d]);
     owed.set(kind, byUser);
   };
-  let heads: Map<string, string> | null = null;
   // A unit's action follows whoever heads the unit now (when nobody was named in particular).
   const following = rows.filter((r) => r.owner.kind === 'unit' && r.owner.responderAuto && r.owner.department);
-  if (following.length) {
-    heads = await headsByUnit();
-    await followUnitHeads(following, heads, s);
-  }
+  if (following.length) await followUnitHeads(following, await headsByUnit(), s);
   // A Friday or holiday sends nothing; the next working day sends what those days held back too.
   if (s.skipHolidays && (await isDayOff(now))) return 0;
   const days = [today];
@@ -331,13 +327,7 @@ export async function processMeetingReminders(now = new Date()) {
     for (const r of done) claimed.add(r.id);
   }
   const managed = claims.filter((c) => claimed.has(c.row.owner.id) && c.keys.some((k) => k.kind === 'manager'));
-  const people = managed.length
-    ? await db
-        .select({ id: employees.id, directManagerId: employees.directManagerId, department: employees.department })
-        .from(employees)
-        .where(inArray(employees.id, [...new Set(managed.map((c) => c.row.owner.responderId!))]))
-    : [];
-  if (managed.length) heads ??= await headsByUnit();
+  const managers = managed.length ? await loadManagers() : null;
   for (const { row, keys } of claims) {
     if (!claimed.has(row.owner.id)) continue;
     const d: Due = row;
@@ -347,9 +337,8 @@ export async function processMeetingReminders(now = new Date()) {
     if (kinds.has('late')) kinds.delete('due');
     for (const kind of kinds) {
       if (kind === 'manager') {
-        const person = people.find((p) => p.id === row.owner.responderId);
-        const manager = person && heads ? managerOf(person, heads) : null;
-        if (manager && manager.id !== row.meeting.secretaryId) add('manager', manager.id, d);
+        const manager = managers?.managerOf(row.owner.responderId);
+        if (manager && manager !== row.meeting.secretaryId) add('manager', manager, d);
       } else {
         add(kind, row.owner.responderId, d);
         if (kind === 'late' && row.meeting.secretaryId && row.meeting.secretaryId !== row.owner.responderId) add('late', row.meeting.secretaryId, d);

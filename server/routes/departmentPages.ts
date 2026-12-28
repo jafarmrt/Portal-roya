@@ -46,8 +46,9 @@ const pageSchema = z.object({
 });
 
 /**
- * Portal admins (settings.manage) choose who leads a department and may edit any page; the head of
- * a department keeps its "what to come to us for" text current.
+ * Portal admins (settings.manage) may edit any page; the head of a department keeps its "what to come to us for"
+ * text current. The portal's pages choose the head in «نقش‌ها» alone (server/routes/org.ts); `headId` stays for
+ * scripts and does the same.
  */
 departmentPagesRouter.put(
   '/department_pages/:department',

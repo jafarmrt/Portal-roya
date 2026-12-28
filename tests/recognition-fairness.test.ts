@@ -4,7 +4,7 @@ import { db, pool } from '../server/db/index';
 import { employees, recognitions, settings } from '../server/db/schema';
 import { monthlySummary } from '../server/reports';
 import { previousRecognitionMonth, recognitionMonth } from '../shared/recognition';
-import { setUnitHead } from '../server/unitHeads';
+import { setHead } from '../server/org';
 import { createEmployee, resetDatabase, setupAdmin } from './helpers';
 
 type Agent = Awaited<ReturnType<typeof setupAdmin>>;
@@ -61,7 +61,7 @@ describe('«سپاس»: fairness for the owner', () => {
     newcomer = await createEmployee(admin, { username: 'fair.new', department: 'طراحی' });
     await admin.put('/api/settings/features/recognition').send({ state: 'on' }).expect(200);
     // Ali is the head of «فروش».
-    await setUnitHead('آزمون', 'فروش', ali.id);
+    await db.transaction((tx) => setHead(tx, null, 'فروش', ali.id));
   });
   afterAll(() => pool.end());
 

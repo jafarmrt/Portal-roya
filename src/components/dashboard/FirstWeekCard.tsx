@@ -52,8 +52,9 @@ export const FirstWeekCard: React.FC = () => {
   };
 
   const pendingAcks = news.filter((n) => n.status === 'published' && n.requiresAck && !n.acknowledgedAt).length;
-  const reportsTo = managerOf(currentUser, unitHeads(departmentPages));
-  const manager = reportsTo ? employees.find((e) => e.id === reportsTo.id && e.isActive) : undefined;
+  const here = (id: string) => employees.find((e) => e.id === id && e.isActive);
+  const reportsTo = managerOf(currentUser, unitHeads(departmentPages), (id) => Boolean(here(id)));
+  const manager = reportsTo ? here(reportsTo.id) : undefined;
   const unitPage = currentUser.department && tabOn(appSettings, 'departments') && appSettings.departments.includes(currentUser.department);
 
   const steps: Step[] = [

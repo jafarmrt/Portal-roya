@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { SearchableSelect } from '../common/SearchableSelect';
 import { CheckCircle2, KeyRound, ShieldOff, User } from 'lucide-react';
 import { type ManagedProfileUpdate, usePortal, type ProfileUpdate } from '../../context/PortalContext';
-import { NO_DEPARTMENT, unitHeads } from '../../../shared/profile';
+import { managerOf, NO_DEPARTMENT, unitHeads } from '../../../shared/profile';
 import { ABOUT_ME_MAX, ABOUT_ME_QUESTIONS } from '../../../shared/aboutMe';
 import type { UserProfile } from '../../types';
 import { FileUpload, IMAGE_ACCEPT } from '../common/FileUpload';
@@ -14,6 +14,7 @@ import { RoleHint, RoleSelect, useCoversRole } from './RoleSelect';
 import { LocationSelect } from './LocationSelect';
 import { LeftOpenWork, OpenWorkPanel, useOpenWork } from './OpenWorkPanel';
 import { OnlineChoices } from '../online/OnlineChoices';
+import { UnitHead } from '../org/UnitHead';
 import { usePresence } from '../online/usePresence';
 
 /** «همکاران آنلاین» choices; saved as soon as they are ticked, apart from the rest of the form. */
@@ -70,17 +71,15 @@ export const EditProfileModal: React.FC<EditProfileModalProps> = ({ user, onClos
     directManagerId: user.directManagerId,
     isActive: user.isActive,
   });
+  const [opened] = useState(form);
   // Being switched off here: what they hold is shown, and a successor named, before it is saved.
   const leaving = user.isActive && !form.isActive;
   const openWork = useOpenWork(user.id, leaving);
   const [busy, setBusy] = useState(false);
   const [tempPassword, setTempPassword] = useState<string | null>(null);
-  // Head of the unit chosen above (its page's «مسئول واحد»); a unit has one head.
-  const heads = unitHeads(departmentPages);
-  const [unitHead, setUnitHead] = useState(Boolean(user.department) && heads.get(user.department) === user.id);
-  const otherHeadId = form.department ? heads.get(form.department) : undefined;
-  const otherHead = otherHeadId && otherHeadId !== user.id ? employees.find((e) => e.id === otherHeadId) : undefined;
-  const fallbackManager = !form.directManagerId && otherHead && !unitHead ? otherHead : undefined;
+  // With no manager chosen, the head of the unit chosen above is theirs.
+  const lead = managerOf({ ...form, id: user.id }, unitHeads(departmentPages));
+  const fallbackManager = lead?.viaUnit ? employees.find((e) => e.id === lead.id) : undefined;
 
   const set = <K extends keyof ProfileUpdate>(key: K, value: Required<ProfileUpdate>[K]) => setForm((f) => ({ ...f, [key]: value }));
 
@@ -92,13 +91,10 @@ export const EditProfileModal: React.FC<EditProfileModalProps> = ({ user, onClos
     // «دربارهٔ من» is the colleague's own; nobody else sends it.
     const { role, aboutMe, ...managed } = form;
     const own = isSelf ? { aboutMe } : {};
-    const headsChosenUnit = Boolean(form.department) && heads.get(form.department) === user.id;
     const update: ManagedProfileUpdate = isAdmin
       ? {
           ...managed,
           ...(live.hasAccount && role !== user.role ? { role } : {}),
-          // The headship goes to the successor with the rest.
-          ...(unitHead !== headsChosenUnit && !leaving ? { isUnitHead: unitHead } : {}),
           ...(leaving ? { handoverTo: openWork.value } : {}),
           ...own,
         }
@@ -257,7 +253,7 @@ export const EditProfileModal: React.FC<EditProfileModalProps> = ({ user, onClos
                   </SearchableSelect>
                   {fallbackManager && (
                     <p className="mt-1 text-xs text-muted">
-                      خالی یعنی مسئول واحد، {fallbackManager.firstName} {fallbackManager.lastName}، در چارت سازمانی مدیر او حساب می‌شود.
+                      خالی یعنی مدیر واحد، {fallbackManager.firstName} {fallbackManager.lastName}، در همهٔ بخش‌های پرتال مدیر او حساب می‌شود.
                     </p>
                   )}
                 </div>
@@ -275,29 +271,7 @@ export const EditProfileModal: React.FC<EditProfileModalProps> = ({ user, onClos
               </>
             )}
           </div>
-          {isAdmin && (
-            <label className={`flex items-start gap-2 ${live.hasAccount && form.department && form.isActive ? 'cursor-pointer' : 'opacity-60'}`}>
-              <input
-                type="checkbox"
-                checked={unitHead}
-                disabled={!live.hasAccount || !form.department || !form.isActive}
-                onChange={(e) => setUnitHead(e.target.checked)}
-                className="accent-red-700 mt-0.5"
-              />
-              <span>
-                <strong className="text-xs">مسئول این واحد است</strong>
-                <span className="block text-xs text-muted leading-relaxed">
-                  {!live.hasAccount
-                    ? 'مسئول واحد باید حساب پرتال داشته باشد.'
-                    : otherHead && unitHead
-                      ? `الان ${otherHead.firstName} ${otherHead.lastName} مسئول ${form.department} است؛ با ذخیره، جای او را می‌گیرد.`
-                      : otherHead
-                        ? `مسئول فعلی ${form.department}: ${otherHead.firstName} ${otherHead.lastName}.`
-                        : 'در دفتر تلفن برچسب «مسئول واحد» می‌گیرد، صفحهٔ واحد را به‌روز نگه می‌دارد و برای همکارانی که مدیر مستقیم ندارند مدیر حساب می‌شود.'}
-                </span>
-              </span>
-            </label>
-          )}
+          {isAdmin && form.department && <UnitHead department={form.department} onLeave={onClose} unsaved={() => JSON.stringify(form) !== JSON.stringify(opened)} />}
         </fieldset>
 
         {isAdmin && (

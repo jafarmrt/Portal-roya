@@ -10,6 +10,7 @@ import { forgetFigures, monthDays } from '../server/sales/figures';
 import { DEFAULT_SALES_SETTINGS } from '../shared/sales';
 import { dueSync, processSalesSync, syncSales } from '../server/sales/sync';
 import { cleanSales, dayOf, salesQuery, type SalesViews } from '../server/sales/views';
+import { setHead } from '../server/org';
 import { createEmployee, resetDatabase, setupAdmin } from './helpers';
 
 const VIEWS = ['portal.SalesTarget', 'portal.SalesDaily', 'portal.SalesUnitMember'];
@@ -273,6 +274,18 @@ describe('with a copy of the views', () => {
     expect(page.reports.map((p: { partyId: number }) => p.partyId)).toEqual([2]);
     expect(page.units.find((u: { code: string }) => u.code === 'P').figures).not.toBeNull();
     await people.boss.agent.get('/api/sales/units/P').expect(404);
+  });
+
+  it('counts the head of the unit as the manager of those with no direct manager', async () => {
+    await sync();
+    const reportsOf = async (p: Person) => ((await p.agent.get('/api/sales/page').expect(200)).body.reports as { partyId: number }[]).map((r) => r.partyId).sort();
+    expect(await reportsOf(people.outsider)).toEqual([]);
+    const [{ department }] = await db.select({ department: employees.department }).from(employees).where(eq(employees.id, people.one.id));
+    await db.transaction((tx) => setHead(tx, null, department, people.outsider.id));
+    // «two» has a direct manager of their own.
+    expect(await reportsOf(people.outsider)).toEqual([1, 3]);
+    expect(await reportsOf(people.boss)).toEqual([2]);
+    await db.transaction((tx) => setHead(tx, null, department, null));
   });
 
   it('follows the choice of what others see of a unit', async () => {
