@@ -9,7 +9,7 @@ export interface PushCategory {
 }
 
 export const PUSH_CATEGORIES: PushCategory[] = [
-  { id: 'work', label: 'خلاصهٔ صبح «کار من»', types: ['work'] },
+  { id: 'work', label: 'خلاصهٔ صبح «کار من»', types: ['work', 'morning'] },
   { id: 'tasks', label: 'کارهای ارجاعی', types: ['task'] },
   { id: 'recruitment', label: 'جذب و استخدام', types: ['recruitment'] },
   { id: 'hr', label: 'اداری و منابع انسانی', types: ['hr'] },
@@ -28,6 +28,13 @@ export const PUSH_CATEGORY_IDS = PUSH_CATEGORIES.map((c) => c.id);
 
 /** The kind a notification type belongs to; types not listed go with «other». */
 export const pushCategoryOf = (type: string) => PUSH_CATEGORIES.find((c) => c.types.includes(type))?.id ?? 'other';
+
+/**
+ * The kinds one notification belongs to: a morning message is of the kinds of its reminders, and of the summary
+ * of «کار من» when it has that too. It goes to a device while any of them is wanted there.
+ */
+export const pushKinds = <T extends { type: string; linkTab?: string | null }>(n: T, items?: readonly { type: string; linkTab?: string | null }[]) =>
+  items?.length ? [...(n.linkTab ? [n] : []), ...items] : [n];
 
 /** The address a notification opens, as in the portal's own links (#tab/id). */
 export const pushUrl = (linkTab?: string | null, linkId?: string | null) =>

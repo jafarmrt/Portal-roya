@@ -7,7 +7,9 @@
  * Both use the same tag, so one notification never shows twice.
  */
 import { api } from './api';
-import { pushCategoryOf, pushTag, pushUrl } from '../../shared/push';
+import { morningBody } from '../../shared/morning';
+import { pushCategoryOf, pushKinds, pushTag, pushUrl } from '../../shared/push';
+import type { NotificationItem } from '../types';
 import { isIos, isStandalone } from './pwa';
 
 export interface PushInfo {
@@ -127,15 +129,15 @@ export function setLocalPush(on: boolean, muted: string[]) {
 }
 
 /** Shows new notifications on the device while this tab is in the background. */
-export async function showLocal(items: { id: string; title: string; message: string; type: string; linkTab?: string; linkId?: string }[]) {
-  if (!localOn || items.length === 0 || notificationPermission() !== 'granted') return;
+export async function showLocal(list: Pick<NotificationItem, 'id' | 'title' | 'message' | 'type' | 'linkTab' | 'linkId' | 'items'>[]) {
+  if (!localOn || list.length === 0 || notificationPermission() !== 'granted') return;
   // In front of them the bell already shows it.
   if (document.visibilityState === 'visible' && document.hasFocus()) return;
   const reg = pushSupport() === 'ok' ? await registration() : null;
-  for (const item of items.slice(0, 5)) {
-    if (mutedKinds.includes(pushCategoryOf(item.type))) continue;
+  for (const item of list.slice(0, 5)) {
+    if (pushKinds(item, item.items).every((kind) => mutedKinds.includes(pushCategoryOf(kind.type)))) continue;
     const options: NotificationOptions = {
-      body: item.message,
+      body: item.items ? morningBody(item.message, item.items) : item.message,
       icon: '/icon-192.png',
       badge: '/badge-96.png',
       dir: 'rtl',

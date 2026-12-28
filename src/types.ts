@@ -545,7 +545,7 @@ export interface CalendarRsvpRow {
   respondedAt: string | null;
 }
 
-export type NotificationType = 'birthday' | 'poll' | 'announcement' | 'training' | 'calendar' | 'profile' | 'welcome' | 'document' | 'system' | 'suggestion' | 'todo' | 'kudos' | 'notice' | 'task' | 'event' | 'recognition' | 'dayStart' | 'recruitment' | 'hr' | 'meeting' | 'work' | 'sales';
+export type NotificationType = 'birthday' | 'poll' | 'announcement' | 'training' | 'calendar' | 'profile' | 'welcome' | 'document' | 'system' | 'suggestion' | 'todo' | 'kudos' | 'notice' | 'task' | 'event' | 'recognition' | 'dayStart' | 'recruitment' | 'hr' | 'meeting' | 'work' | 'sales' | 'morning';
 
 export interface NotificationItem {
   id: string;
@@ -556,6 +556,8 @@ export interface NotificationItem {
   isRead: boolean;
   linkTab?: ActiveTab;
   linkId?: string;
+  /** The reminders gathered in a morning message, each with its own link. */
+  items?: { title: string; message: string; type: NotificationType; linkTab?: ActiveTab; linkId?: string; done?: boolean }[];
 }
 
 export interface PortalDocument {

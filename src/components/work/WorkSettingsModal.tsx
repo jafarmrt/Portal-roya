@@ -2,9 +2,10 @@ import React, { useEffect, useState } from 'react';
 import toast from 'react-hot-toast';
 import { ChevronLeft, Settings2, Store } from 'lucide-react';
 import type { WorkSettings } from '../../../shared/inbox';
+import { MORNING_FROM, MORNING_UNTIL } from '../../../shared/morning';
 import { usePortal } from '../../context/PortalContext';
 import { api, errorMessage } from '../../lib/api';
-import { tabOn } from '../../lib/features';
+import { featureOn, tabOn } from '../../lib/features';
 import { toPersianDigits } from '../../lib/jalali';
 import { inputClass, labelClass, Modal, primaryButtonClass, secondaryButtonClass } from '../common/Modal';
 import { SkeletonRows } from '../common/Placeholder';
@@ -12,6 +13,8 @@ import { SkeletonRows } from '../common/Placeholder';
 /** For everyone: the morning summary (on or off, and from which hour), and what heads of units see. */
 export const WorkSettingsModal: React.FC<{ onClose: () => void }> = ({ onClose }) => {
   const { setActiveTab, appSettings } = usePortal();
+  // The hour is that of the whole morning message, with or without the summary in it.
+  const together = featureOn(appSettings, 'oneMorning');
   const [draft, setDraft] = useState<WorkSettings | null>(null);
   const [saving, setSaving] = useState(false);
   useEffect(() => {
@@ -59,22 +62,25 @@ export const WorkSettingsModal: React.FC<{ onClose: () => void }> = ({ onClose }
         <SkeletonRows rows={2} />
       ) : (
         <div className="space-y-4">
-          <p className="text-xs text-muted leading-relaxed">خلاصهٔ صبح یک اعلان در روزهای کاری است که می‌گوید چند مورد منتظر هر همکار است. به کسی که چیزی منتظرش نیست فرستاده نمی‌شود.</p>
+          <p className="text-xs text-muted leading-relaxed">خلاصهٔ صبح یک اعلان در روزهای کاری است که می‌گوید چند مورد منتظر هر همکار است. به کسی که چیزی منتظرش نیست فرستاده نمی‌شود.
+            {together && ' چون «یک پیام صبح» روشن است، یادآوری‌های روز هم با همین خلاصه در یک پیام می‌روند.'}
+          </p>
           <label className="flex items-center gap-2 text-sm font-bold text-ink cursor-pointer">
             <input type="checkbox" checked={draft.digest} onChange={(e) => setDraft({ ...draft, digest: e.target.checked })} className="w-4 h-4 accent-red-700" />
             خلاصهٔ صبح فرستاده شود
           </label>
           <div>
             <label htmlFor="digest-hour" className={labelClass}>
-              از ساعت
+              {together ? 'ساعت پیام صبح' : 'از ساعت'}
             </label>
-            <select id="digest-hour" value={draft.digestHour} disabled={!draft.digest} onChange={(e) => setDraft({ ...draft, digestHour: Number(e.target.value) })} className={inputClass}>
+            <select id="digest-hour" value={draft.digestHour} disabled={!draft.digest && !together} onChange={(e) => setDraft({ ...draft, digestHour: Number(e.target.value) })} className={inputClass}>
               {Array.from({ length: 24 }, (_, h) => (
                 <option key={h} value={h}>
                   {toPersianDigits(String(h).padStart(2, '0'))}:{toPersianDigits('00')}
                 </option>
               ))}
             </select>
+            {together && <p className="mt-1.5 text-xs text-muted leading-relaxed">یادآوری‌ها از ساعت {toPersianDigits(MORNING_FROM)} جمع می‌شوند، پس پیام زودتر از آن نمی‌رود. یادآوری بعد از ساعت {toPersianDigits(MORNING_UNTIL)} تا صبح بعد می‌ماند.</p>}
           </div>
           <div className="pt-4 border-t border-line space-y-3">
             <label className="flex items-center gap-2 text-sm font-bold text-ink cursor-pointer">

@@ -45,6 +45,7 @@ import type { BatchStatus, Delegation, HrAction, HrFormId, HrSettings, HrStatus,
 import type { DeskExtras, DeskSettings } from '../../shared/desks.js';
 import type { HomeLayouts, MyHome } from '../../shared/homeCards.js';
 import type { MenuLayout } from '../../shared/menuLayout.js';
+import type { MorningItem } from '../../shared/morning.js';
 import type { WorkSettings } from '../../shared/inbox.js';
 import type { CaseFormDef, CaseRoles, CaseSignature, CaseStatus, CaseValues } from '../../shared/hrCases.js';
 import type { ActionStatus, Approval, Attendance, FileTextSource, FileTextStatus, MeetingKind, MeetingRole, MeetingScreenState, MeetingSettings, MeetingStatus, OwnerKind, Rsvp, SeriesRecurrence } from '../../shared/meetings.js';
@@ -668,10 +669,30 @@ export const notifications = pgTable(
     type: text('type').notNull(),
     linkTab: text('link_tab'),
     linkId: text('link_id'),
+    // The reminders gathered in a morning message («یک پیام صبح»), each with its own link.
+    items: jsonb('items').$type<MorningItem[]>(),
     isRead: boolean('is_read').notNull().default(false),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [index('notifications_user_idx').on(t.userId, t.createdAt)],
+);
+
+/** Reminders that wait for the morning message of a colleague who gets one a day; they leave with it. */
+export const morningReminders = pgTable(
+  'morning_reminders',
+  {
+    id: serial('id').primaryKey(),
+    userId: text('user_id').notNull().references(() => employees.id, { onDelete: 'cascade' }),
+    title: text('title').notNull(),
+    message: text('message').notNull(),
+    type: text('type').notNull(),
+    linkTab: text('link_tab'),
+    linkId: text('link_id'),
+    // On its own it would have gone by e-mail too.
+    email: boolean('email').notNull().default(false),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index('morning_reminders_user_idx').on(t.userId)],
 );
 
 /** A phone or computer browser that shows the colleague's notifications outside the portal (Web Push). */

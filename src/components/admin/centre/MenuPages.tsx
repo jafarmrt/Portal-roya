@@ -441,7 +441,7 @@ export const WorkLinksPage: React.FC = () => {
   const show = (window: 'settings' | 'desks') => (page ? setActiveTab('work', window) : setOpen(window));
   const on = (...keys: FeatureKey[]) => page || keys.some((key) => featureOn(appSettings, key));
   const pages = [
-    ...(on('unitCard') ? [{ title: 'تنظیم «کار من»', hint: 'خلاصهٔ صبح و ساعت آن، و اینکه مدیر هر واحد چه می‌بیند', open: () => show('settings') }] : []),
+    ...(on('unitCard', 'oneMorning') ? [{ title: 'تنظیم «کار من»', hint: 'پیام صبح و ساعت آن، و اینکه مدیر هر واحد چه می‌بیند', open: () => show('settings') }] : []),
     ...(on('toolsCard', 'deskPage', 'roleHome') ? [{ title: 'میزهای نقش در منو', hint: 'قفسه‌های لیست قیمت و کاتالوگ، فرم‌ها، صفحه‌ها و سامانه‌های هر میز، و آنچه فقط یک نقش دارد', open: () => show('desks') }] : []),
   ];
   return (

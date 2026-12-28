@@ -315,6 +315,17 @@ export const FEATURES = [
     defaultState: 'off',
     intro: 'از امروز جلسه‌ها، رویدادها و دوره‌های هفتهٔ شما در صفحهٔ اول فقط در کارت «تقویم» است و کارت کارهای منتظر فقط چیزهایی را نشان می‌دهد که پاسخ شما را می‌خواهد.',
   },
+  {
+    key: 'oneMorning',
+    label: 'یک پیام صبح به‌جای چند اعلان',
+    hint: 'یادآوری‌های روز (موعد کار و یادداشت، جلسه و دورهٔ فردا، بخشنامه، درخواست‌های منتظر تأیید و مانند آن) و خلاصهٔ «کار من» در یک اعلان می‌آیند و هر سطر آن لینک خودش را دارد. یادآوری‌ای که وسط روز پیش بیاید، اگر پیام صبح هنوز خوانده نشده باشد به همان اضافه می‌شود و یادآوری عصر و شب تا صبح می‌ماند. کار تازه، پاسخ دیگران و درخواست تأیید مثل قبل همان لحظه خبر داده می‌شود. ساعتش در تنظیم «کار من» است.',
+    set: 'steps',
+    cards: [],
+    // Never hidden with the switch: what was already gathered in a message stays readable after it is switched off.
+    notificationTypes: [],
+    defaultState: 'off',
+    intro: 'از امروز به‌جای چند اعلان پشت سر هم، هر صبح یک پیام از پرتال می‌گیرید که همهٔ یادآوری‌های آن روز در آن است. روی هر سطر بزنید تا همان چیز باز شود. کار تازه و درخواست تأیید مثل قبل همان لحظه خبر داده می‌شود.',
+  },
   // The home page changes one step at a time: each switch from here on adds one thing to the dashboard everyone
   // knows and moves nothing else on it (shared/dashboard.ts, `HOME_STEPS`). All of them start switched off.
   {

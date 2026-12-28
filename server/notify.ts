@@ -5,10 +5,12 @@ import { employees, notifications } from './db/schema.js';
 import { notifyUsers } from './events.js';
 import { sendMail } from './mailer.js';
 import { pushToUsers } from './push.js';
+import { keepForMorning } from './reminders.js';
+import type { MorningItem } from '../shared/morning.js';
 import { type Audience, EVERYONE, inAudience } from '../shared/audience.js';
 import { withOrgRoles } from './audience.js';
 
-export type NotificationType = 'birthday' | 'poll' | 'announcement' | 'training' | 'calendar' | 'profile' | 'welcome' | 'document' | 'system' | 'suggestion' | 'todo' | 'kudos' | 'notice' | 'task' | 'event' | 'recognition' | 'dayStart' | 'recruitment' | 'hr' | 'meeting' | 'work' | 'sales';
+export type NotificationType = 'birthday' | 'poll' | 'announcement' | 'training' | 'calendar' | 'profile' | 'welcome' | 'document' | 'system' | 'suggestion' | 'todo' | 'kudos' | 'notice' | 'task' | 'event' | 'recognition' | 'dayStart' | 'recruitment' | 'hr' | 'meeting' | 'work' | 'sales' | 'morning';
 
 export interface NotificationInput {
   title: string;
@@ -38,40 +40,42 @@ export async function createNotifications(requested: string[], input: Notificati
   if (requested.length === 0) return;
   // People without a portal account would never read them (e.g. a birthday wish to a workshop colleague).
   const withAccount = await db
-    .select({ id: employees.id })
+    .select({ id: employees.id, role: employees.role })
     .from(employees)
     .where(and(inArray(employees.id, requested), eq(employees.hasAccount, true)));
-  const userIds = withAccount.map((r) => r.id);
+  // A reminder of the scheduler waits for the morning message of whoever gets one a day.
+  const userIds = (await keepForMorning(withAccount, input, Boolean(options.email))).map((r) => r.id);
   if (userIds.length === 0) return;
-  const created = await db
-    .insert(notifications)
-    .values(
-      userIds.map((userId) => ({
-        userId,
-        title: input.title,
-        message: input.message,
-        type: input.type,
-        linkTab: input.linkTab ?? null,
-        linkId: input.linkId ?? null,
-      })),
-    )
-    .returning({ id: notifications.id, userId: notifications.userId });
-  notifyUsers(userIds);
+  const created = await db.insert(notifications).values(userIds.map((userId) => notificationRow(userId, input))).returning({ id: notifications.id, userId: notifications.userId });
+  announce(created, input);
+  if (options.email) await mailNotification(userIds, input);
+}
+
+export const notificationRow = (userId: string, input: NotificationInput) => ({
+  userId,
+  title: input.title,
+  message: input.message,
+  type: input.type,
+  linkTab: input.linkTab ?? null,
+  linkId: input.linkId ?? null,
+});
+
+/** Tells the open pages, phones and computers about notifications that were just written. */
+export function announce(created: { id: number; userId: string }[], input: NotificationInput, items?: MorningItem[]) {
+  notifyUsers(created.map((c) => c.userId));
   // Phones and computers too; slow push services never hold up the bell. Each person's copy keeps its
   // own id, so it never replaces another notification on the device.
-  void pushToUsers(created, input);
+  void pushToUsers(created, input, items);
+}
 
-  if (options.email) {
-    const recipients = await db
-      .select({ email: employees.email })
-      .from(employees)
-      .where(inArray(employees.id, userIds));
-    const link = input.linkTab ? `${config.appUrl}/#${input.linkTab}${input.linkId ? `/${input.linkId}` : ''}` : undefined;
-    void sendMail(
-      recipients.map((r) => r.email).filter(Boolean),
-      input.title,
-      input.message,
-      link,
-    );
-  }
+/** The notification by e-mail too, with its link. */
+export async function mailNotification(userIds: string[], input: Pick<NotificationInput, 'title' | 'message' | 'linkTab' | 'linkId'>) {
+  const recipients = await db.select({ email: employees.email }).from(employees).where(inArray(employees.id, userIds));
+  const link = input.linkTab ? `${config.appUrl}/#${input.linkTab}${input.linkId ? `/${input.linkId}` : ''}` : undefined;
+  void sendMail(
+    recipients.map((r) => r.email).filter(Boolean),
+    input.title,
+    input.message,
+    link,
+  );
 }

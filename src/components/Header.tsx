@@ -32,6 +32,7 @@ import {
 } from 'lucide-react';
 import { pop } from '../lib/feedback';
 import { viewPortalAs } from '../lib/viewAs';
+import { MorningItems } from './notifications/MorningItems';
 import { plainTitle } from './notifications/notificationList';
 import { AppearanceChoices } from './common/AppearanceChoices';
 
@@ -273,6 +274,8 @@ export const Header: React.FC<HeaderProps> = ({ onToggleMobileNav, isMobileNavOp
                                     onClick={() => {
                                       markNotificationRead(notif.id);
                                       if (notif.linkTab) setActiveTab(notif.linkTab, notif.linkId);
+                                      // A morning message without the summary of «کار من» opens nothing of its own.
+                                      else if (notif.items) setActiveTab('notifications');
                                       setIsNotifOpen(false);
                                     }}
                                     className="cursor-pointer flex-1 text-right"
@@ -283,7 +286,7 @@ export const Header: React.FC<HeaderProps> = ({ onToggleMobileNav, isMobileNavOp
                                       )}
                                       <h4 className="text-xs font-bold text-ink-strong">{plainTitle(notif.title)}</h4>
                                     </div>
-                                    <p className="text-xs text-ink-soft leading-relaxed mb-1">{notif.message}</p>
+                                    {notif.message && <p className="text-xs text-ink-soft leading-relaxed mb-1">{notif.message}</p>}
                                     <span className="text-xs text-faint">{timeAgo(notif.date)}</span>
                                   </button>
                                   <button
@@ -295,6 +298,7 @@ export const Header: React.FC<HeaderProps> = ({ onToggleMobileNav, isMobileNavOp
                                     <Trash2 className="w-3.5 h-3.5" />
                                   </button>
                                 </div>
+                                {notif.items && <MorningItems notification={notif} onOpen={() => setIsNotifOpen(false)} />}
                               </div>
                             ))
                           )}
