@@ -11,12 +11,14 @@ import { primaryButtonClass, secondaryButtonClass } from '../common/Modal';
 import { PageHeader } from '../common/PageHeader';
 import { EmptyState, SkeletonRows } from '../common/Placeholder';
 import { DesksModal } from './DesksModal';
+import { DeskView } from './DeskView';
 import { DuePill, InboxRow, RowFrame } from './InboxRow';
 import { TONES } from './tones';
 import { UnitView } from './UnitView';
 import { WorkSettingsModal } from './WorkSettingsModal';
 
 const VIEWS = [
+  { id: 'desk', label: 'میز من' },
   { id: 'waiting', label: 'منتظر من' },
   { id: 'given', label: 'سپرده‌های من' },
   { id: 'requests', label: 'درخواست‌های من' },
@@ -74,16 +76,16 @@ const RequestList: React.FC<{ items: RequestItem[] }> = ({ items }) => (
   </ul>
 );
 
-/** «کار من»: everything that waits on this person, what they gave to others, and where their own requests are. */
+/** «کار من»: with «میز من» on, the person's desk first; then everything that waits on this person, what they gave to others, and where their own requests are. */
 export const WorkPage: React.FC = () => {
-  const { focusId, setActiveTab, can, appSettings } = usePortal();
+  const { focusId, setActiveTab, can, appSettings, featureOn } = usePortal();
   const inbox = useInbox();
   const offered = useModules();
   const [part, setPart] = useState<ModuleId | 'standing' | null>(null);
   // «واحد من» is only for whoever heads a unit; its address may name one of several: #work/unit:فروش.
-  const views = VIEWS.filter((v) => v.id !== 'unit' || (inbox?.units.length ?? 0) > 0);
+  const views = VIEWS.filter((v) => (v.id === 'desk' ? featureOn('myDesk') : v.id !== 'unit' || (inbox?.units.length ?? 0) > 0));
   const asked = focusId?.split(':')[0];
-  const view: View = views.some((v) => v.id === asked) ? (asked as View) : 'waiting';
+  const view: View = views.some((v) => v.id === asked) ? (asked as View) : views[0].id;
   const waiting = useMemo(() => inbox?.waiting ?? [], [inbox]);
   const parts = useMemo(() => {
     const counts = new Map<ModuleId, number>();
@@ -96,13 +98,13 @@ export const WorkPage: React.FC = () => {
   // A chosen part whose last row was answered falls back to the whole list.
   const chosen = part === 'standing' ? (standing ? part : null) : part && parts.some(([id]) => id === part) ? part : null;
   const shown = chosen === 'standing' ? waiting.filter((i) => i.standingFor) : chosen ? waiting.filter((i) => i.module === chosen) : waiting;
-  const counts: Record<View, number> = { waiting: inbox.count, given: inbox.given.length, requests: inbox.requests.length, unit: 0 };
+  const counts: Record<View, number> = { desk: 0, waiting: inbox.count, given: inbox.given.length, requests: inbox.requests.length, unit: 0 };
   const settings = can('settings.manage');
 
   return (
     <div className="space-y-5">
-      <PageHeader icon={<ListChecks />} title="کار من" description="هر چیزی که منتظر پاسخ شماست، از همهٔ بخش‌های پرتال، در یک فهرست.">
-        {featureInPreview(appSettings, 'myWork') && <span className="self-center px-2 py-0.5 text-xs font-bold bg-violet-100 text-violet-800 rounded-full">پیش‌نمایش</span>}
+      <PageHeader icon={<ListChecks />} title="کار من" description={view === 'desk' ? 'کارهای شما، برنامهٔ امروز و فردا و ابزارهای نقشتان، یک‌جا.' : 'هر چیزی که منتظر پاسخ شماست، از همهٔ بخش‌های پرتال، در یک فهرست.'}>
+        {(featureInPreview(appSettings, 'myWork') || featureInPreview(appSettings, 'myDesk')) && <span className="self-center px-2 py-0.5 text-xs font-bold bg-violet-100 text-violet-800 rounded-full">پیش‌نمایش</span>}
         {offered('tasks') && (
           <button type="button" onClick={() => setActiveTab('tasks')} className={secondaryButtonClass}>
             <Send className="w-4 h-4" /> سپردن کار
@@ -127,9 +129,9 @@ export const WorkPage: React.FC = () => {
             type="button"
             role="tab"
             aria-selected={view === v.id}
-            // On a narrow phone the four do not fit; the open one is brought into sight.
+            // On a narrow phone they do not all fit; the open one is brought into sight.
             ref={view === v.id ? (el) => el?.scrollIntoView({ block: 'nearest', inline: 'nearest' }) : undefined}
-            onClick={() => setActiveTab('work', v.id === 'waiting' ? undefined : v.id)}
+            onClick={() => setActiveTab('work', v.id === views[0].id ? undefined : v.id)}
             className={`flex-1 sm:flex-none shrink-0 inline-flex items-center justify-center gap-1.5 sm:gap-2 px-2.5 sm:px-4 min-h-11 rounded-2xl text-xs sm:text-sm font-bold whitespace-nowrap border transition-colors ${
               view === v.id ? 'bg-action text-white border-action' : 'bg-white text-ink-soft border-line hover:border-line-strong'
             }`}
@@ -152,7 +154,9 @@ export const WorkPage: React.FC = () => {
         </div>
       )}
 
-      {!inbox.loaded ? (
+      {view === 'desk' ? (
+        <DeskView />
+      ) : !inbox.loaded ? (
         <SkeletonRows rows={4} tall />
       ) : view === 'unit' ? (
         <UnitView units={inbox.units} asked={focusId?.slice('unit:'.length) ?? ''} />

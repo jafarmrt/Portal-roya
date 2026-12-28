@@ -412,6 +412,8 @@ export const Navigation: React.FC<NavigationProps> = ({ isMobileNavOpen, onClose
   for (const id of ['work', 'desk', 'sales', 'followups'] as const) {
     if (offered(id)) items.set(id, shown([{ id, label: moduleInfo(id).label, icon: <ModuleIcon id={id} /> }])[0]);
   }
+  // «کار من» comes into this menu with «میز من», right after the dashboard.
+  const workItem = [items.get('work')].filter((i) => i !== undefined);
   const named = ({ page, name }: MenuPageEntry): NavItem => ({ ...items.get(page)!, ...(name ? { label: name, barLabel: undefined, compact: false } : {}) });
   const published = appSettings?.menu ? shownMenu(appSettings.menu, (id) => items.has(id)) : null;
   const publishedEntries: NavEntry[] = (published ?? []).flatMap((e): NavEntry[] => (isGroup(e) ? [{ kind: 'group', id: e.group, label: e.name, icon: groupIcon(e.group, e.pages[0]?.page), sections: [{ items: e.pages.map(named) }] }] : [{ kind: 'item', item: named(e) }]));
@@ -419,6 +421,7 @@ export const Navigation: React.FC<NavigationProps> = ({ isMobileNavOpen, onClose
   const managed = lastEntry && isGroup(lastEntry) && lastEntry.group === MANAGE_GROUP ? 1 : 0;
   const desktopEntries: NavEntry[] = published ? publishedEntries.slice(0, publishedEntries.length - managed) : [
     { kind: 'item', item: dashboard },
+    ...workItem.map((item): NavEntry => ({ kind: 'item', item })),
     ...shown(eventFirst ? eventItem : []).map((item): NavEntry => ({ kind: 'item', item })),
     { kind: 'item', item: newsItem },
     ...shown([pollsItem]).map((item): NavEntry => ({ kind: 'item', item })),
@@ -461,7 +464,7 @@ export const Navigation: React.FC<NavigationProps> = ({ isMobileNavOpen, onClose
 
   // The phone drawer has room for everything, with management pages under their own heading.
   const mobileSections: { title?: string; items: NavItem[] }[] = published ? drawerSections(published.map((e) => (isGroup(e) ? { title: e.name, items: e.pages.map(named) } : { items: [named(e)] })), systems) : [
-    { items: shown([dashboard, ...(eventFirst ? eventItem : []), systems, newsItem, pollsItem, documents, guides, ...colleagueItems, training, calendar, ...hrItem, ...todosItem, ...tasksItem, ...meetingsItem, ...thanksItem, ...suggestions, ...(eventFirst ? [] : eventItem)]) },
+    { items: shown([dashboard, ...workItem, ...(eventFirst ? eventItem : []), systems, newsItem, pollsItem, documents, guides, ...colleagueItems, training, calendar, ...hrItem, ...todosItem, ...tasksItem, ...meetingsItem, ...thanksItem, ...suggestions, ...(eventFirst ? [] : eventItem)]) },
     ...(adminItems.length > 0 ? [{ title: 'مدیریت', items: adminItems }] : []),
   ];
 

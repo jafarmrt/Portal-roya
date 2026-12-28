@@ -81,7 +81,9 @@ export function partsOf(group: MenuGroup): { label: string | null; items: MenuIt
 }
 
 export function useMenu(): { groups: MenuGroup[]; count: number; open: (item: MenuItem) => void } {
-  const { isGuest, currentUser, can, appSettings, news, todos, specialEvent, setActiveTab } = usePortal();
+  const { isGuest, currentUser, can, appSettings, news, todos, specialEvent, setActiveTab, featureOn } = usePortal();
+  // The page «کار من» then opens on «میز من», so nothing else in the menu has that name.
+  const deskOn = featureOn('myDesk');
   const offered = useModules();
   const inbox = useInbox();
   const count = inbox?.count ?? 0;
@@ -118,7 +120,7 @@ export function useMenu(): { groups: MenuGroup[]; count: number; open: (item: Me
       return {
         key: id,
         id,
-        label: id === 'event' && event ? event.title : onDesk || (info.menuLabel ?? info.label),
+        label: id === 'event' && event ? event.title : onDesk || (id === 'work' && deskOn ? 'میز من و کارها' : (info.menuLabel ?? info.label)),
         hint: info.hint,
         icon: createElement(ModuleIcon, { id }),
         ...(id === 'work' && count > 0 ? { count } : {}),
@@ -148,7 +150,7 @@ export function useMenu(): { groups: MenuGroup[]; count: number; open: (item: Me
     const deskGroup = (name: string, items: MenuItem[], hasDesk: boolean): MenuGroup => {
       const plain = name === MENU_GROUPS.find((g) => g.id === DESK_GROUP)?.label;
       const only = plain && items.length === 1 ? items[0] : null;
-      return { id: DESK_GROUP, label: only?.label ?? (plain && hasDesk && desks.length === 1 ? `میز ${deskLabel(desks[0])}` : name), icon: only?.icon ?? groupIcon(DESK_GROUP), items };
+      return { id: DESK_GROUP, label: only?.label ?? (plain && hasDesk && desks.length === 1 ? `میز ${deskLabel(desks[0])}` : plain && deskOn ? 'ابزار میز' : name), icon: only?.icon ?? groupIcon(DESK_GROUP), items };
     };
     if (layout) {
       // The menu published in «منوساز»: its order, names and groups. The links of a desk still come with the person's roles.
@@ -176,7 +178,7 @@ export function useMenu(): { groups: MenuGroup[]; count: number; open: (item: Me
       if (isGuest && g.id === 'org') items = [...items, ...pages('work'), itemOf('systems')];
       return { id: g.id, label: g.label, icon: g.id === 'home' ? createElement(House, { className: 'w-4 h-4' }) : groupIcon(g.id), items };
     }).filter((g) => g.items.length > 0);
-  }, [appSettings, offered, isGuest, count, event, unreadNews, dueNotes, lateMeetings, sealed, suggestions, reports, roles, links, shelves]);
+  }, [appSettings, offered, isGuest, count, event, unreadNews, dueNotes, lateMeetings, sealed, suggestions, reports, roles, links, shelves, deskOn]);
   const open = (item: MenuItem) => {
     if (item.href) window.open(item.href, '_blank', 'noopener,noreferrer');
     else setActiveTab(item.id, item.focus);

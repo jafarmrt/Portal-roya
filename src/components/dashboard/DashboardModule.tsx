@@ -17,6 +17,7 @@ import { dashboardOrder, DASHBOARD_LAYOUT, type DashboardCardKey, HOME_STEPS, ty
 import { MobileFold } from './MobileFold';
 import { MyTasksCard } from './MyTasksCard';
 import { InboxCard } from '../work/InboxCard';
+import { TodayWorkCard } from '../work/TodayWorkCard';
 import { PinnedPages } from './PinnedPages';
 import { MyPostsCard } from '../recruitment/MyPostsCard';
 import { MyOnboardingCard } from '../recruitment/MyOnboardingCard';
@@ -86,7 +87,7 @@ const CommonHome: React.FC = () => {
   const arrangeable = DASHBOARD_LAYOUT.map((c) => c.id).filter((id) => {
     if (id === 'news') return true;
     if (isHomeStepCard(id)) return steps.includes(id);
-    return on(id) && !(id === 'mood' && dayStart);
+    return on(id) && !(id === 'mood' && dayStart) && !(id === 'myTasks' && featureOn('myDesk'));
   });
 
   const activePoll = polls.find(p => p.isActive && (isGuest || p.forMe) && !p.hasVoted);
@@ -97,6 +98,9 @@ const CommonHome: React.FC = () => {
   // «هر برنامه یک جا»: what this person attends stands in the calendar alone, while that card is there.
   const once = Boolean(currentUser) && featureOn('homeOnce') && on('calendar');
   const upcomingTraining = [...trainings].filter(t => t.date >= today && !(once && t.myStatus)).sort((a, b) => a.date.localeCompare(b.date))[0];
+  // «کار امروز من» takes the place of the list of what waits, whatever the switch of that card says.
+  const deskOn = Boolean(currentUser) && featureOn('myDesk');
+  const showWaiting = on('myTasks') && !isGuest && !deskOn;
   const waiting = inboxOn || featureOn('waitingCard') ? <InboxCard answers={featureOn('waitingCard')} programme={!once} /> : <MyTasksCard programme={!once} />;
 
   // On phones the cards are one column; from lg the cards across the top come first, then the two
@@ -108,7 +112,7 @@ const CommonHome: React.FC = () => {
     ...(on('systems') && { systems: (span) => <QuickSystemsWidget span={span} /> }),
     ...(on('anniversary') && mine && { anniversary: () => <MyCelebrationCard /> }),
     ...(mine && { firstWeek: () => <FirstWeekCard />, onboarding: () => <MyOnboardingCard />, hr: () => <HrDashboardCard />, posts: () => <MyPostsCard />, profile: () => <ProfileNudge /> }),
-    ...(on('myTasks') && mine && { myTasks: () => waiting }),
+    ...(showWaiting && { myTasks: () => waiting }),
     news: (span) => <LatestNews news={latestNews} allRead={pendingAcks.length > 0} span={span} />,
     ...(on('todos') && mine && { todos: () => <PersonalTodosCard /> }),
     ...Object.fromEntries(steps.map((id) => [id, () => <StepCard id={id} />])),
@@ -146,6 +150,13 @@ const CommonHome: React.FC = () => {
     <div className="flex flex-col gap-6 [&>*:empty]:hidden">
       {/* Greeting for the time of day, today's date and one line about the person's day */}
       <WelcomeHero canArrange={canArrange} onArrange={() => setArranging(true)} mood={on('mood') && !isGuest && dayStart} />
+
+      {/* What waits on this person in one line, and the way to «میز من»; nobody can hide it */}
+      {deskOn && (
+        <div className="order-1">
+          <TodayWorkCard />
+        </div>
+      )}
 
       {/* The pages this person goes to most, one tap away */}
       {inboxOn && (
@@ -201,7 +212,7 @@ const CommonHome: React.FC = () => {
         </div>
       )}
 
-      {!on('myTasks') && pendingAcks.length > 0 && (
+      {!on('myTasks') && !deskOn && pendingAcks.length > 0 && (
         <section className="order-2 bg-amber-50 border border-amber-300 rounded-3xl p-5 sm:p-6 space-y-3" aria-labelledby="pending-acks-title">
           <div className="flex items-center gap-2">
             <AlertTriangle className="w-5 h-5 text-amber-700" />
@@ -285,7 +296,7 @@ const CommonHome: React.FC = () => {
             </div>
           )}
 
-          {on('myTasks') && !isGuest && (
+          {showWaiting && (
             <div style={place('myTasks')}>
               {waiting}
             </div>

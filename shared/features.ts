@@ -466,6 +466,17 @@ export const FEATURES = [
     intro: 'از امروز پیگیری‌های عقب‌افتاده و امروز شما از CRM روی داشبورد هم هست.',
   },
   {
+    // One switch for the two: the card on the first page only leads to the desk, and means nothing without it.
+    key: 'myDesk',
+    label: '«میز من» و کارت «کار امروز من»',
+    hint: 'برگهٔ «میز من» در اول صفحهٔ «کار من» کارهای هر همکار را یک‌جا دارد: منتظر من با دکمهٔ پاسخ، امروز و فردا، یادداشت‌ها، درخواست‌های اداری و کارت‌های نقش او. در صفحهٔ اول، کارت کوتاه «کار امروز من» جای «منتظر اقدام شما» را می‌گیرد و با یک لمس به آن می‌رود؛ کسی نمی‌تواند پنهانش کند. بقیهٔ کارت‌های صفحهٔ اول می‌مانند. اگر «منوی تازه و «کار من»» خاموش باشد هم کار می‌کند و منو همان منوی قبلی است.',
+    set: 'home',
+    cards: [],
+    notificationTypes: [],
+    defaultState: 'off',
+    intro: 'از امروز کارت «کار امروز من» بالای صفحهٔ اول می‌گوید چند کار منتظر شماست و کدام فوری‌تر است. با «برو به میز من» همهٔ کارها، برنامهٔ امروز و فردا، یادداشت‌ها و ابزارهای نقش خود را یک‌جا می‌بینید و همان‌جا پاسخ می‌دهید.',
+  },
+  {
     // Where the cards stand and how wide they are (shared/dashboardGrid.ts); which cards there are is not its business.
     key: 'cardSizes',
     label: 'اندازه و چینش کارت‌ها',
@@ -509,8 +520,8 @@ export const isFeatureKey = (value: string): value is FeatureKey => FEATURES.som
 
 export const featureInfo = (key: FeatureKey): FeatureInfo => FEATURES.find((f) => f.key === key)!;
 
-/** The home cards that read «کار من», with or without its page and the new menu. */
-export const INBOX_CARDS = ['waitingCard', 'unitCard'] as const satisfies readonly FeatureKey[];
+/** The steps of the home page that read «کار من», with or without the new menu. */
+export const INBOX_CARDS = ['waitingCard', 'unitCard', 'myDesk'] as const satisfies readonly FeatureKey[];
 
 /** Whether its switch stands on «صفحهٔ اول» of the settings: it changes the first page, and nothing else. */
 export const isOfHomePage = (key: FeatureKey) => key === 'homeOnce' || (isHomeStep(key) && key !== 'deskPage');

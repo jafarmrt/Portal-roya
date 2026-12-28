@@ -83,7 +83,7 @@ export function publicSettings(row: typeof settings.$inferSelect, viewer: Sessio
       featureNews.push({ key, badge: launch.badge, card });
     }
   }
-  const holdsDesk = Boolean(viewer && (features.myWork || features.roleHome || features.toolsCard || features.deskPage));
+  const holdsDesk = Boolean(viewer && (features.myWork || features.roleHome || features.toolsCard || features.deskPage || features.myDesk));
   // Guests cannot switch the effect off, but can stop it each time it plays.
   return {
     id: row.id,
@@ -121,7 +121,7 @@ export function publicSettings(row: typeof settings.$inferSelect, viewer: Sessio
     // The menu an administrator published, without what is hidden in it; null = the built-in one.
     menu: row.menu && { entries: shownMenu(cleanLayout(row.menu), () => true, () => true) },
     // Whether a unit's head sees the tasks handed to their colleagues («واحد من»): written where tasks are handed out.
-    unitSeesTasks: Boolean(viewer) && (['myWork', 'unitCard'] as const).some((key) => featureState(config, key) !== 'off') && unitSeesTasks(workSettings(row.myWork)),
+    unitSeesTasks: Boolean(viewer) && (['myWork', 'unitCard', 'myDesk'] as const).some((key) => featureState(config, key) !== 'off') && unitSeesTasks(workSettings(row.myWork)),
     // The morning reminder of «شروع روز», for those who see it and asked for it.
     dayStartReminder: Boolean(viewer?.dayStartReminder && features.dayStart && features.mood),
     // The steps of «هفتهٔ اول من» this colleague ticked.
@@ -594,6 +594,7 @@ const FEATURE_RESOURCES: Record<FeatureKey, ResourceName[]> = {
   unitTargetCard: [],
   yearPathCard: [],
   followUpsCard: [],
+  myDesk: [],
   cardSizes: [],
   roleHome: [],
   salesTarget: ['notifications'],

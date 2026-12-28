@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { pool } from '../server/db/index';
-import { allLayouts, changedLayouts, cleanCards, DEFAULT_FIXED, DEFAULT_LAYOUTS, EMPTY_HOME, EVERYONE, HOME_CARDS, homeCard, type HomeCardId, homeOf, homeRows, LAYOUT_OWNERS, myHomeFrom, type MyHome, reorder, roleCards } from '../shared/homeCards';
+import { allLayouts, changedLayouts, cleanCards, DESK_CARDS, deskCards, DEFAULT_FIXED, DEFAULT_LAYOUTS, EMPTY_HOME, EVERYONE, HOME_CARDS, homeCard, type HomeCardId, homeOf, homeRows, LAYOUT_OWNERS, myHomeFrom, type MyHome, reorder, roleCards } from '../shared/homeCards';
 import { BUILT_IN_ORG_ROLES } from '../shared/org';
 import { createEmployee, resetDatabase, setupAdmin } from './helpers';
 
@@ -30,6 +30,20 @@ describe('the card library of the home pages', () => {
     const layouts = { 'role:sales-project': cleanCards(['myTasks', 'today', 'calendar']) };
     expect(choose({ layouts }).shown).toEqual(['myTasks', 'today', 'calendar']);
     expect(choose({ layouts, roles: [{ roleId: 'sales-retail', desk: 'sales' }] }).shown).toEqual(DEFAULT_LAYOUTS.sales);
+  });
+
+  it('makes «میز من» of work alone: the same start for everyone, then the cards of the roles', () => {
+    const cards = deskCards({ roles: seller, offered: () => true });
+    expect(cards.slice(0, 5)).toEqual(['myTasks', 'today', 'firstWeek', 'onboarding', 'todos']);
+    expect(cards.slice(5, 9)).toEqual(['tools', 'salesTarget', 'followUps', 'yearPath']);
+    expect(new Set(cards).size).toBe(cards.length);
+    expect(cards.every((id) => homeCard(id).band === 'work')).toBe(true);
+    expect(cards).not.toContain('calendar');
+    // Whoever heads a unit or has a target has its card, whatever their role; the year of the company is for the desks that hold it.
+    const others = deskCards({ roles: [], offered: () => true });
+    expect(others).toEqual(expect.arrayContaining([...DESK_CARDS, 'unit', 'salesTarget', 'followUps', 'hr']));
+    expect(others).not.toContain('yearPath');
+    expect(deskCards({ roles: seller, offered: (id) => id !== 'todos' })).not.toContain('todos');
   });
 
   it('brings the cards of a second role after those of the main one', () => {
