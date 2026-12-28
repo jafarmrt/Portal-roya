@@ -11,7 +11,7 @@ import { JALALI_MONTHS, JALALI_WEEKDAYS } from '../../data/holidays';
 import { dayOccasions, formatHijri, GREGORIAN_MONTHS, gregorianDate, HIJRI_MONTHS, hijriDate, holidayKey, occasionsFor } from '../../lib/occasions';
 import { EventDetailsModal } from './EventDetailsModal';
 import { EventFormModal } from './EventFormModal';
-import { byTime, jalaliKey, timeRange, TypeIcon, TYPE_LABELS, typeChipClass } from './eventText';
+import { byTime, dateRange, isOn, jalaliKey, timeRange, TypeIcon, TYPE_LABELS, typeChipClass } from './eventText';
 import { WeekAgenda } from './WeekAgenda';
 
 type View = 'month' | 'week';
@@ -125,7 +125,7 @@ export const CalendarModule: React.FC = () => {
   }, [currentYear, currentMonth, daysInMonth, customHolidays]);
 
   const getDayEvents = (year: number, month: number, day: number) =>
-    calendarEvents.filter((e) => e.date === jalaliKey(year, month, day)).sort(byTime);
+    calendarEvents.filter((e) => isOn(e, jalaliKey(year, month, day))).sort(byTime);
 
   const getDayBirthdays = (month: number, day: number) => {
     const dateFormatted = `${String(month + 1).padStart(2, '0')}/${String(day).padStart(2, '0')}`;
@@ -135,7 +135,7 @@ export const CalendarModule: React.FC = () => {
   const isToday = (year: number, month: number, day: number) => today === jalaliKey(year, month, day);
 
   const upcomingEvents = useMemo(
-    () => calendarEvents.filter((e) => e.date >= today).sort((a, b) => a.date.localeCompare(b.date)).slice(0, 6),
+    () => calendarEvents.filter((e) => (e.endDate ?? e.date) >= today).sort((a, b) => a.date.localeCompare(b.date)).slice(0, 6),
     [calendarEvents, today],
   );
 
@@ -421,7 +421,7 @@ export const CalendarModule: React.FC = () => {
                         <span className={`text-xs font-bold px-2 py-0.5 rounded-full ${typeChipClass(e.type)} flex items-center gap-1`}>
                           <TypeIcon type={e.type} className="w-3 h-3" /> {TYPE_LABELS[e.type]}
                         </span>
-                        <span className="text-xs font-bold text-muted group-hover:text-brand transition-colors">{formatDate(e.date)}</span>
+                        <span className="text-xs font-bold text-muted group-hover:text-brand transition-colors">{dateRange(e)}</span>
                       </span>
                       <span className="block text-xs font-bold text-ink leading-tight truncate">{e.title}</span>
                       {(e.time || waiting) && (

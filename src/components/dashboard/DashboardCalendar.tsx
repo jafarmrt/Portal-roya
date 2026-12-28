@@ -7,7 +7,7 @@ import { JALALI_MONTHS } from '../../data/holidays';
 import { dayOccasions } from '../../lib/occasions';
 import { Modal, secondaryButtonClass } from '../common/Modal';
 import { formatDate, toPersianDigits } from '../../lib/jalali';
-import { byTime, TypeIcon } from '../calendar/eventText';
+import { byTime, isOn, TypeIcon } from '../calendar/eventText';
 import { WeekAgenda } from '../calendar/WeekAgenda';
 import { TodoFormModal } from '../todos/TodoFormModal';
 
@@ -57,7 +57,7 @@ export const DashboardCalendar: React.FC<{ short?: boolean }> = ({ short }) => {
 
   const getEventForDay = (day: number) => {
     const date = `${currentYear}/${String(currentMonth + 1).padStart(2, '0')}/${String(day).padStart(2, '0')}`;
-    return calendarEvents.filter((e) => e.date === date).sort(byTime)[0];
+    return calendarEvents.filter((e) => isOn(e, date)).sort(byTime)[0];
   };
 
   const getDayHoliday = (year: number, month: number, day: number) => dayOccasions(customHolidays, year, month + 1, day);

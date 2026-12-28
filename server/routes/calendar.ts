@@ -15,6 +15,7 @@ import { hiddenFeatures } from '../features.js';
 import { HttpError, currentUser, newId, parse, route, viewerOf } from '../http.js';
 import { eventToIcs } from '../ics.js';
 import { calendarMeetingsFor } from '../meetings.js';
+import { calendarTripsFor } from '../missions.js';
 import { audienceIdsFor, createNotifications } from '../notify.js';
 import { fullName } from '../serializers.js';
 import { jalaliDate, optionalText, requiredText, timeOfDay } from '../validation.js';
@@ -99,7 +100,9 @@ calendarRouter.get(
     const events = await serializeEvents(trainingHidden ? rows.filter((e) => !e.trainingId) : rows, viewer);
     // «صورت‌جلسات»: the person's own meetings sit on their calendar too.
     const own = viewer && !hidden.has('meetings') ? await calendarMeetingsFor(viewer.id) : [];
-    res.json([...events, ...own].sort((a, b) => a.date.localeCompare(b.date)));
+    // Approved missions, for the traveller and their manager.
+    const trips = viewer && !hidden.has('hrServices') && !hidden.has('missionCalendar') ? await calendarTripsFor(viewer.id) : [];
+    res.json([...events, ...own, ...trips].sort((a, b) => a.date.localeCompare(b.date)));
   }),
 );
 
