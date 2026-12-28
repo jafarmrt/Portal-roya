@@ -34,9 +34,9 @@ function useWeek() {
 
 /**
  * «منتظر من» on the dashboard: the top of «کار من» with its own number, and the week's programme under it;
- * with `answers` each row has the button of its first answer.
+ * with `answers` each row has the button of its first answer, and without `programme` the week is left to the calendar.
  */
-export const InboxCard: React.FC<{ answers?: boolean }> = ({ answers = false }) => {
+export const InboxCard: React.FC<{ answers?: boolean; programme?: boolean }> = ({ answers = false, programme = true }) => {
   const { setActiveTab, appSettings } = usePortal();
   const inbox = useInbox('waitingCard');
   // Without the page «کار من» the whole list opens here.
@@ -90,7 +90,7 @@ export const InboxCard: React.FC<{ answers?: boolean }> = ({ answers = false }) 
         </ul>
       )}
 
-      {week.length > 0 && (
+      {programme && week.length > 0 && (
         <div className="pt-2 border-t border-line">
           <h3 className="text-xs font-bold text-muted">این هفته</h3>
           <ul className="-mx-1.5">

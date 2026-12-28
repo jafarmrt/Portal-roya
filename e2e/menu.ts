@@ -9,7 +9,7 @@ export async function openFromWork(page: Page, title: string) {
 export const workRow = (page: Page, title: string) => page.getByRole('main').getByRole('listitem').filter({ has: page.getByRole('button', { name: title, exact: true }) });
 
 /** The portal as it is for someone these parts are switched on or off for, whatever the other tests do meanwhile. */
-async function withParts(page: Page, { off = [], on = [] }: { off?: string[]; on?: string[] }) {
+export async function withParts(page: Page, { off = [], on = [] }: { off?: string[]; on?: string[] }) {
   await page.route('**/api/settings', async (route) => {
     if (route.request().method() !== 'GET') return route.fallback();
     try {

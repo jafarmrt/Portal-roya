@@ -304,6 +304,17 @@ export const FEATURES = [
     intro:
       'از امروز پیگیری‌هایی که در CRM برای خودتان ثبت کرده‌اید در پرتال هم دیده می‌شود: عقب‌افتاده‌ها، کارهای امروز و سرنخ‌های تازه. برای تغییر یا بستن هر کدام مثل قبل از خود CRM استفاده کنید. مدیرتان فقط تعداد پیگیری‌ها را می‌بیند.',
   },
+  // The changes that keep one thing in one place, each on its own («اصلاحات تازه، یکی‌یکی»). They start switched off.
+  {
+    key: 'homeOnce',
+    label: 'هر برنامه یک جا در صفحهٔ اول',
+    hint: 'جلسه، رویداد و دورهٔ هفتهٔ همکار فقط در کارت «تقویم» می‌آید. کارت کارهای منتظر فقط چیزی را نشان می‌دهد که پاسخ می‌خواهد و بخش «این هفته» را ندارد. کارت دورهٔ پیش‌رو هم دوره‌ای را که همکار در آن ثبت‌نام کرده است تکرار نمی‌کند. روی گوشی، کارت تقویم از اول باز است. اگر کارت تقویم خاموش باشد، «این هفته» سر جایش می‌ماند.',
+    set: 'steps',
+    cards: [],
+    notificationTypes: [],
+    defaultState: 'off',
+    intro: 'از امروز جلسه‌ها، رویدادها و دوره‌های هفتهٔ شما در صفحهٔ اول فقط در کارت «تقویم» است و کارت کارهای منتظر فقط چیزهایی را نشان می‌دهد که پاسخ شما را می‌خواهد.',
+  },
   // The home page changes one step at a time: each switch from here on adds one thing to the dashboard everyone
   // knows and moves nothing else on it (shared/dashboard.ts, `HOME_STEPS`). All of them start switched off.
   {

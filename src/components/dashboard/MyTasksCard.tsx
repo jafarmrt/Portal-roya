@@ -31,9 +31,9 @@ const SHOWN = 5;
  * What this person still has to do or attend: circulars and mandatory documents to acknowledge,
  * documents of theirs due for review, polls to answer, events asking whether they will attend, recent
  * courses to give feedback on, questions about their news items, and their trainings and events in the
- * coming seven days. Opens the side column of the dashboard, one line per task.
+ * coming seven days (left to the calendar without `programme`). Opens the side column of the dashboard, one line per task.
  */
-export const MyTasksCard: React.FC = () => {
+export const MyTasksCard: React.FC<{ programme?: boolean }> = ({ programme = true }) => {
   const { currentUser, news, polls, trainings, calendarEvents, documents, guides, can, setActiveTab, appSettings, isLoaded } = usePortal();
   const [questions, setQuestions] = useState<PendingNewsQuestion[]>([]);
   const [showAll, setShowAll] = useState(false);
@@ -156,7 +156,7 @@ export const MyTasksCard: React.FC = () => {
       });
       continue;
     }
-    if (!t.myStatus || !inWeek(t.date)) continue;
+    if (!programme || !t.myStatus || !inWeek(t.date)) continue;
     tasks.push({
       key: `training-${t.id}`,
       icon: <GraduationCap className="w-4 h-4 text-brand-strong" />,
@@ -183,7 +183,7 @@ export const MyTasksCard: React.FC = () => {
       });
       continue;
     }
-    if (!WEEK_EVENT_TYPES.has(e.type) || !inWeek(e.date) || e.myRsvp === false) continue;
+    if (!programme || !WEEK_EVENT_TYPES.has(e.type) || !inWeek(e.date) || e.myRsvp === false) continue;
     tasks.push({
       key: `event-${e.id}`,
       icon: <CalendarDays className="w-4 h-4 text-sky-700" />,

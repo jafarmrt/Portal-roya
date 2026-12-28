@@ -564,6 +564,7 @@ const FEATURE_RESOURCES: Record<FeatureKey, ResourceName[]> = {
   dayStart: [],
   todos: ['todos', 'notifications'],
   myWork: ['notifications'],
+  homeOnce: [],
   waitingCard: [],
   todayCard: [],
   toolsCard: [],

@@ -1,6 +1,6 @@
 import { expect, test, type Browser, type Page } from '@playwright/test';
 import moment from 'moment-jalaali';
-import { endOldMenu, withSteps } from './menu';
+import { endOldMenu, withParts, withSteps } from './menu';
 
 // The dashboard for everyone changes one step at a time: each switch adds its own card, or its own buttons, and
 // leaves every other card where it was.
@@ -85,6 +85,56 @@ test('the waiting card stays what it was and gets the button of the first answer
   await card.getByRole('button', { name: 'خواندم: بخشنامهٔ ایمنی' }).click();
   await expect(card.getByText('بخشنامهٔ ایمنی')).toHaveCount(0);
   await endOldMenu(page);
+  await context.close();
+  await admin.close();
+});
+
+test('with «هر برنامه یک جا» the week stands in the calendar alone, and the lists keep what needs an answer', async ({ browser }) => {
+  const { id, admin, context } = await colleague(browser, 'steps.once', 'finance-expert');
+  const event = async (title: string, rsvp: boolean) =>
+    expect((await admin.request.post('/api/calendar_events', { data: { title, date: today, time: '11:00', type: 'meeting', notify: false, rsvp, targetUserIds: [id] } })).ok()).toBe(true);
+  await event('جلسهٔ گام یک‌جا', false);
+  await event('هم‌اندیشی گام یک‌جا', true);
+  // The nearest course of all, so it is the one the course card would show.
+  const course = await admin.request.post('/api/trainings', {
+    data: { title: 'دورهٔ گام یک‌جا', instructor: 'مدرس', date: today, time: '08:00', duration: '', location: '', capacity: 5, description: 'شرح', category: 'مهارتی' },
+  });
+  expect(course.ok(), await course.text()).toBe(true);
+  expect((await context.request.post(`/api/trainings/${(await course.json()).id}/enroll`)).ok()).toBe(true);
+
+  const main = (page: Page) => page.getByRole('main');
+  for (const on of [false, true]) {
+    const page = await dashboard(context, 'waitingCard', ...(on ? ['homeOnce'] : []));
+    const waiting = page.getByRole('region', { name: 'منتظر من' });
+    // It asks for an answer, so it waits here either way.
+    await expect(waiting.getByRole('button', { name: /^هم‌اندیشی گام یک‌جا/ }).first()).toBeVisible();
+    await expect(waiting.getByRole('heading', { name: 'این هفته' })).toHaveCount(on ? 0 : 1);
+    await expect(main(page).getByText('جلسهٔ گام یک‌جا', { exact: true })).toHaveCount(on ? 1 : 2);
+    await expect(main(page).getByRole('heading', { name: 'دورهٔ گام یک‌جا' })).toHaveCount(on ? 0 : 1);
+    await expect(main(page).getByRole('list', { name: 'برنامهٔ روزهای پیش رو' }).getByText('جلسهٔ گام یک‌جا')).toBeVisible();
+    await endOldMenu(page);
+    await page.close();
+  }
+
+  // The older list, without «کار من» and without buttons.
+  const old = await context.newPage();
+  await withParts(old, { off: ['roleHome', 'deskPage', 'myWork'], on: ['homeOnce'] });
+  await old.goto('/#dashboard');
+  const list = old.getByRole('region', { name: 'منتظر اقدام شما' });
+  await expect(list.getByText('هم‌اندیشی گام یک‌جا')).toBeVisible();
+  await expect(list.getByText('جلسهٔ گام یک‌جا', { exact: true })).toHaveCount(0);
+  await expect(list.getByText('دورهٔ گام یک‌جا')).toHaveCount(0);
+
+  // On a phone the calendar is open until it is folded away, and stays as it was left.
+  await old.setViewportSize({ width: 390, height: 844 });
+  const fold = old.getByRole('button', { name: 'تقویم', exact: true, expanded: true });
+  await expect(old.getByRole('list', { name: 'برنامهٔ روزهای پیش رو' })).toBeVisible();
+  await fold.first().click();
+  await expect(old.getByRole('list', { name: 'برنامهٔ روزهای پیش رو' })).toBeHidden();
+  await old.reload();
+  await expect(old.getByRole('heading', { name: 'آخرین اخبار و اطلاعیه‌ها' })).toBeVisible();
+  await expect(old.getByRole('list', { name: 'برنامهٔ روزهای پیش رو' })).toBeHidden();
+  await endOldMenu(old);
   await context.close();
   await admin.close();
 });
