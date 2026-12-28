@@ -17,7 +17,7 @@ describe('the switches of the home page', () => {
   it('are one for each card, one for the desk page and one for the whole page', () => {
     const cards = Object.values(HOME_STEPS) as FeatureKey[];
     expect(new Set(cards).size).toBe(cards.length);
-    expect(STEPS.map((f) => f.key).sort()).toEqual([...cards, 'waitingCard', 'deskPage', 'roleHome'].sort());
+    expect(STEPS.map((f) => f.key).sort()).toEqual([...cards, 'waitingCard', 'deskPage', 'cardSizes', 'roleHome'].sort());
     expect(STEPS.every((f) => f.defaultState === 'off')).toBe(true);
     // The one that replaces the page comes last.
     expect(STEPS.at(-1)!.key).toBe('roleHome');

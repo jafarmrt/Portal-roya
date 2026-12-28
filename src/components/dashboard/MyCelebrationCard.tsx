@@ -42,7 +42,7 @@ export const MyCelebrationCard: React.FC = () => {
   const received = birthdayWishes[currentUser.id] ?? [];
 
   return (
-    <div className="space-y-4">
+    <div className="@container space-y-4">
       {celebrations.map(({ occasion, daysAgo, years }) => {
         const cards = received.filter((w) => w.occasion === occasion && w.senderId !== currentUser.id);
         const isBirthday = occasion === 'birthday';
@@ -83,7 +83,7 @@ export const MyCelebrationCard: React.FC = () => {
                 <p className="text-xs font-bold text-ink-soft">
                   {toPersianDigits(cards.length)} کارت تبریک از همکاران؛ با یک واکنش جوابشان را بدهید:
                 </p>
-                <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-3">
+                <div className="grid grid-cols-1 @xl:grid-cols-2 @5xl:grid-cols-3 gap-3">
                   {cards.map((wish) => (
                     <GreetingCard
                       key={wish.id}

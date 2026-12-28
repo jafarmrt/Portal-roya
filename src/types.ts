@@ -1,5 +1,6 @@
 import type { DeskExtras, DeskSettings } from '../shared/desks';
 import type { HomeLayouts, MyHome } from '../shared/homeCards';
+import type { GridCard } from '../shared/dashboardGrid';
 import type { MenuLayout } from '../shared/menuLayout';
 import type { OffsiteStatus } from '../shared/offsite';
 import type { AboutMe } from '../shared/aboutMe';
@@ -851,6 +852,8 @@ export interface AppSettings {
   occasionEffects: boolean;
   /** This person's own order of the dashboard cards ([] = the default order; see shared/dashboard.ts). */
   dashboardOrder: string[];
+  /** The cards by size and row: the arrangement for everyone and this person's own (null = none was made); null without «اندازه و چینش کارت‌ها». */
+  dashboardGrid: { everyone: GridCard[] | null; mine: GridCard[] | null } | null;
   /** Up to five pages the person keeps at the top of the dashboard. */
   pinnedPages: string[];
   /** The links of each role's desk in the menu; empty for visitors and without the new menu. */

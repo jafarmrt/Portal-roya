@@ -64,7 +64,7 @@ describe('guest (not signed in) access', () => {
     // Whatever a section keeps in the settings row stays on the server: a new column is not sent until it is named.
     const shown = [
       'id', 'departments', 'locations', 'newsCategories', 'trainingCategories', 'documentCategories', 'systems', 'guestAccess', 'guestDirectory',
-      'dashboardCards', 'dashboardDefaultOrder', 'dashboardOrder', 'pinnedPages', 'desks', 'deskExtras', 'home', 'unitSeesTasks', 'logoUrl',
+      'dashboardCards', 'dashboardDefaultOrder', 'dashboardOrder', 'dashboardGrid', 'pinnedPages', 'desks', 'deskExtras', 'home', 'unitSeesTasks', 'logoUrl',
       'menu', 'foundingDate', 'foundingMessage', 'suggestionBoxNames', 'kudosEmojis',
       'firstWeekSteps', 'firstWeekDone', 'banner', 'features', 'featureNews', 'occasionEffects', 'dayStartReminder',
     ].sort();

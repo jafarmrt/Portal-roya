@@ -1,12 +1,14 @@
 import React, { useState } from 'react';
-import { ArrowDown, ArrowUp, LayoutDashboard } from 'lucide-react';
+import { ArrowDown, ArrowUp, GripVertical, LayoutDashboard } from 'lucide-react';
 import { DASHBOARD_LAYOUT, DASHBOARD_ZONE_LABELS, dashboardOrder, type DashboardCardKey, type DashboardZone } from '../../../shared/dashboard';
+import { moveTo } from '../../../shared/dashboardGrid';
 import { usePortal } from '../../context/PortalContext';
 import { Modal, primaryButtonClass, secondaryButtonClass } from '../common/Modal';
+import { useCardDrag } from './useCardDrag';
 
 const cardInfo = (id: DashboardCardKey) => DASHBOARD_LAYOUT.find((c) => c.id === id)!;
 
-/** The cards in their order, each with buttons that move it, and a small picture of how a computer screen will look. */
+/** The cards in their order, each dragged or moved with its buttons, and a small picture of how a computer screen will look. */
 export const DashboardOrderList: React.FC<{ order: DashboardCardKey[]; shown: DashboardCardKey[]; onChange: (order: DashboardCardKey[]) => void }> = ({ order, shown, onChange }) => {
   const visible = order.filter((id) => shown.includes(id));
   // Swaps the card with its visible neighbour; hidden cards in between stay where they are.
@@ -15,13 +17,15 @@ export const DashboardOrderList: React.FC<{ order: DashboardCardKey[]; shown: Da
     if (!neighbour) return;
     onChange(order.map((c) => (c === id ? neighbour : c === neighbour ? id : c)));
   };
+  const { cardProps, cardClass } = useCardDrag<DashboardCardKey>((id, target) => onChange(moveTo(order, id, target)));
   return (
     <>
       <ol className="space-y-1.5">
         {visible.map((id, i) => {
           const info = cardInfo(id);
           return (
-            <li key={id} className="flex items-center gap-2 p-2.5 bg-surface rounded-xl">
+            <li key={id} {...cardProps(id)} className={`flex items-center gap-2 p-2.5 bg-surface rounded-xl sm:cursor-grab ${cardClass(id)}`}>
+              <span data-drag-handle aria-hidden="true" className="touch-none cursor-grab p-1 -m-1 text-faint"><GripVertical className="w-4 h-4" /></span>
               <span className="w-5 text-center text-xs font-bold text-faint tabular-nums">{(i + 1).toLocaleString('fa-IR')}</span>
               <span className="flex-1 min-w-0">
                 <span className="block text-xs font-bold text-ink">{info.label}</span>
@@ -49,7 +53,7 @@ interface DashboardLayoutModalProps {
 }
 
 /**
- * «چیدمان داشبورد»: cards move up and down; none can be hidden. Cards not listed (switched off, or
+ * «چیدمان داشبورد»: cards are dragged or move up and down; none can be hidden. Cards not listed (switched off, or
  * with nothing to show) keep their place in the saved order. A small picture shows how a computer
  * screen will look.
  */
@@ -91,7 +95,7 @@ export const DashboardLayoutModal: React.FC<DashboardLayoutModalProps> = ({ show
       }
     >
       <p className="text-xs text-muted leading-relaxed mb-3">
-        روی گوشی کارت‌ها دقیقاً به همین ترتیب زیر هم می‌آیند. روی کامپیوتر هر کارت در بخش خودش از صفحه می‌ماند و در همان بخش به همین ترتیب چیده می‌شود.
+        کارت را بگیرید و روی جای تازه‌اش رها کنید، یا با دکمه‌ها جابه‌جا کنید. روی گوشی کارت‌ها دقیقاً به همین ترتیب زیر هم می‌آیند. روی کامپیوتر هر کارت در بخش خودش از صفحه می‌ماند و در همان بخش به همین ترتیب چیده می‌شود.
       </p>
       <DashboardOrderList order={order} shown={shown} onChange={setOrder} />
     </Modal>

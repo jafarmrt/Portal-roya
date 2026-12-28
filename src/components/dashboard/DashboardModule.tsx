@@ -31,14 +31,12 @@ import { RoleHome } from './home/RoleHome';
 import { TodayCard } from './home/TodayCard';
 import { HOME_CARD_VIEWS } from '../../homeCards';
 import { WelcomeHero } from './WelcomeHero';
-import { EmptyState, SkeletonTiles } from '../common/Placeholder';
+import { CardGrid, type GridCards } from './CardGrid';
+import { LatestNews, PollSpotlight, UpcomingCourse } from './spotlightCards';
 import { formatDate, toPersianDigits, todayJalali } from '../../lib/jalali';
 import {
   Vote,
-  Newspaper,
   GraduationCap,
-  ChevronLeft,
-  Pin,
   FileCheck2,
   AlertTriangle,
   CalendarDays
@@ -69,7 +67,6 @@ const CommonHome: React.FC = () => {
     setActiveTab,
     appSettings,
     featureOn,
-    isLoaded,
   } = usePortal();
   const on = (id: Parameters<typeof isCardOn>[1]) => isCardOn(appSettings, id);
   const [arranging, setArranging] = useState(false);
@@ -100,10 +97,51 @@ const CommonHome: React.FC = () => {
   // «هر برنامه یک جا»: what this person attends stands in the calendar alone, while that card is there.
   const once = Boolean(currentUser) && featureOn('homeOnce') && on('calendar');
   const upcomingTraining = [...trainings].filter(t => t.date >= today && !(once && t.myStatus)).sort((a, b) => a.date.localeCompare(b.date))[0];
-
+  const waiting = inboxOn || featureOn('waitingCard') ? <InboxCard answers={featureOn('waitingCard')} programme={!once} /> : <MyTasksCard programme={!once} />;
 
   // On phones the cards are one column; from lg the cards across the top come first, then the two
   // columns. Either way each card's place comes from the person's order. Wrappers of cards that render nothing are hidden.
+  // «اندازه و چینش کارت‌ها»: the same cards by size and row, each in a place of its own.
+  const sized = Boolean(appSettings?.dashboardGrid);
+  const mine = !isGuest;
+  const gridCards: GridCards = {
+    ...(on('systems') && { systems: (span) => <QuickSystemsWidget span={span} /> }),
+    ...(on('anniversary') && mine && { anniversary: () => <MyCelebrationCard /> }),
+    ...(mine && { firstWeek: () => <FirstWeekCard />, onboarding: () => <MyOnboardingCard />, hr: () => <HrDashboardCard />, posts: () => <MyPostsCard />, profile: () => <ProfileNudge /> }),
+    ...(on('myTasks') && mine && { myTasks: () => waiting }),
+    news: (span) => <LatestNews news={latestNews} allRead={pendingAcks.length > 0} span={span} />,
+    ...(on('todos') && mine && { todos: () => <PersonalTodosCard /> }),
+    ...Object.fromEntries(steps.map((id) => [id, () => <StepCard id={id} />])),
+    ...(on('calendar') && {
+      calendar: () => (
+        <MobileFold id="calendar" title="تقویم" icon={<CalendarDays className="w-4 h-4" />} startsOpen={once}>
+          <DashboardCalendar />
+        </MobileFold>
+      ),
+    }),
+    ...(on('thanks') && mine && { thanks: () => <ThanksCard /> }),
+    ...(on('birthdays') && { birthdays: () => <BirthdayCard /> }),
+    ...(on('welcome') && { welcome: () => <WelcomeNewColleagueCard /> }),
+    ...(on('online') && mine && { online: () => <OnlineColleaguesCard /> }),
+    ...(on('poll') &&
+      activePoll && {
+        poll: () => (
+          <MobileFold id="poll" title="نظرسنجی ویژه" icon={<Vote className="w-4 h-4" />}>
+            <PollSpotlight poll={activePoll} />
+          </MobileFold>
+        ),
+      }),
+    ...(on('training') &&
+      upcomingTraining && {
+        training: () => (
+          <MobileFold id="training" title="کارگاه آموزشی پیش‌رو" icon={<GraduationCap className="w-4 h-4" />}>
+            <UpcomingCourse training={upcomingTraining} />
+          </MobileFold>
+        ),
+      }),
+    ...(on('mood') && mine && !dayStart && { mood: () => <MoodTrackerWidget /> }),
+  };
+
   return (
     <div className="flex flex-col gap-6 [&>*:empty]:hidden">
       {/* Greeting for the time of day, today's date and one line about the person's day */}
@@ -151,13 +189,13 @@ const CommonHome: React.FC = () => {
       )}
 
       {/* Organisation apps sit at the very top so they are reachable without scrolling */}
-      {on('systems') && (
+      {!sized && on('systems') && (
         <div style={place('systems')}>
           <QuickSystemsWidget />
         </div>
       )}
 
-      {on('anniversary') && !isGuest && (
+      {!sized && on('anniversary') && !isGuest && (
         <div style={place('anniversary')}>
           <MyCelebrationCard />
         </div>
@@ -190,73 +228,17 @@ const CommonHome: React.FC = () => {
         </section>
       )}
 
+      {sized && <CardGrid cards={gridCards} arranging={arranging} onArranged={() => setArranging(false)} />}
+
       {/* On phones the grid and its columns step aside (display: contents) so their cards can be reordered */}
+      {!sized && (
       <div className="contents lg:grid lg:grid-cols-3 lg:gap-6 lg:order-[100]">
         {/* Wide column: news, new colleagues, the featured poll, the calendar and the next course */}
         <div className="contents lg:flex lg:flex-col lg:col-span-2 lg:gap-6 [&>*:empty]:hidden">
           {/* Pinned / Latest News Section */}
-          <div style={place('news')} className="bg-white rounded-3xl p-5 sm:p-6 border border-line/70 shadow-card space-y-4">
-            <div className="flex items-center justify-between pb-3 border-b border-line">
-              <div className="flex items-center gap-2">
-                <div className="p-2 bg-surface text-brand rounded-xl">
-                  <Newspaper className="w-5 h-5" />
-                </div>
-                <div>
-                  <h3 className="text-base font-black text-ink">آخرین اخبار و اطلاعیه‌ها</h3>
-                </div>
-              </div>
-              <button
-                onClick={() => setActiveTab('news')}
-                className="tap-area text-xs font-bold text-brand hover:underline flex items-center gap-1 whitespace-nowrap shrink-0"
-              >
-                <span>مشاهدهٔ همهٔ اخبار</span>
-                <ChevronLeft className="w-4 h-4" />
-              </button>
-            </div>
-
-            {!isLoaded('news') ? (
-              <SkeletonTiles count={4} />
-            ) : latestNews.length === 0 ? (
-              <EmptyState
-                icon={<Newspaper />}
-                title={pendingAcks.length > 0 ? 'خبر تازهٔ دیگری نیست' : 'هنوز خبری منتشر نشده است'}
-                hint="خبرها و اطلاعیه‌های تازه همین‌جا می‌آیند."
-              />
-            ) : (
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                {latestNews.map((item) => (
-                  <button
-                    key={item.id}
-                    onClick={() => setActiveTab('news', item.id)}
-                    className="p-4 bg-surface/70 hover:bg-surface-strong rounded-2xl cursor-pointer transition-colors space-y-2 group text-right"
-                  >
-                    {item.image && (
-                      <img
-                        src={item.image}
-                        alt=""
-                        loading="lazy"
-                        className="w-full h-32 object-cover rounded-xl group-hover:opacity-95 transition-opacity"
-                      />
-                    )}
-                    <div className="flex items-center justify-between text-xs text-muted">
-                      <span className="font-bold text-brand flex items-center gap-1">
-                        {item.isPinned && <Pin className="w-3 h-3" />}
-                        {item.category}
-                      </span>
-                      <span className="flex items-center gap-1.5">
-                        {!item.isRead && <span className="w-2 h-2 rounded-full bg-red-600" aria-label="نخوانده" />}
-                        {formatDate(item.publishAt)}
-                      </span>
-                    </div>
-                    <h4 className="text-sm font-bold text-ink leading-relaxed line-clamp-2 group-hover:text-brand transition-colors">
-                      {item.title}
-                    </h4>
-                  </button>
-                ))}
-              </div>
-            )}
+          <div style={place('news')}>
+            <LatestNews news={latestNews} allRead={pendingAcks.length > 0} />
           </div>
-
 
           {/* Welcome New Colleagues Wall */}
           {on('welcome') && (
@@ -268,39 +250,7 @@ const CommonHome: React.FC = () => {
           {/* Active Poll Spotlight Card */}
           {on('poll') && activePoll && (
             <MobileFold id="poll" title="نظرسنجی ویژه" icon={<Vote className="w-4 h-4" />} style={place('poll')}>
-              <div className="bg-white rounded-3xl p-5 sm:p-6 border border-line/70 shadow-card relative overflow-hidden">
-                <div className="flex items-center justify-between pb-3 border-b border-line">
-                  <div className="flex items-center gap-2">
-                    <div className="p-2 bg-brand text-white rounded-xl">
-                      <Vote className="w-5 h-5" />
-                    </div>
-                    <div>
-                      <h3 className="text-base font-black text-ink">نظرسنجی باز</h3>
-                    </div>
-                  </div>
-                  <span className="px-3 py-1 bg-warm text-white text-xs font-bold rounded-full">
-                    در حال رای‌گیری
-                  </span>
-                </div>
-
-                <div className="py-4 space-y-2">
-                  <h4 className="text-sm font-bold text-ink">{activePoll.title}</h4>
-                  <p className="text-xs text-muted leading-relaxed">{activePoll.description}</p>
-                </div>
-
-                <div className="flex items-center justify-between pt-2">
-                  <span className="text-xs text-muted font-medium">
-                    {toPersianDigits(activePoll.questions.length)} سؤال · {activePoll.responseCount > 0 ? <>تاکنون <strong>{toPersianDigits(activePoll.responseCount)} نفر</strong> پاسخ داده‌اند</> : 'اولین نفری باشید که نظر می‌دهد'}
-                  </span>
-                  <button
-                    onClick={() => setActiveTab('polls', activePoll.id)}
-                    className="px-5 py-2.5 bg-action hover:bg-action-hover text-white text-xs font-bold rounded-xl shadow-md transition-all flex items-center gap-1.5"
-                  >
-                    <span>شرکت در نظرسنجی</span>
-                    <ChevronLeft className="w-4 h-4" />
-                  </button>
-                </div>
-              </div>
+              <PollSpotlight poll={activePoll} />
             </MobileFold>
           )}
           {/* Dashboard Calendar Widget */}
@@ -313,34 +263,7 @@ const CommonHome: React.FC = () => {
           {/* Upcoming Training Highlight */}
           {on('training') && upcomingTraining && (
             <MobileFold id="training" title="کارگاه آموزشی پیش‌رو" icon={<GraduationCap className="w-4 h-4" />} style={place('training')}>
-              <div className="bg-white rounded-3xl p-6 border border-line/70 shadow-card space-y-3">
-                <div className="flex items-center justify-between pb-3 border-b border-line">
-                  <div className="flex items-center gap-2">
-                    <div className="p-2 bg-surface-strong text-brand-strong rounded-xl">
-                      <GraduationCap className="w-5 h-5" />
-                    </div>
-                    <div>
-                      <h3 className="text-base font-black text-ink">کارگاه آموزشی پیش‌رو</h3>
-                    </div>
-                  </div>
-                </div>
-
-                <div className="space-y-2">
-                  <h4 className="text-sm font-bold text-ink leading-snug">{upcomingTraining.title}</h4>
-                  <p className="text-xs text-muted leading-relaxed line-clamp-2">{upcomingTraining.description}</p>
-                  <div className="text-xs text-muted space-y-1 pt-1">
-                    <div>مدرس: <strong>{upcomingTraining.instructor}</strong></div>
-                    <div>تاریخ: <strong>{formatDate(upcomingTraining.date)}</strong>{upcomingTraining.time && ` (ساعت ${toPersianDigits(upcomingTraining.time)})`}</div>
-                  </div>
-                </div>
-
-                <button
-                  onClick={() => setActiveTab('training', upcomingTraining.id)}
-                  className="w-full py-2 bg-action hover:bg-action-hover text-white text-xs font-bold rounded-xl transition-colors text-center block mt-2"
-                >
-                  مشاهده جزییات و ثبت‌نام
-                </button>
-              </div>
+              <UpcomingCourse training={upcomingTraining} />
             </MobileFold>
           )}
         </div>
@@ -364,7 +287,7 @@ const CommonHome: React.FC = () => {
 
           {on('myTasks') && !isGuest && (
             <div style={place('myTasks')}>
-              {inboxOn || featureOn('waitingCard') ? <InboxCard answers={featureOn('waitingCard')} programme={!once} /> : <MyTasksCard programme={!once} />}
+              {waiting}
             </div>
           )}
 
@@ -434,8 +357,9 @@ const CommonHome: React.FC = () => {
         </div>
 
       </div>
+      )}
 
-      {arranging && <DashboardLayoutModal shown={arrangeable} onClose={() => setArranging(false)} />}
+      {arranging && !sized && <DashboardLayoutModal shown={arrangeable} onClose={() => setArranging(false)} />}
     </div>
   );
 };

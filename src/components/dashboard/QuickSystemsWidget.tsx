@@ -2,6 +2,7 @@ import React from 'react';
 import { usePortal } from '../../context/PortalContext';
 import { ExternalLink, LayoutGrid, Settings2 } from 'lucide-react';
 import type { ExternalSystem } from '../../types';
+import type { CardSpan } from './CardGrid';
 import { SystemIcon } from '../systems/SystemIcon';
 
 /** Why an app has no link here: none was entered, or it only opens inside the company. */
@@ -43,8 +44,10 @@ export const SystemTile: React.FC<{ system: ExternalSystem; href?: string; compa
   );
 };
 
+const COLUMNS: Record<CardSpan, string> = { 2: 'lg:grid-cols-2', 3: 'lg:grid-cols-3', 4: 'lg:grid-cols-3 xl:grid-cols-4', 6: 'lg:grid-cols-4 xl:grid-cols-5' };
+
 /** All organisation apps, shown right under the welcome banner so nobody has to scroll for them. */
-export const QuickSystemsWidget: React.FC = () => {
+export const QuickSystemsWidget: React.FC<{ span?: CardSpan }> = ({ span = 6 }) => {
   const { setActiveTab, appSettings, can } = usePortal();
   const systems = appSettings?.systems ?? [];
   if (systems.length === 0) return null;
@@ -61,7 +64,7 @@ export const QuickSystemsWidget: React.FC = () => {
           {can('systems.manage') ? 'مدیریت سامانه‌ها' : 'همه سامانه‌ها'}
         </button>
       </div>
-      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-2 sm:gap-3">
+      <div className={`grid grid-cols-2 sm:grid-cols-3 gap-2 sm:gap-3 ${COLUMNS[span]}`}>
         {systems.map((system) => <SystemTile key={system.id} system={system} compact />)}
       </div>
     </section>

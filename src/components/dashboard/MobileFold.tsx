@@ -52,7 +52,7 @@ export const MobileFold: React.FC<{
         <span className="flex-1">{title}</span>
         <ChevronDown className={`w-4 h-4 text-faint transition-transform ${open ? 'rotate-180' : ''}`} />
       </button>
-      <div className={open ? 'mt-3 lg:mt-0' : 'hidden lg:block'}>{children}</div>
+      <div className={`lg:h-full lg:[&>*:first-child]:h-full ${open ? 'mt-3 lg:mt-0' : 'hidden lg:block'}`}>{children}</div>
     </div>
   );
 };

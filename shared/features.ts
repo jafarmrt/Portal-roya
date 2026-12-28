@@ -466,6 +466,18 @@ export const FEATURES = [
     intro: 'از امروز پیگیری‌های عقب‌افتاده و امروز شما از CRM روی داشبورد هم هست.',
   },
   {
+    // Where the cards stand and how wide they are (shared/dashboardGrid.ts); which cards there are is not its business.
+    key: 'cardSizes',
+    label: 'اندازه و چینش کارت‌ها',
+    hint: 'کارت‌های صفحهٔ اول ردیف‌به‌ردیف چیده می‌شوند و هر کارت یک سوم، دو سوم یا تمام یک ردیف را می‌گیرد، بدون جای خالی میان آن‌ها. هر همکار از «چیدمان داشبورد» کارت‌ها را با کشیدن جابه‌جا و اندازه‌شان را عوض می‌کند. کارتی کم یا زیاد نمی‌شود. تا روشن نشود، صفحه همان دو ستون قبلی است و چیدمان قبلی هر کس محفوظ می‌ماند.',
+    set: 'home',
+    cards: [],
+    notificationTypes: [],
+    defaultState: 'off',
+    intro:
+      'از امروز می‌توانید اندازهٔ کارت‌های صفحهٔ اول را هم خودتان تعیین کنید: روی «چیدمان داشبورد» بزنید، کارت را بگیرید و جای تازه‌اش رها کنید، و انتخاب کنید یک سوم، دو سوم یا تمام ردیف را بگیرد. این چیدمان فقط برای خودتان است.',
+  },
+  {
     // The one that replaces the whole home page. It has every card above in its own arrangement, whatever their
     // switches say.
     key: 'roleHome',

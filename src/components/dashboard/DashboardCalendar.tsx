@@ -67,7 +67,7 @@ export const DashboardCalendar: React.FC<{ short?: boolean }> = ({ short }) => {
 
   return (
     <>
-      <div className="bg-white rounded-3xl p-4 sm:p-6 border border-line/70 shadow-card space-y-4">
+      <div className="@container bg-white rounded-3xl p-4 sm:p-6 border border-line/70 shadow-card space-y-4">
         <div className="flex items-center justify-between gap-2 pb-3 border-b border-line">
           <div className="flex items-center gap-2 min-w-0">
             <div className="p-2 bg-brand-deep text-white rounded-xl shrink-0">
@@ -92,7 +92,7 @@ export const DashboardCalendar: React.FC<{ short?: boolean }> = ({ short }) => {
               className="text-xs font-bold text-brand hover:underline flex items-center gap-1 whitespace-nowrap"
               aria-label="رفتن به تقویم"
             >
-              <span className="hidden sm:inline">جزئیات رویدادها</span>
+              <span className="hidden @md:inline">جزئیات رویدادها</span>
               <ChevronLeft className="w-4 h-4" />
             </button>
           </div>
