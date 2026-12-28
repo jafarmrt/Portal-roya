@@ -6,7 +6,62 @@ on:
   pull_request:
 
 jobs:
-  check:
+  # The checks run side by side, each on its own machine; `check` below is green only when all of them are.
+  code:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      # A library the portal runs on with a known serious hole stops the build; everything else (lesser ones,
+      # and the build tools') is listed as a warning on the run. `npm audit fix` updates what it can.
+      - name: Check libraries for known vulnerabilities
+        run: |
+          npm audit --audit-level=low > audit.txt || echo "::warning title=npm audit::$(tail -n 8 audit.txt | grep vulnerabilit | head -1)"
+          cat audit.txt
+          npm audit --omit=dev --audit-level=high
+      - run: npm run lint
+      - run: npm run typecheck
+
+  # The tests of one database run one after another, so each third of the files has a database of its own.
+  tests:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: portal
+          POSTGRES_PASSWORD: portal
+          POSTGRES_DB: portal_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U portal"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      TEST_DATABASE_URL: postgresql://portal:portal@localhost:5432/portal_test
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      # Tesseract with Persian, and pdftoppm, so the reading of scanned minutes is tested for real.
+      - name: Install OCR tools
+        run: sudo apt-get update -q && sudo apt-get install -y -q --no-install-recommends tesseract-ocr tesseract-ocr-fas poppler-utils
+      - run: npm test -- --shard=${{ matrix.shard }}/3
+
+  browser:
     runs-on: ubuntu-latest
     services:
       postgres:
@@ -31,19 +86,9 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
-      # A library the portal runs on with a known serious hole stops the build; everything else (lesser ones,
-      # and the build tools') is listed as a warning on the run. `npm audit fix` updates what it can.
-      - name: Check libraries for known vulnerabilities
-        run: |
-          npm audit --audit-level=low > audit.txt || echo "::warning title=npm audit::$(tail -n 8 audit.txt | grep vulnerabilit | head -1)"
-          cat audit.txt
-          npm audit --omit=dev --audit-level=high
       # Tesseract with Persian, and pdftoppm, so the reading of scanned minutes is tested for real.
       - name: Install OCR tools
         run: sudo apt-get update -q && sudo apt-get install -y -q --no-install-recommends tesseract-ocr tesseract-ocr-fas poppler-utils
-      - run: npm run lint
-      - run: npm run typecheck
-      - run: npm test
       - run: npm run build
       # Opens every page of the built portal in Chrome as admin, employee and guest; a blank page,
       # crash or console error fails the build, so no release is published.
@@ -57,6 +102,19 @@ jobs:
           name: e2e-results
           path: test-results/
           retention-days: 7
+
+  # The one result to look at. It runs even when a check fails or is cancelled, so it can never pass by being skipped.
+  check:
+    needs: [code, tests, browser]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: Every check passed
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          echo "$RESULTS"
+          test "$RESULTS" = "success success success"
 
   # Every green commit on main is published as a ready-to-run bundle. The server
   # installs it with deploy/update.sh, so it never needs npm or node_modules.

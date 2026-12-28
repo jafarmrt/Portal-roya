@@ -1,7 +1,7 @@
 import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { db, pool } from '../server/db/index';
-import { hrRatings, hrRequests } from '../server/db/schema';
+import { hrRatings, hrRequests, hrRequestViews } from '../server/db/schema';
 import { hrSettings, orgStructure } from '../shared/hrServices';
 import { isValidNationalId, isValidSheba, normalizeSheba } from '../shared/hrInsurance';
 import { ratingOpen, tallyRatings } from '../shared/hrRating';
@@ -140,6 +140,25 @@ describe('بیمهٔ تکمیلی (F-HR-032) and the satisfaction rating', () =>
     const again = await seller.agent.post('/api/hr/requests').send(insurance()).expect(400);
     expect(again.body.error).toContain('بیمهٔ تکمیلی قبلی');
     expect((await seller.agent.get('/api/hr/summary').expect(200)).body.forms.insurance.blocked).toContain('بیمهٔ تکمیلی قبلی');
+  });
+
+  it('opening it is recorded for HR to read, once a visit; lists leave the national IDs out', async () => {
+    const listed = (await hrManager.agent.get('/api/hr/requests').expect(200)).body.requests.find((r: { id: string }) => r.id === insuranceId);
+    expect(listed.data).toEqual({ dependents: [{}, {}] });
+    // The colleague's own opening is not recorded, and they are not shown the list.
+    const own = (await seller.agent.get(`/api/hr/requests/${insuranceId}`).expect(200)).body;
+    expect(own.data.nationalId).toBe(ID_SELF);
+    expect(own.views).toBeNull();
+    expect(await db.select().from(hrRequestViews)).toHaveLength(0);
+
+    await hrManager.agent.get(`/api/hr/requests/${insuranceId}`).expect(200);
+    const again = (await hrManager.agent.get(`/api/hr/requests/${insuranceId}`).expect(200)).body;
+    expect(again.data.nationalId).toBe(ID_SELF);
+    expect(again.views).toEqual([expect.objectContaining({ name: expect.any(String), at: expect.any(String) })]);
+
+    // Coming back after the visit is a new line.
+    await db.update(hrRequestViews).set({ lastAt: new Date(Date.now() - 60 * 60_000) });
+    expect((await hrManager.agent.get(`/api/hr/requests/${insuranceId}`).expect(200)).body.views).toHaveLength(2);
   });
 
   it('cannot be rated while it is on its way', async () => {

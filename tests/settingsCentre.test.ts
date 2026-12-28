@@ -7,7 +7,7 @@ import { clearServerErrors, noteServerError, serverErrors } from '../server/erro
 import { jobStatuses, registerJobs, runJobs } from '../server/jobs';
 import { ensureSettings } from '../server/settings';
 import { FEATURES } from '../shared/features';
-import { mayChangeScope, SETTING_FIELDS, SETTINGS_PAGES, scopeOf, settingField, settingsVisible, visiblePages } from '../shared/settingsCentre';
+import { isOffered, mayChangeScope, SETTING_FIELDS, SETTINGS_PAGES, scopeOf, settingField, settingsVisible, visiblePages } from '../shared/settingsCentre';
 import { createEmployee, resetDatabase, setupAdmin } from './helpers';
 
 type Agent = request.Agent;
@@ -61,6 +61,13 @@ describe('the list of settings', () => {
     // What has no control of its own on a page is known here, so a new setting is not forgotten.
     expect(given.filter((k) => !settingField(k))).toEqual([]);
     expect(FEATURES.length).toBeGreaterThan(0);
+  });
+
+  it('offers the home page by role only where it was left on, so that it can be switched off', () => {
+    const hidden = (state: 'off' | 'preview' | 'on') => SETTING_FIELDS.map((f) => f.key).filter((k) => !isOffered(k, state));
+    expect(hidden('off').sort()).toEqual(['feature.roleHome', 'portal.homeFixed', 'portal.homeLayouts', 'portal.homeRows']);
+    expect(hidden('preview')).toEqual([]);
+    expect(hidden('on')).toEqual([]);
   });
 
   it('opens only for whoever may change something', () => {

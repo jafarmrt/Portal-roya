@@ -45,6 +45,7 @@ import type { BatchStatus, Delegation, HrAction, HrFormId, HrSettings, HrStatus,
 import type { DeskExtras, DeskSettings } from '../../shared/desks.js';
 import type { HomeLayouts, MyHome } from '../../shared/homeCards.js';
 import type { MenuLayout } from '../../shared/menuLayout.js';
+import type { MorningItem } from '../../shared/morning.js';
 import type { WorkSettings } from '../../shared/inbox.js';
 import type { CaseFormDef, CaseRoles, CaseSignature, CaseStatus, CaseValues } from '../../shared/hrCases.js';
 import type { ActionStatus, Approval, Attendance, FileTextSource, FileTextStatus, MeetingKind, MeetingRole, MeetingScreenState, MeetingSettings, MeetingStatus, OwnerKind, Rsvp, SeriesRecurrence } from '../../shared/meetings.js';
@@ -668,10 +669,30 @@ export const notifications = pgTable(
     type: text('type').notNull(),
     linkTab: text('link_tab'),
     linkId: text('link_id'),
+    // The reminders gathered in a morning message («یک پیام صبح»), each with its own link.
+    items: jsonb('items').$type<MorningItem[]>(),
     isRead: boolean('is_read').notNull().default(false),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [index('notifications_user_idx').on(t.userId, t.createdAt)],
+);
+
+/** Reminders that wait for the morning message of a colleague who gets one a day; they leave with it. */
+export const morningReminders = pgTable(
+  'morning_reminders',
+  {
+    id: serial('id').primaryKey(),
+    userId: text('user_id').notNull().references(() => employees.id, { onDelete: 'cascade' }),
+    title: text('title').notNull(),
+    message: text('message').notNull(),
+    type: text('type').notNull(),
+    linkTab: text('link_tab'),
+    linkId: text('link_id'),
+    // On its own it would have gone by e-mail too.
+    email: boolean('email').notNull().default(false),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index('morning_reminders_user_idx').on(t.userId)],
 );
 
 /** A phone or computer browser that shows the colleague's notifications outside the portal (Web Push). */
@@ -2433,6 +2454,8 @@ export const hrRequests = pgTable(
     /** «سند پرداخت شماره …» and when the payment was recorded. */
     paymentRef: text('payment_ref').notNull().default(''),
     paidAt: timestamp('paid_at', { withTimezone: true }),
+    /** The day the money was paid (Jalali), as finance wrote it; rows of one list may be paid on different days. */
+    paidDate: text('paid_date').notNull().default(''),
     /** The version of the form's path it is on (process_form_versions); none for one sent before its form had versions. */
     formVersion: integer('form_version'),
     /** The signatures so far of a step several people sign. */
@@ -2465,7 +2488,7 @@ export const hrBatches = pgTable('hr_batches', {
   preparedByName: text('prepared_by_name').notNull(),
   stepSince: timestamp('step_since', { withTimezone: true }).notNull().defaultNow(),
   remindedAt: timestamp('reminded_at', { withTimezone: true }),
-  /** The day finance paid it (Jalali) and the payment's reference. */
+  /** The last day finance paid of it (Jalali) and the references of its payments; each row has its own too. */
   paidDate: text('paid_date').notNull().default(''),
   paymentRef: text('payment_ref').notNull().default(''),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
@@ -2600,6 +2623,25 @@ export const processFiles = pgTable(
   (t) => [index('process_files_case_idx').on(t.caseId)],
 );
 
+/** Who opened a request that carries a national ID or a bank account, and when; shown to HR on the request. */
+export const hrRequestViews = pgTable(
+  'hr_request_views',
+  {
+    id: serial('id').primaryKey(),
+    requestId: text('request_id')
+      .notNull()
+      .references(() => hrRequests.id, { onDelete: 'cascade' }),
+    viewerId: text('viewer_id').references(() => employees.id, { onDelete: 'set null' }),
+    /** The viewer's name and position at the time. */
+    viewerName: text('viewer_name').notNull(),
+    viewerPosition: text('viewer_position').notNull().default(''),
+    viewedAt: timestamp('viewed_at', { withTimezone: true }).notNull().defaultNow(),
+    /** The page reads an open request again on its own; the last time it did, within the same visit. */
+    lastAt: timestamp('last_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index('hr_request_views_request_idx').on(t.requestId, t.viewerId)],
+);
+
 /**
  * The satisfaction rating of a closed request (shared/hrRating.ts), in place of the paper survey F-HR-045:
  * one per request, given by the person it was for. HR reads them together, without the raters' names.
@@ -2620,6 +2662,17 @@ export const hrRatings = pgTable(
   },
   (t) => [index('hr_ratings_form_idx').on(t.form)],
 );
+
+/** «پروندهٔ خروج» of a colleague, closed by HR (shared/leaving.ts); the file itself is put together when it is read. */
+export const leavingClosed = pgTable('leaving_closed', {
+  employeeId: text('employee_id')
+    .primaryKey()
+    .references(() => employees.id, { onDelete: 'cascade' }),
+  closedAt: timestamp('closed_at', { withTimezone: true }).notNull().defaultNow(),
+  closedById: text('closed_by_id').references(() => employees.id, { onDelete: 'set null' }),
+  closedByName: text('closed_by_name').notNull(),
+  note: text('note').notNull().default(''),
+});
 
 /** A file kept with a meeting: the signed scan of its minutes, a presentation, a photo. */
 export interface MeetingFile {

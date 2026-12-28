@@ -13,8 +13,9 @@ const SHOWN = 5;
 /** Who the colleague reports to (their manager, or else the head of their unit), and the people of their unit. */
 export const TeamCard: React.FC<{ user: UserProfile; className?: string }> = ({ user, className }) => {
   const { employees, departmentPages, setActiveTab, appSettings } = usePortal();
-  const lead = managerOf(user, unitHeads(departmentPages));
-  const manager = lead && employees.find((e) => e.id === lead.id && e.isActive);
+  const here = (id: string) => employees.find((e) => e.id === id && e.isActive);
+  const lead = managerOf(user, unitHeads(departmentPages), (id) => Boolean(here(id)));
+  const manager = lead && here(lead.id);
   const mates = user.department ? employees.filter((e) => e.isActive && e.department === user.department && e.id !== user.id && e.id !== manager?.id) : [];
   // A manager who is not in the list (a former colleague) is still named, as text.
   if (!manager && mates.length === 0 && !user.directManager) return null;

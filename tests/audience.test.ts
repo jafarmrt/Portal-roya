@@ -235,4 +235,23 @@ describe('news audience, deadlines and locations', () => {
     expect((await request(app).get('/api/settings').expect(200)).body.dashboardCards).toEqual({ mood: false });
     await shirazSales.agent.put('/api/settings').send({ dashboardCards: { mood: true } }).expect(403);
   });
+
+  it('reports to the head of the unit about those with no direct manager, or whose manager has left', async () => {
+    const head = await createEmployee(admin, { username: 'head.design', department: 'طراحی' });
+    const former = await createEmployee(admin, { username: 'boss.former', department: 'طراحی' });
+    const orphan = await createEmployee(admin, { username: 'design.orphan', department: 'طراحی' });
+    await admin.patch(`/api/employees/${orphan.id}`).send({ directManagerId: former.id }).expect(200);
+    await admin.put(`/api/department_pages/${encodeURIComponent('طراحی')}`).send({ headId: head.id, about: '' }).expect(200);
+    await db.update(employees).set({ isActive: false }).where(eq(employees.id, former.id));
+
+    const circular = await admin.post('/api/news').send({ ...base, title: 'دستورالعمل طراحی', requiresAck: true, targetDepartments: ['طراحی'], ackDate: '1499/01/05' }).expect(201);
+    const now = new Date();
+    await db.update(news).set({ publishAt: new Date(now.getTime() - 48 * 3600e3), ackDeadline: new Date(now.getTime() - 3600e3) }).where(eq(news.id, circular.body.id));
+    await processAckDeadlines(now);
+    const told = (await notificationsOf(head.id)).filter((n) => n.message.includes('دستورالعمل طراحی') && n.message.includes('همکار design.'));
+    expect(told).toHaveLength(1);
+    expect(told[0].message).toContain('همکار design.shiraz');
+    expect(told[0].message).toContain('همکار design.orphan');
+    expect((await notificationsOf(former.id)).filter((n) => n.message.includes('دستورالعمل طراحی'))).toHaveLength(0);
+  });
 });

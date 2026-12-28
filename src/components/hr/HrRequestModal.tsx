@@ -1,12 +1,13 @@
 import React, { useId, useState } from 'react';
 import toast from 'react-hot-toast';
-import { AlertTriangle, Ban, Banknote, Check, CheckCircle2, Pencil, Plane, Printer, Receipt, RotateCcw, Scale, ShieldPlus, XCircle } from 'lucide-react';
+import { AlertTriangle, Ban, Banknote, Check, CheckCircle2, Eye, Pencil, Plane, Printer, Receipt, RotateCcw, Scale, ShieldPlus, XCircle } from 'lucide-react';
 import { Modal, inputClass, labelClass, primaryButtonClass, secondaryButtonClass } from '../common/Modal';
+import { JalaliDateInput } from '../common/JalaliDateInput';
 import { PrintPortal } from '../common/PrintSheet';
 import { usePortal } from '../../context/PortalContext';
 import { api, errorMessage } from '../../lib/api';
 import { showFieldErrors } from '../../lib/fieldErrors';
-import { formatDateTime, toPersianDigits } from '../../lib/jalali';
+import { formatDateTime, todayJalali, toJalali, toPersianDigits } from '../../lib/jalali';
 import {
   ADVANCE_CAP_HINT,
   type AdvanceData,
@@ -17,6 +18,7 @@ import {
   HR_ACTION_LABELS,
   HR_FORMS,
   type HrDecision,
+  IDENTITY_FORMS,
   type MissionCost,
   type MissionData,
   missionTotal,
@@ -29,6 +31,7 @@ import { currentOf, hrChanged, type HrRequestDetail, useHrRequest } from './hrSt
 import { AmountInput, HrStatusPill, monthLabel, ProgressLine, requestTitle, tripOver, whereItIs } from './parts';
 import { CostRows, emptyCost, filledCosts } from './CostRows';
 import { AdvanceSheet, InsuranceSheet, MissionSheet } from './HrSheets';
+import { CorrectPayment, FixButtons, ReasonForm } from './PaymentFix';
 import { InsuranceDetails } from './InsuranceDetails';
 import { RatingBox } from './RatingParts';
 
@@ -84,7 +87,7 @@ const Details: React.FC<{ detail: HrRequestDetail }> = ({ detail }) => {
         {detail.batch && (
           <Field label="فهرست مساعده" wide>
             {batchLabel(detail.batch.number)} · بسته‌شده در {toPersianDigits(detail.batch.listDate)}
-            {detail.batch.paidDate && ` · واریز ${toPersianDigits(detail.batch.paidDate)}`}
+            {detail.paidDate && ` · واریز ${toPersianDigits(detail.paidDate)}`}
           </Field>
         )}
       </dl>
@@ -108,10 +111,44 @@ const Details: React.FC<{ detail: HrRequestDetail }> = ({ detail }) => {
         </Field>
         {detail.requester.id !== detail.subject.id && <Field label="فرستنده">{detail.requester.name}</Field>}
         {amountField}
-        {detail.paymentRef && <Field label="شمارهٔ سند پرداخت">{toPersianDigits(detail.paymentRef)}</Field>}
+        {detail.paidDate && (
+          <Field label="پرداخت مساعده" wide={detail.can.fix.payment.correct}>
+            {toPersianDigits(detail.paidDate)}
+            {detail.paymentRef && ` · سند ${toPersianDigits(detail.paymentRef)}`}
+            <FixPayment detail={detail} of="payment" />
+          </Field>
+        )}
       </dl>
       {d.costs.length > 0 && <CostTable costs={d.costs} basis="مبنا" caption="برآورد هزینه‌ها پیش از سفر" />}
       {d.settlement && <SettlementView detail={detail} />}
+    </div>
+  );
+};
+
+/** Under a recorded payment of a mission: correcting it, or taking it back, for whoever recorded it and the finance manager. */
+const FixPayment: React.FC<{ detail: HrRequestDetail; of: 'payment' | 'settlement' }> = ({ detail, of }) => {
+  const [open, setOpen] = useState<'correct' | 'undo' | null>(null);
+  const can = detail.can.fix[of];
+  if (!can.correct) return null;
+  const settlement = (detail.data as unknown as MissionData).settlement;
+  const saved =
+    of === 'payment'
+      ? { date: detail.paidDate, reference: detail.paymentRef }
+      : { date: settlement?.settledDate ?? toJalali(new Date(settlement?.settledAt ?? Date.now())), reference: settlement?.reference ?? '' };
+  return (
+    <div className="mt-1.5 space-y-2">
+      <FixButtons onCorrect={() => setOpen('correct')} onUndo={can.undo ? () => setOpen('undo') : undefined} />
+      {open === 'correct' && <CorrectPayment {...saved} onClose={() => setOpen(null)} save={(input) => api.put(`/api/hr/requests/${detail.id}/payment`, { of, ...input })} />}
+      {open === 'undo' && can.undo && (
+        <ReasonForm
+          title={of === 'payment' ? 'این پرداخت انجام نشده است؟' : 'این تسویه انجام نشده است؟'}
+          hint={`درخواست دوباره منتظر ${of === 'payment' ? 'پرداخت' : 'تسویه'} می‌شود و علت به همکار و مدیر مالی گفته می‌شود.`}
+          submit="برگرداندن ثبت"
+          done="ثبت قبلی برگشت."
+          onClose={() => setOpen(null)}
+          save={(comment) => api.post(`/api/hr/requests/${detail.id}/unpaid`, { of, comment })}
+        />
+      )}
     </div>
   );
 };
@@ -160,7 +197,8 @@ const SettlementView: React.FC<{ detail: HrRequestDetail }> = ({ detail }) => {
         </Field>
         <Field label="وضعیت نهایی">
           <b>{balanceLabel(detail.balance ?? 0)}</b>
-          {s.settledAt && <span className="block text-xs text-emerald-800 font-bold">تسویه شد{s.reference ? ` · سند ${toPersianDigits(s.reference)}` : ''}</span>}
+          {s.settledAt && <span className="block text-xs text-emerald-800 font-bold">تسویه شد{s.reference ? ` · سند ${toPersianDigits(s.reference)}` : ''}{s.settledDate ? ` · ${toPersianDigits(s.settledDate)}` : ''}</span>}
+          <FixPayment detail={detail} of="settlement" />
         </Field>
       </dl>
     </section>
@@ -227,13 +265,14 @@ const ReportBox: React.FC<{ detail: HrRequestDetail }> = ({ detail }) => {
 /** Finance records how the difference with the advance was settled, with its document in Rahkaran. */
 const SettleBox: React.FC<{ detail: HrRequestDetail }> = ({ detail }) => {
   const id = useId();
+  const [date, setDate] = useState(todayJalali());
   const [reference, setReference] = useState('');
   const [busy, setBusy] = useState(false);
   const balance = detail.balance ?? 0;
   const settle = async () => {
     setBusy(true);
     try {
-      await api.post(`/api/hr/requests/${detail.id}/settled`, { reference: reference.trim() });
+      await api.post(`/api/hr/requests/${detail.id}/settled`, { date, reference: reference.trim() });
       toast.success('تسویه ثبت شد.');
       hrChanged();
     } catch (err) {
@@ -248,11 +287,19 @@ const SettleBox: React.FC<{ detail: HrRequestDetail }> = ({ detail }) => {
         {balanceLabel(balance)} ({detail.subject.name}).
         {balance < 0 && <span className="block text-xs text-ink-soft">برگشت مبلغ یا کسر آن از حقوق را در راهکاران ثبت کنید.</span>}
       </p>
-      <div>
-        <label htmlFor={`${id}-ref`} className={labelClass}>
-          شمارهٔ سند در راهکاران (اختیاری)
-        </label>
-        <input id={`${id}-ref`} value={reference} maxLength={REFERENCE_MAX} onChange={(e) => setReference(e.target.value)} className={`${inputClass} sm:w-60`} dir="ltr" />
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        <div>
+          <label htmlFor={`${id}-date`} className={labelClass}>
+            تاریخ تسویه
+          </label>
+          <JalaliDateInput id={`${id}-date`} value={date} onChange={setDate} />
+        </div>
+        <div>
+          <label htmlFor={`${id}-ref`} className={labelClass}>
+            شمارهٔ سند در راهکاران (اختیاری)
+          </label>
+          <input id={`${id}-ref`} value={reference} maxLength={REFERENCE_MAX} onChange={(e) => setReference(e.target.value)} className={inputClass} dir="ltr" />
+        </div>
       </div>
       <button type="button" onClick={settle} disabled={busy} className={primaryButtonClass}>
         <Scale className="w-4 h-4" /> تسویه شد
@@ -369,12 +416,13 @@ const DecisionBox: React.FC<{ detail: HrRequestDetail }> = ({ detail }) => {
 /** Finance records the mission advance as paid, with its document number in Rahkaran. */
 const PayBox: React.FC<{ detail: HrRequestDetail }> = ({ detail }) => {
   const id = useId();
+  const [date, setDate] = useState(todayJalali());
   const [reference, setReference] = useState('');
   const [busy, setBusy] = useState(false);
   const pay = async () => {
     setBusy(true);
     try {
-      await api.post(`/api/hr/requests/${detail.id}/paid`, { reference: reference.trim() });
+      await api.post(`/api/hr/requests/${detail.id}/paid`, { date, reference: reference.trim() });
       toast.success('پرداخت ثبت شد.');
       hrChanged();
     } catch (err) {
@@ -388,11 +436,19 @@ const PayBox: React.FC<{ detail: HrRequestDetail }> = ({ detail }) => {
       <p className="text-sm">
         مبلغ <b className="tabular-nums">{formatRial(detail.amount)} ریال</b> به {detail.subject.name}.
       </p>
-      <div>
-        <label htmlFor={`${id}-ref`} className={labelClass}>
-          شمارهٔ سند در راهکاران (اختیاری)
-        </label>
-        <input id={`${id}-ref`} value={reference} maxLength={REFERENCE_MAX} onChange={(e) => setReference(e.target.value)} className={`${inputClass} sm:w-60`} dir="ltr" />
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        <div>
+          <label htmlFor={`${id}-date`} className={labelClass}>
+            تاریخ پرداخت
+          </label>
+          <JalaliDateInput id={`${id}-date`} value={date} onChange={setDate} />
+        </div>
+        <div>
+          <label htmlFor={`${id}-ref`} className={labelClass}>
+            شمارهٔ سند در راهکاران (اختیاری)
+          </label>
+          <input id={`${id}-ref`} value={reference} maxLength={REFERENCE_MAX} onChange={(e) => setReference(e.target.value)} className={inputClass} dir="ltr" />
+        </div>
       </div>
       <button type="button" onClick={pay} disabled={busy} className={primaryButtonClass}>
         <Banknote className="w-4 h-4" /> پرداخت شد
@@ -488,6 +544,33 @@ const History: React.FC<{ detail: HrRequestDetail }> = ({ detail }) => (
   </ol>
 );
 
+const VIEWS_FIRST = 5;
+
+/** Who opened a request that carries national IDs, latest first; only HR has this list. */
+const Views: React.FC<{ views: NonNullable<HrRequestDetail['views']> }> = ({ views }) => {
+  const [all, setAll] = useState(false);
+  return (
+    <section className="space-y-2" aria-label="سابقهٔ دیدن">
+      <h4 className="text-sm font-black text-ink">سابقهٔ دیدن</h4>
+      <p className="text-xs text-muted">چون این فرم کد ملی و شمارهٔ حساب دارد. فقط منابع انسانی و مدیر سامانه این فهرست را می‌بینند.</p>
+      <ul className="space-y-1.5 text-xs">
+        {(all ? views : views.slice(0, VIEWS_FIRST)).map((v) => (
+          <li key={v.id} className="flex flex-wrap gap-x-2">
+            <span className="font-bold text-ink">{v.name}</span>
+            {v.position && <span className="text-muted">{v.position}</span>}
+            <span className="text-faint">{formatDateTime(v.at)}</span>
+          </li>
+        ))}
+      </ul>
+      {!all && views.length > VIEWS_FIRST && (
+        <button type="button" onClick={() => setAll(true)} className="text-xs font-bold text-red-800 hover:underline">
+          همه ({toPersianDigits(views.length)})
+        </button>
+      )}
+    </section>
+  );
+};
+
 /** One request: where it is, what it asks, what this person may do with it now, and its history. */
 export const HrRequestModal: React.FC<{ id: string; onClose: () => void; onEdit: (detail: HrRequestDetail) => void }> = ({ id, onClose, onEdit }) => {
   const { data: detail, error } = useHrRequest(id);
@@ -551,12 +634,19 @@ export const HrRequestModal: React.FC<{ id: string; onClose: () => void; onEdit:
 
         <RatingBox requestId={detail.id} enabled={detail.mine && (detail.status === 'done' || detail.status === 'rejected')} />
 
+        {IDENTITY_FORMS.includes(detail.form) && !detail.mine && (
+          <p className="flex items-center gap-1.5 text-xs text-muted">
+            <Eye className="w-3.5 h-3.5 shrink-0" /> این فرم کد ملی و شمارهٔ حساب دارد؛ باز کردن آن با نام شما ثبت شد.
+          </p>
+        )}
         <Details detail={detail} />
 
         <section className="space-y-2">
           <h4 className="text-sm font-black text-ink">تاریخچه</h4>
           <History detail={detail} />
         </section>
+
+        {detail.views && <Views views={detail.views} />}
 
         {detail.can.cancel && <CancelBox detail={detail} onDone={onClose} />}
       </div>

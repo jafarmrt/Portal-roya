@@ -25,9 +25,12 @@ test('puts a unit under a deputyship', async ({ page }) => {
   await made.getByLabel('نام').fill('معاونت آزمون نقش‌ها');
   await made.getByRole('button', { name: 'معاونت', exact: true }).click();
   await made.getByRole('button', { name: 'افزودن' }).click();
+  // Its deputy is chosen in «نقش‌ها».
+  await page.getByRole('button', { name: 'تعیین معاون معاونت آزمون نقش‌ها در «نقش‌ها»' }).click();
+  await expect(page.getByRole('dialog', { name: 'معاون' }).getByRole('heading', { name: 'دارندهٔ این نقش در معاونت آزمون نقش‌ها' })).toBeVisible();
+  await page.goto('/#admin/units');
   await page.getByRole('button', { name: 'ویرایش معاونت آزمون نقش‌ها' }).click();
   const unit = page.getByRole('dialog', { name: 'معاونت آزمون نقش‌ها' });
-  await expect(unit.getByText('معاون', { exact: true })).toBeVisible();
   page.on('dialog', (d) => void d.accept());
   await unit.getByRole('button', { name: 'حذف' }).click();
   await expect(page.getByRole('button', { name: 'ویرایش معاونت آزمون نقش‌ها' })).toHaveCount(0);

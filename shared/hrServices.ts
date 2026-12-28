@@ -8,6 +8,12 @@ import { JALALI_MONTH_NAMES, toPersianDigits } from './jalali.js';
 
 export type HrFormId = 'advance' | 'mission' | 'insurance';
 export const HR_FORM_IDS: HrFormId[] = ['advance', 'mission', 'insurance'];
+/** Forms that carry national IDs and a bank account: opening one is recorded, and lists leave those out. */
+export const IDENTITY_FORMS: HrFormId[] = ['insurance'];
+/** Reading the same request again within this many minutes is the same visit. */
+export const VIEW_VISIT_MINUTES = 30;
+/** The latest visits a request shows. */
+export const VIEWS_SHOWN = 100;
 export const isHrForm = (value: unknown): value is HrFormId => HR_FORM_IDS.includes(value as HrFormId);
 
 export interface HrFormInfo {
@@ -137,6 +143,7 @@ export type HrAction =
   | 'submitted'
   | 'resubmitted'
   | 'approved'
+  | 'executed'
   | 'auto_approved'
   | 'rejected'
   | 'returned'
@@ -148,12 +155,16 @@ export type HrAction =
   | 'list_removed'
   | 'list_paid'
   | 'list_closed'
+  | 'pay_failed'
+  | 'payment_undone'
+  | 'payment_corrected'
   | 'reported'
   | 'settled';
 export const HR_ACTION_LABELS: Record<HrAction, string> = {
   submitted: 'ثبت و ارسال',
   resubmitted: 'اصلاح و ارسال دوباره',
   approved: 'تأیید',
+  executed: 'اجرا شد',
   auto_approved: 'بدون این مرحله (درخواست خود تأییدکننده)',
   rejected: 'رد',
   returned: 'برگشت برای اصلاح',
@@ -165,6 +176,9 @@ export const HR_ACTION_LABELS: Record<HrAction, string> = {
   list_removed: 'حذف از فهرست مساعده',
   list_paid: 'واریز فهرست مساعده',
   list_closed: 'بستن فهرست و ارسال برای مالی',
+  pay_failed: 'واریز نشد',
+  payment_undone: 'برگرداندن ثبت پرداخت',
+  payment_corrected: 'اصلاح ثبت پرداخت',
   reported: 'ارسال گزارش تسویه',
   settled: 'تسویهٔ نهایی',
 };
@@ -380,6 +394,8 @@ export interface MissionSettlement {
   /** Finance's record of the settlement: the voucher number and a note. */
   reference?: string;
   settledAt?: string;
+  /** The day it was settled (Jalali), as finance wrote it. */
+  settledDate?: string;
 }
 
 /** «وضعیت نهایی»: positive when the company owes the colleague, negative when the colleague returns money. */
@@ -406,10 +422,17 @@ export const REFERENCE_MAX = 60;
 
 /** A request waits on its step this many working days before its approvers are reminded. */
 export const REMIND_AFTER_WORKDAYS = 2;
-export const REMIND_HOUR = 9;
+export const REMIND_HOUR = 8;
 
 /** «۱۴۰۵/۰۱۲»: the year and the request's place among that form's requests of the year. */
 export const hrNumber = (year: string, sequence: number) => `${year}/${String(sequence).padStart(3, '0')}`;
+
+/** What a request is searched by: whom it is for, their unit, its number, the form and where a mission goes. */
+export const requestSearchText = (r: { form: HrFormId; number: string; department: string; subjectName: string; data: unknown }) =>
+  [r.subjectName, r.department, r.number, HR_FORMS[r.form].label, (r.data as Partial<MissionData>).destination ?? ''].join(' ');
+
+/** Finished requests of others sent at a time; the ones still on their way are always all sent. */
+export const FINISHED_PAGE = 200;
 
 // ——— Amounts in rials, as the forms write them ———
 

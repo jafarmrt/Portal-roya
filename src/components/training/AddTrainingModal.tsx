@@ -11,6 +11,8 @@ import { inputClass, labelClass, Modal, primaryButtonClass, secondaryButtonClass
 interface AddTrainingModalProps {
   /** The training to edit; a new one is created when omitted. */
   training?: TrainingProgram;
+  /** What a new one starts with, e.g. from a unit's approved request. */
+  start?: Partial<TrainingInput>;
   onClose: () => void;
 }
 
@@ -46,10 +48,10 @@ const pick = (t: TrainingProgram): TrainingInput => ({
   prerequisites: t.prerequisites,
 });
 
-export const AddTrainingModal: React.FC<AddTrainingModalProps> = ({ training, onClose }) => {
+export const AddTrainingModal: React.FC<AddTrainingModalProps> = ({ training, start, onClose }) => {
   const { addTraining, updateTraining, appSettings, employees } = usePortal();
   const categories = appSettings?.trainingCategories ?? [];
-  const [form, setForm] = useState<TrainingInput>(() => (training ? pick(training) : emptyForm(categories[0] ?? '')));
+  const [form, setForm] = useState<TrainingInput>(() => (training ? pick(training) : { ...emptyForm(categories[0] ?? ''), ...start }));
   // Colleagues who can sign in, for an instructor from inside the company.
   const colleagues = employees
     .filter((e) => e.isActive && e.hasAccount)

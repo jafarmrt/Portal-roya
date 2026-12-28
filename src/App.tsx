@@ -1,5 +1,5 @@
 import React, { Suspense, useState } from 'react';
-import { AlertCircle, Loader2, LogIn } from 'lucide-react';
+import { AlertCircle, Eye, Loader2, LogIn } from 'lucide-react';
 import { Toaster } from 'react-hot-toast';
 import { PortalProvider, usePortal } from './context/PortalContext';
 import { Header } from './components/Header';
@@ -26,6 +26,7 @@ import { KudosListener } from './components/online/KudosListener';
 import { ThanksHost } from './components/thanks/ThanksHost';
 import { useAppearance } from './lib/appearance';
 import { useToastLimit } from './lib/toastLimit';
+import { viewPortalAs } from './lib/viewAs';
 
 const FullScreenLoader: React.FC<{ text: string }> = ({ text }) => (
   <div className="min-h-screen bg-page flex flex-col items-center justify-center gap-4" role="status">
@@ -105,6 +106,21 @@ const GuestBanner: React.FC = () => {
   );
 };
 
+/** While an administrator looks at the portal as an ordinary colleague: what that means, and the way back. */
+const ColleagueViewBanner: React.FC = () => (
+  <div className="bg-sky-50 border-b border-sky-200 text-sky-950" role="status">
+    <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-2 flex flex-wrap items-center justify-between gap-2 text-xs">
+      <span className="flex items-start gap-2 leading-relaxed">
+        <Eye className="w-4 h-4 mt-0.5 shrink-0 text-sky-700" />
+        پرتال را مثل یک همکار عادی می‌بینید: بدون بخش‌های «پیش‌نمایش» و بدون دسترسی ادمین. کارهای خودتان سر جایشان‌اند و هر چه ثبت کنید واقعی است.
+      </span>
+      <button type="button" onClick={() => void viewPortalAs('self')} className="px-3 py-2 rounded-lg bg-action text-white font-bold hover:bg-action-hover">
+        بازگشت به دید ادمین
+      </button>
+    </div>
+  </div>
+);
+
 const MainContent: React.FC = () => {
   const { activeTab, isSetupComplete, authChecked, currentUser, isGuest, appSettings, isLoading, error, notifications, featureOn } = usePortal();
   const [isMobileNavOpen, setIsMobileNavOpen] = useState(false);
@@ -138,6 +154,7 @@ const MainContent: React.FC = () => {
       <Header onToggleMobileNav={groupedMenu ? undefined : () => setIsMobileNavOpen(!isMobileNavOpen)} isMobileNavOpen={isMobileNavOpen} />
       {groupedMenu ? <GroupBar /> : <Navigation isMobileNavOpen={isMobileNavOpen} onCloseMobileNav={() => setIsMobileNavOpen(false)} />}
       {isGuest && <GuestBanner />}
+      {currentUser?.asColleague && <ColleagueViewBanner />}
       <SiteBanner />
       <PushPrompt />
 

@@ -8,30 +8,28 @@ import type { DepartmentPage, UserProfile } from '../../types';
 import { Avatar } from '../common/Avatar';
 import { loadModule } from '../common/ErrorBoundary';
 import { inputClass, labelClass, Modal, primaryButtonClass, secondaryButtonClass } from '../common/Modal';
-import { OwnerSelect } from '../documents/DocumentModals';
+import { UnitHead } from '../org/UnitHead';
 import { SystemIcon } from '../systems/SystemIcon';
 
 const RichTextEditor = lazy(loadModule(() => import('../news/RichTextEditor')));
 
 const byName = (a: UserProfile, b: UserProfile) => `${a.lastName} ${a.firstName}`.localeCompare(`${b.lastName} ${b.firstName}`, 'fa');
 
-/** Portal admins edit every page and choose its head; a department's head edits its own page. */
+/** Portal admins edit every page; a department's head edits its own page. */
 function useCanEdit() {
   const { can, currentUser } = usePortal();
   return (page: DepartmentPage | undefined) => can('settings.manage') || Boolean(currentUser && page?.headId === currentUser.id);
 }
 
 const EditPageModal: React.FC<{ department: string; page?: DepartmentPage; onClose: () => void }> = ({ department, page, onClose }) => {
-  const { can, saveDepartmentPage } = usePortal();
-  const isAdmin = can('settings.manage');
-  const [headId, setHeadId] = useState<string | null>(page?.headId ?? null);
+  const { saveDepartmentPage } = usePortal();
   const [about, setAbout] = useState(page?.about ?? '');
   const [busy, setBusy] = useState(false);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setBusy(true);
-    const ok = await saveDepartmentPage(department, isAdmin ? { headId, about } : { about });
+    const ok = await saveDepartmentPage(department, { about });
     setBusy(false);
     if (ok) onClose();
   };
@@ -54,11 +52,8 @@ const EditPageModal: React.FC<{ department: string; page?: DepartmentPage; onClo
     >
       <form id="department-page-form" onSubmit={handleSubmit} className="space-y-4">
         <div>
-          <label htmlFor="department-head" className={labelClass}>مسئول واحد</label>
-          <OwnerSelect id="department-head" value={headId} onChange={setHeadId} emptyLabel="تعیین نشده" disabled={!isAdmin} />
-          <p className="text-xs text-muted mt-1">
-            {isAdmin ? 'مسئول واحد می‌تواند متن این صفحه را خودش به‌روز کند.' : 'مسئول واحد را ادمین پرتال تعیین می‌کند.'}
-          </p>
+          <UnitHead department={department} onLeave={onClose} unsaved={() => about !== (page?.about ?? '')} />
+          <p className="text-xs text-muted mt-1">او می‌تواند متن این صفحه را خودش به‌روز کند.</p>
         </div>
         <div>
           <label htmlFor="department-about" className={labelClass}>برای چه کارهایی به ما مراجعه کنید</label>

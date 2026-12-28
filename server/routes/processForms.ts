@@ -93,7 +93,8 @@ const step = z.object({
   everyone: z.boolean().optional(),
   hint: text(600).optional(),
   when: condition.optional(),
-  task: z.enum(['pay', 'receive', 'report', 'settle']).optional(),
+  task: z.enum(['pay', 'receive', 'report', 'settle', 'execute']).optional(),
+  from: key.optional(),
   sets: z.enum(['amount', 'grade']).optional(),
 });
 const definition = z.object({
@@ -115,6 +116,7 @@ const definition = z.object({
   starters: z.union([z.object({ who: z.literal('managers') }), z.object({ who: z.literal('everyone') }), z.object({ who: z.literal('units'), units: z.array(z.string().max(200)).max(200) })]).optional(),
   remindAfter: z.number().int().min(0).max(REMIND_MAX).optional(),
   substitutes: z.boolean().optional(),
+  confidential: z.boolean().optional(),
 });
 
 /** The requests on their way, by the version they are on. */
@@ -132,9 +134,12 @@ async function openRequests(): Promise<{ form: string; version: number | null; c
 function read(input: unknown, id: string): CaseFormDef {
   const def = parse(definition, input);
   if (isCodedForm(id)) return codedForm(id, { ...def, steps: def.steps.map((s) => ({ ...s, signer: s.signer || s.label.slice(0, 100) }) as CaseStepDef) });
-  // Only a form in code has jobs of its own and an amount or a grade to settle.
+  // Any form may end with «اجرا»; only a form in code has the other jobs and an amount or a grade to settle.
   for (const s of def.steps) {
-    delete s.task;
+    if (s.task !== 'execute') {
+      delete s.task;
+      delete s.from;
+    }
     delete s.sets;
   }
   return {

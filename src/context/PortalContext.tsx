@@ -142,9 +142,8 @@ export type ProfileUpdate = Partial<
   >
 >;
 
-/** A profile update from staff management, which may also make the colleague the head of their unit. */
+/** A profile update from staff management. */
 export type ManagedProfileUpdate = ProfileUpdate & {
-  isUnitHead?: boolean;
   /** When switching someone off: who takes over their roles and open work, or null for nobody. */
   handoverTo?: string | null;
 };
@@ -380,7 +379,7 @@ interface PortalContextType {
   sendGuideFeedback: (id: string, helpful: boolean) => Promise<void>;
   /** Resolves to the name of the colleague the question went to, or undefined when it failed. */
   askGuideQuestion: (id: string, text: string) => Promise<string | undefined>;
-  saveDepartmentPage: (department: string, page: { headId?: string | null; about: string }) => Promise<boolean>;
+  saveDepartmentPage: (department: string, page: { about: string }) => Promise<boolean>;
   markNotificationRead: (id: string) => Promise<void>;
   markAllNotificationsRead: () => Promise<void>;
   deleteNotification: (id: string) => Promise<void>;
@@ -766,6 +765,8 @@ export const PortalProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         // A mission approved or cancelled comes to the calendar or leaves it.
         if (resource === 'hr' && missionsOnCalendar.current) refreshSoon('calendar');
         if (resource === 'meetings') window.dispatchEvent(new Event(MEETINGS_EVENT));
+        // The person's own meetings are on their calendar too.
+        if (resource === 'meetings') refreshSoon('calendar');
         if (resource in loaders) refreshSoon(resource as Resource);
       } catch {
         // Ignore malformed events.

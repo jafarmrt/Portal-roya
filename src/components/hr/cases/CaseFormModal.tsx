@@ -73,17 +73,19 @@ export const CaseFormModal: React.FC<{
   def: CaseFormDef | StartableForm;
   summary: CaseSummary;
   existing?: CaseView;
+  /** Whom a new form is about, already settled where it was opened from («پروندهٔ خروج»). */
+  about?: { id: string; name: string; position: string; department: string };
   onClose: () => void;
   onSaved: (id: string) => void;
-}> = ({ def, summary, existing, onClose, onSaved }) => {
+}> = ({ def, summary, existing, about, onClose, onSaved }) => {
   const { currentUser, employees, appSettings } = usePortal();
   const id = useId();
   const form = def.id;
   const mine = currentUser?.department;
   // The units it may be sent for; an open form being corrected carries only its description.
   const units = 'units' in def ? def.units : startersOf(def).who === 'managers' || !mine ? summary.units : [...new Set([mine, ...summary.units])];
-  const [subjectId, setSubjectId] = useState(existing?.subject?.id ?? '');
-  const [values, setValues] = useState<CaseValues>(() => existing?.data ?? (def.subject === 'none' && units.length === 1 && formFields(def).some((f) => f.key === 'department') ? { department: units[0] } : {}));
+  const [subjectId, setSubjectId] = useState(existing?.subject?.id ?? about?.id ?? '');
+  const [values, setValues] = useState<CaseValues>(() => existing?.data ?? (about ? Object.fromEntries(formFields(def).filter((f) => f.prefill === 'position').map((f) => [f.key, about.position])) : def.subject === 'none' && units.length === 1 && formFields(def).some((f) => f.key === 'department') ? { department: units[0] } : {}));
   const [comment, setComment] = useState('');
   const [busy, setBusy] = useState(false);
   const [preview, setPreview] = useState<CasePreview | null>(null);
@@ -181,9 +183,9 @@ export const CaseFormModal: React.FC<{
         {def.hint && <p className="text-sm text-ink-soft">{def.hint}</p>}
         {def.subject === 'colleague' && (
           <section className="space-y-2">
-            {existing ? (
+            {existing || about ? (
               <p className="text-sm">
-                <b>{existing.subject?.name}</b> · {existing.department}
+                <b>{existing?.subject?.name ?? about?.name}</b> · {existing?.department ?? about?.department}
               </p>
             ) : (
               <div>
@@ -200,7 +202,7 @@ export const CaseFormModal: React.FC<{
                 </SearchableSelect>
               </div>
             )}
-            {subject && !existing && (
+            {subject && !existing && !about && (
               <p className="text-xs text-muted">
                 {subject.department}
                 {subject.employeeCode ? ` · کد پرسنلی ${toPersianDigits(subject.employeeCode)}` : ''}

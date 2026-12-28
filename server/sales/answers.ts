@@ -1,4 +1,4 @@
-import { and, desc, eq, isNotNull } from 'drizzle-orm';
+import { and, desc, eq, inArray, isNotNull } from 'drizzle-orm';
 import { featureState } from '../../shared/features.js';
 import { ADMIN_ROLE_ID } from '../../shared/permissions.js';
 import type { CompanyTarget, OwnTarget, PersonLine, Progress, SalesAnswer, SalesPageData, SalesSettings, SalesStatus, Share, UnitDetail, UnitLine } from '../../shared/sales.js';
@@ -8,6 +8,7 @@ import { employees, salesSyncs, salesUnits } from '../db/schema.js';
 import { withoutSecrets } from '../errorLog.js';
 import { featureConfig } from '../features.js';
 import { HttpError } from '../http.js';
+import { loadManagers } from '../managers.js';
 import { fullName } from '../serializers.js';
 import { colleaguesOf, type Figures, lastMonth, loadFigures, type Tally } from './figures.js';
 import { recentMoments } from './moments.js';
@@ -16,8 +17,8 @@ import { isSalesSetUp, isStale, lastGood, loadSalesSettings } from './store.js';
 import { salesViewNames } from './views.js';
 
 // Who sees what of «تارگت فروش», decided here and never in the browser: the company is everyone's; a unit's
-// amounts are for its people, those who run it and their direct managers; a person's figures are for them, their
-// direct manager, whoever runs their unit, and holders of «مشاهدهٔ تارگت همهٔ واحدها».
+// amounts are for its people, those who run it and their managers; a person's figures are for them, their
+// manager (server/managers.ts), whoever runs their unit, and holders of «مشاهدهٔ تارگت همهٔ واحدها».
 
 interface View {
   figures: Figures;
@@ -26,7 +27,7 @@ interface View {
   updatedAt: string | null;
   /** The viewer's own number in the views. */
   party: number | null;
-  /** The viewer's direct reports, by their number in the views. */
+  /** The colleagues who report to the viewer, by their number in the views. */
   reports: number[];
   all: boolean;
   runs: (code: string) => boolean;
@@ -47,12 +48,13 @@ async function viewFor(viewer: SessionUser, now: Date): Promise<View | 'none' | 
   const good = isSalesSetUp() ? await lastGood() : undefined;
   if (!good) return 'none';
   if (isStale(good.startedAt, now, rules)) return 'stale';
+  const managers = await loadManagers();
   const [figures, reports] = await Promise.all([
     loadFigures(good.id, now),
     db
       .select({ partyId: employees.rahkaranPartyId })
       .from(employees)
-      .where(and(eq(employees.directManagerId, viewer.id), eq(employees.isActive, true), isNotNull(employees.rahkaranPartyId))),
+      .where(and(inArray(employees.id, managers.reportsOf(viewer.id).map((p) => p.id)), isNotNull(employees.rahkaranPartyId))),
   ]);
   return {
     figures,

@@ -108,6 +108,8 @@ export interface CurrentUser extends UserProfile {
   permissions: Permission[];
   /** Their roles today, the main one first (shared/org.ts). */
   orgRoles: HeldRole[];
+  /** An administrator who is looking at the portal as an ordinary colleague (src/lib/viewAs.ts). */
+  asColleague: boolean;
 }
 
 export type PollQuestionType = 'single' | 'multiple' | 'rating' | 'text';
@@ -547,7 +549,7 @@ export interface CalendarRsvpRow {
   respondedAt: string | null;
 }
 
-export type NotificationType = 'birthday' | 'poll' | 'announcement' | 'training' | 'calendar' | 'profile' | 'welcome' | 'document' | 'system' | 'suggestion' | 'todo' | 'kudos' | 'notice' | 'task' | 'event' | 'recognition' | 'dayStart' | 'recruitment' | 'hr' | 'meeting' | 'work' | 'sales';
+export type NotificationType = 'birthday' | 'poll' | 'announcement' | 'training' | 'calendar' | 'profile' | 'welcome' | 'document' | 'system' | 'suggestion' | 'todo' | 'kudos' | 'notice' | 'task' | 'event' | 'recognition' | 'dayStart' | 'recruitment' | 'hr' | 'meeting' | 'work' | 'sales' | 'morning';
 
 export interface NotificationItem {
   id: string;
@@ -558,6 +560,8 @@ export interface NotificationItem {
   isRead: boolean;
   linkTab?: ActiveTab;
   linkId?: string;
+  /** The reminders gathered in a morning message, each with its own link. */
+  items?: { title: string; message: string; type: NotificationType; linkTab?: ActiveTab; linkId?: string; done?: boolean }[];
 }
 
 export interface PortalDocument {

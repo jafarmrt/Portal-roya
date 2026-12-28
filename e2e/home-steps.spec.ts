@@ -1,6 +1,6 @@
 import { expect, test, type Browser, type Page } from '@playwright/test';
 import moment from 'moment-jalaali';
-import { endOldMenu, withSteps } from './menu';
+import { endOldMenu, withParts, withSteps } from './menu';
 
 // The dashboard for everyone changes one step at a time: each switch adds its own card, or its own buttons, and
 // leaves every other card where it was.
@@ -89,15 +89,122 @@ test('the waiting card stays what it was and gets the button of the first answer
   await admin.close();
 });
 
-test('the settings keep these switches together, each saying what it changes', async ({ browser }) => {
+test('with «هر برنامه یک جا» the week stands in the calendar alone, and the lists keep what needs an answer', async ({ browser }) => {
+  const { id, admin, context } = await colleague(browser, 'steps.once', 'finance-expert');
+  const event = async (title: string, rsvp: boolean) =>
+    expect((await admin.request.post('/api/calendar_events', { data: { title, date: today, time: '11:00', type: 'meeting', notify: false, rsvp, targetUserIds: [id] } })).ok()).toBe(true);
+  await event('جلسهٔ گام یک‌جا', false);
+  await event('هم‌اندیشی گام یک‌جا', true);
+  // The nearest course of all, so it is the one the course card would show.
+  const course = await admin.request.post('/api/trainings', {
+    data: { title: 'دورهٔ گام یک‌جا', instructor: 'مدرس', date: today, time: '08:00', duration: '', location: '', capacity: 5, description: 'شرح', category: 'مهارتی' },
+  });
+  expect(course.ok(), await course.text()).toBe(true);
+  expect((await context.request.post(`/api/trainings/${(await course.json()).id}/enroll`)).ok()).toBe(true);
+
+  const main = (page: Page) => page.getByRole('main');
+  for (const on of [false, true]) {
+    const page = await dashboard(context, 'waitingCard', ...(on ? ['homeOnce'] : []));
+    const waiting = page.getByRole('region', { name: 'منتظر من' });
+    // It asks for an answer, so it waits here either way.
+    await expect(waiting.getByRole('button', { name: /^هم‌اندیشی گام یک‌جا/ }).first()).toBeVisible();
+    await expect(waiting.getByRole('heading', { name: 'این هفته' })).toHaveCount(on ? 0 : 1);
+    await expect(main(page).getByText('جلسهٔ گام یک‌جا', { exact: true })).toHaveCount(on ? 1 : 2);
+    await expect(main(page).getByRole('heading', { name: 'دورهٔ گام یک‌جا' })).toHaveCount(on ? 0 : 1);
+    await expect(main(page).getByRole('list', { name: 'برنامهٔ روزهای پیش رو' }).getByText('جلسهٔ گام یک‌جا')).toBeVisible();
+    await endOldMenu(page);
+    await page.close();
+  }
+
+  // The older list, without «کار من» and without buttons.
+  const old = await context.newPage();
+  await withParts(old, { off: ['roleHome', 'deskPage', 'myWork'], on: ['homeOnce'] });
+  await old.goto('/#dashboard');
+  const list = old.getByRole('region', { name: 'منتظر اقدام شما' });
+  await expect(list.getByText('هم‌اندیشی گام یک‌جا')).toBeVisible();
+  await expect(list.getByText('جلسهٔ گام یک‌جا', { exact: true })).toHaveCount(0);
+  await expect(list.getByText('دورهٔ گام یک‌جا')).toHaveCount(0);
+
+  // On a phone the calendar is open until it is folded away, and stays as it was left.
+  await old.setViewportSize({ width: 390, height: 844 });
+  const fold = old.getByRole('button', { name: 'تقویم', exact: true, expanded: true });
+  await expect(old.getByRole('list', { name: 'برنامهٔ روزهای پیش رو' })).toBeVisible();
+  await fold.first().click();
+  await expect(old.getByRole('list', { name: 'برنامهٔ روزهای پیش رو' })).toBeHidden();
+  await old.reload();
+  await expect(old.getByRole('heading', { name: 'آخرین اخبار و اطلاعیه‌ها' })).toBeVisible();
+  await expect(old.getByRole('list', { name: 'برنامهٔ روزهای پیش رو' })).toBeHidden();
+  await endOldMenu(old);
+  await context.close();
+  await admin.close();
+});
+
+test('one page of the settings has the cards, their order and their switches', async ({ browser }) => {
   const admin = await browser.newContext({ storageState: 'e2e/.auth/admin.json' });
   const page = await admin.newPage();
   await page.goto('/#admin/features');
-  await expect(page.getByRole('heading', { name: 'صفحهٔ اول، قدم به قدم' })).toBeVisible();
-  const target = page.locator('[id="settings-feature.yearPathCard"]');
+  await page.getByRole('main').getByRole('button', { name: 'تنظیم صفحهٔ اول' }).click();
+  await expect(page).toHaveURL(/#admin\/dashboard$/);
+
+  // Nothing here is saved: other tests look at the same page.
+  const cards = page.getByRole('list', { name: 'ترتیب کارت‌ها' });
+  const target = cards.locator('[id="settings-feature.yearPathCard"]');
   await expect(target.getByRole('radio', { name: 'خاموش' })).toHaveAttribute('aria-checked', 'true');
-  // Chosen but not saved.
+  await expect(target.getByRole('button', { name: 'بالا بردن مسیر سال' })).toHaveCount(0);
   await target.getByRole('radio', { name: 'پیش‌نمایش' }).click();
   await expect(target.getByRole('radio', { name: 'پیش‌نمایش' })).toHaveAttribute('aria-checked', 'true');
+
+  // It has a place among the others now, and moves over the card above it.
+  const picture = page.getByRole('figure', { name: 'پیش‌نمایش روی کامپیوتر' });
+  const place = async (name: string) => (await picture.textContent())!.indexOf(name);
+  expect(await place('مسیر سال')).toBeGreaterThan(await place('یادداشت‌های من'));
+  await target.getByRole('button', { name: 'بالا بردن مسیر سال' }).click();
+  await expect.poll(async () => (await place('مسیر سال')) < (await place('یادداشت‌های من'))).toBe(true);
+
+  // Switched off, a card leaves the page and keeps its place in the list.
+  const birthdays = cards.getByRole('listitem').filter({ hasText: 'تولد همکاران' });
+  await birthdays.getByRole('radio', { name: 'خاموش' }).click();
+  await expect(picture).not.toContainText('تولد همکاران');
+  await expect(birthdays).toBeVisible();
+  await expect(page.getByRole('region', { name: 'تغییرهای ذخیره‌نشده' })).toBeVisible();
+  await admin.close();
+});
+
+test('the home page by role is offered no more; where it was left on it is switched off and goes', async ({ browser }) => {
+  const admin = await browser.newContext({ storageState: 'e2e/.auth/admin.json' });
+  const page = await admin.newPage();
+  // Its state is this page's own: the other tests run on it at the same time.
+  let state = 'preview';
+  const withState = (body: { values: Record<string, unknown> }) => ({ ...body, values: { ...body.values, 'feature.roleHome': state } });
+  await page.route('**/api/settings/centre', async (route) => {
+    if (route.request().method() === 'GET') {
+      const response = await route.fetch();
+      return route.fulfill({ response, json: withState(await response.json()) });
+    }
+    const { changes } = route.request().postDataJSON() as { changes: { key: string; value: string }[] };
+    expect(changes.map((c) => [c.key, c.value])).toEqual([['feature.roleHome', 'off']]);
+    state = 'off';
+    const saved = await (await page.request.get('/api/settings/centre')).json();
+    return route.fulfill({ json: { saved: ['feature.roleHome'], failed: [], ...withState(saved) } });
+  });
+  await page.goto('/#admin/dashboard');
+  const cards = page.locator('[id="settings-portal.dashboardCards"]');
+  const roleHome = page.locator('[id="settings-feature.roleHome"]');
+  const search = page.getByLabel('جستجو در تنظیمات');
+  const found = page.getByRole('region', { name: 'نتیجهٔ جست‌وجو' });
+  await expect(cards.getByText(/«خانهٔ تازه بر اساس نقش» در پیش‌نمایش است/)).toBeVisible();
+  await search.fill('خانهٔ تازه بر اساس نقش');
+  await expect(found.getByRole('button', { name: /خانهٔ تازه بر اساس نقش$/ })).toBeVisible();
+
+  // It stays in sight until «خاموش» is saved.
+  await roleHome.getByRole('radio', { name: 'خاموش' }).click();
+  await expect(roleHome.getByText('ذخیره نشده')).toBeVisible();
+  await page.getByRole('button', { name: 'ذخیره', exact: true }).click();
+  await expect(page.getByText('تغییرها ذخیره شد.')).toBeVisible();
+  await expect(roleHome).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'چیدمان خانهٔ هر نقش' })).toHaveCount(0);
+  await expect(found.getByRole('button', { name: /خانهٔ تازه بر اساس نقش$/ })).toHaveCount(0);
+  await expect(cards.getByRole('radiogroup', { name: 'وضعیت امروز و فردا' })).toBeVisible();
+  await page.unrouteAll({ behavior: 'ignoreErrors' });
   await admin.close();
 });

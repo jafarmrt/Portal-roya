@@ -13,7 +13,8 @@ import { CrmSettingsPage } from './CrmPages';
 import { BoxesPage, CategoriesPage, EmojisPage, EventsPage, OccasionsPage, ThanksSettingsPage } from './CulturePages';
 import { HistoryPage } from './HistoryPage';
 import { MenuBuilderPage } from './MenuBuilder';
-import { DashboardPage, FeaturesPage, LookPage, PilotPage, WorkLinksPage } from './MenuPages';
+import { HomePageSettings } from './HomePageSettings';
+import { FeaturesPage, LookPage, PilotPage, WorkLinksPage } from './MenuPages';
 import { ManagedListPage, RolesPage, SubstitutesPage, UnitsPage } from './OrgPages';
 import { FieldCards } from './parts';
 import { SalesSettingsPage } from './SalesPages';
@@ -53,6 +54,11 @@ interface Target {
 
 /** A role of the organisation is opened, not scrolled to. */
 const ROLE_TARGET = 'org-role.';
+/** «org-role.unit-head@12»: the role, and the unit it is asked for when it is held for one. */
+const askedIn = (key: string) => {
+  const [roleId, unitId] = key.slice(ROLE_TARGET.length).split('@');
+  return { roleId, unitId };
+};
 const nameIn = (key: string) => key.slice(key.indexOf('.') + 1);
 
 interface Health {
@@ -69,7 +75,7 @@ function pageBody(id: SettingsPageId, target: Target | null, onChecked: () => vo
     case 'locations':
       return <ManagedListPage key="locations" list="locations" />;
     case 'roles':
-      return <RolesPage asked={target?.key.startsWith(ROLE_TARGET) ? { roleId: target.key.slice(ROLE_TARGET.length), at: target.at } : undefined} />;
+      return <RolesPage asked={target?.key.startsWith(ROLE_TARGET) ? { ...askedIn(target.key), at: target.at } : undefined} />;
     case 'substitutes':
       return <SubstitutesPage />;
     case 'access':
@@ -81,7 +87,7 @@ function pageBody(id: SettingsPageId, target: Target | null, onChecked: () => vo
     case 'pilot':
       return <PilotPage />;
     case 'dashboard':
-      return <DashboardPage key={target?.at} first={target?.key === 'portal.dashboardDefaultOrder' ? 'order' : target?.key === 'portal.dashboardCards' ? 'cards' : 'roles'} />;
+      return <HomePageSettings key={target?.at} openRoles={target?.key.startsWith('portal.home')} />;
     case 'work':
       return <WorkLinksPage />;
     case 'look':
@@ -162,9 +168,7 @@ const Centre: React.FC = () => {
     if (field) go(field.page, key);
     else if (key.startsWith('role.') || key.startsWith('orgRole.')) go('access');
     else if (key.startsWith('holder.')) {
-      const [role, unit] = nameIn(key).split('@');
-      if (unit) go('units', `org-unit.${unit}`);
-      else go('roles', `${ROLE_TARGET}${role}`);
+      go('roles', `${ROLE_TARGET}${nameIn(key)}`);
     } else if (key.startsWith('unit.')) go('units', `org-unit.${nameIn(key)}`);
   };
 

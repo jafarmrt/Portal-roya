@@ -1,11 +1,12 @@
 import React, { useId, useState } from 'react';
-import { Building2, Network, Pencil, Plus, Store, Trash2 } from 'lucide-react';
+import { Building2, Network, Pencil, Plus, Store, Trash2, UserCog } from 'lucide-react';
 import { headRoleOf, type OrgUnit, UNIT_KINDS, type UnitKind } from '../../../shared/org';
 import { usePortal } from '../../context/PortalContext';
 import { api } from '../../lib/api';
 import { toPersianDigits } from '../../lib/jalali';
 import { inputClass, labelClass, Modal, primaryButtonClass, secondaryButtonClass } from '../common/Modal';
-import { cardClass, HolderPicker, UnitSelect, unitTree, useOrgChange, usePersonName, useUnitImpact } from './parts';
+import { cardClass, UnitSelect, unitTree, useOrgChange, usePersonName, useUnitImpact } from './parts';
+import { useAskForHead } from './UnitHead';
 
 const ICONS: Record<UnitKind, React.ReactNode> = {
   deputyship: <Network className="w-4 h-4" />,
@@ -37,22 +38,16 @@ const KindField: React.FC<{ value: UnitKind; onChange: (kind: UnitKind) => void;
   </fieldset>
 );
 
-/** What a unit is, what it is under and who answers for it. */
+/** What a unit is and what it is under. Who answers for it is chosen in «نقش‌ها». */
 const UnitModal: React.FC<{ unit: OrgUnit; onClose: () => void }> = ({ unit, onClose }) => {
   const { org } = usePortal();
   const id = useId();
   const { busy, run } = useOrgChange();
   const [name, setName] = useState(unit.name);
   const [kind, setKind] = useState(unit.kind);
-  const renaming = unit.listed && org.canManage.units && name.trim() !== '' && name.trim() !== unit.name;
+  const renaming = unit.listed && name.trim() !== '' && name.trim() !== unit.name;
   const impact = useUnitImpact(renaming ? unit.name : undefined);
   const [parentId, setParentId] = useState(unit.parentId ?? '');
-  const heldIn = (seat: Seat) => org.assignments.filter((a) => a.current && a.unitId === unit.id && a.roleId === seatRole(seat, unit.kind));
-  const [chiefs, setChiefs] = useState<Record<Seat, string[]>>(() => ({ deputy: heldIn('deputy').map((a) => a.personId), head: heldIn('head').map((a) => a.personId) }));
-  const seats = seatsOf({ kind, listed: unit.listed }).flatMap((seat) => {
-    const role = org.roles.find((r) => r.id === seatRole(seat, kind));
-    return role ? [{ seat, role }] : [];
-  });
 
   // A unit cannot be under itself or anything below it.
   const below = new Set([unit.id]);
@@ -64,18 +59,8 @@ const UnitModal: React.FC<{ unit: OrgUnit; onClose: () => void }> = ({ unit, onC
   const save = async (e: React.FormEvent) => {
     e.preventDefault();
     const done = await run(async () => {
-      if (org.canManage.units) {
-        if (unit.listed && name.trim() !== unit.name) await api.post('/api/settings/departments/rename', { from: unit.name, to: name.trim() });
-        await api.patch(`/api/org/units/${unit.id}`, { ...(unit.listed ? {} : { name: name.trim() }), kind, parentId: parentId || null });
-      }
-      if (!org.canManage.assign) return;
-      // A change of kind above has moved the head along to the new kind's role, and ended the role of a deputy.
-      for (const { seat, role } of seats) {
-        const before = heldIn(seat);
-        const [chosen] = chiefs[seat];
-        if (chosen && !before.some((a) => a.personId === chosen)) await api.post('/api/org/assignments', { personIds: [chosen], roleId: role.id, unitId: unit.id });
-        else if (!chosen) for (const a of before) await api.delete(`/api/org/assignments/${a.id}`);
-      }
+      if (unit.listed && name.trim() !== unit.name) await api.post('/api/settings/departments/rename', { from: unit.name, to: name.trim() });
+      await api.patch(`/api/org/units/${unit.id}`, { ...(unit.listed ? {} : { name: name.trim() }), kind, parentId: parentId || null });
     }, 'واحد ذخیره شد.');
     if (done) onClose();
   };
@@ -83,13 +68,13 @@ const UnitModal: React.FC<{ unit: OrgUnit; onClose: () => void }> = ({ unit, onC
   return (
     <Modal
       title={unit.name}
-      subtitle="نوع، جایگاه و مسئول این واحد"
+      subtitle="نوع و جایگاه این واحد"
       icon={ICONS[unit.kind]}
       size="md"
       onClose={onClose}
       footer={
         <>
-          {org.canManage.units && !unit.listed && (
+          {!unit.listed && (
             <button
               type="button"
               disabled={busy}
@@ -108,30 +93,20 @@ const UnitModal: React.FC<{ unit: OrgUnit; onClose: () => void }> = ({ unit, onC
       }
     >
       <form id={`${id}-form`} onSubmit={save} className="space-y-4">
-        {org.canManage.units && (
-          <>
-            <div>
-              <label htmlFor={`${id}-name`} className={labelClass}>نام</label>
-              <input id={`${id}-name`} value={name} maxLength={100} onChange={(e) => setName(e.target.value)} className={inputClass} />
-              {unit.listed && !impact && <p className="text-xs text-muted mt-1">نام تازه همه‌جا، در پروفایل همکاران و درخواست‌ها، اعمال می‌شود.</p>}
-              {impact && <p role="status" className="mt-1.5 p-2.5 rounded-xl bg-amber-50 text-amber-900 text-xs leading-relaxed">این‌ها به نام «{unit.name}» وصل‌اند و با نام تازه ادامه پیدا می‌کنند. {impact}.</p>}
-              {unit.aliases.length > 0 && <p className="text-xs text-muted mt-1">نام‌های پیشین: {unit.aliases.join('، ')}</p>}
-            </div>
-            {unit.listed && <KindField value={kind} onChange={setKind} kinds={['deputyship', 'unit', 'branch']} />}
-            <div>
-              <label htmlFor={`${id}-parent`} className={labelClass}>زیر نظر</label>
-              <UnitSelect id={`${id}-parent`} units={org.units.filter((u) => !below.has(u.id))} value={parentId} onChange={setParentId} empty="هیچ واحدی (مستقیم زیر مدیرعامل)" />
-              <p className="text-xs text-muted mt-1">مرحلهٔ «معاونت» درخواست‌ها به نزدیک‌ترین معاونت بالادست می‌رود.</p>
-            </div>
-          </>
-        )}
-        {org.canManage.assign &&
-          seats.map(({ seat, role }) => (
-            <div key={seat}>
-              <label htmlFor={`${id}-${seat}`} className={labelClass}>{seatName(seat, kind)}</label>
-              <HolderPicker id={`${id}-${seat}`} role={role} value={chiefs[seat]} onChange={(ids) => setChiefs({ ...chiefs, [seat]: ids })} />
-            </div>
-          ))}
+        <div>
+          <label htmlFor={`${id}-name`} className={labelClass}>نام</label>
+          <input id={`${id}-name`} value={name} maxLength={100} onChange={(e) => setName(e.target.value)} className={inputClass} />
+          {unit.listed && !impact && <p className="text-xs text-muted mt-1">نام تازه همه‌جا، در پروفایل همکاران و درخواست‌ها، اعمال می‌شود.</p>}
+          {impact && <p role="status" className="mt-1.5 p-2.5 rounded-xl bg-amber-50 text-amber-900 text-xs leading-relaxed">این‌ها به نام «{unit.name}» وصل‌اند و با نام تازه ادامه پیدا می‌کنند. {impact}.</p>}
+          {unit.aliases.length > 0 && <p className="text-xs text-muted mt-1">نام‌های پیشین: {unit.aliases.join('، ')}</p>}
+        </div>
+        {unit.listed && <KindField value={kind} onChange={setKind} kinds={['deputyship', 'unit', 'branch']} />}
+        <div>
+          <label htmlFor={`${id}-parent`} className={labelClass}>زیر نظر</label>
+          <UnitSelect id={`${id}-parent`} units={org.units.filter((u) => !below.has(u.id))} value={parentId} onChange={setParentId} empty="هیچ واحدی (مستقیم زیر مدیرعامل)" />
+          <p className="text-xs text-muted mt-1">مرحلهٔ «معاونت» درخواست‌ها به نزدیک‌ترین معاونت بالادست می‌رود.</p>
+        </div>
+        <p className="text-xs text-muted">مدیر این واحد در «نقش‌ها» تعیین می‌شود.</p>
       </form>
     </Modal>
   );
@@ -183,7 +158,7 @@ export const UnitsPanel: React.FC = () => {
   const nameOf = usePersonName();
   const [open, setOpen] = useState<string | null>(null);
   const [adding, setAdding] = useState(false);
-  const mayEdit = org.canManage.units || org.canManage.assign;
+  const ask = useAskForHead();
   const chosen = org.units.find((u) => u.id === open);
   const chiefsOf = (unit: OrgUnit) =>
     seatsOf(unit).map((seat) => ({
@@ -197,7 +172,7 @@ export const UnitsPanel: React.FC = () => {
       <div className="flex flex-wrap items-start gap-3">
         <div className="flex-1 min-w-0">
           <h3 id="org-units-title" className="text-sm font-black text-ink">ساختار واحدها</h3>
-          <p className="text-xs text-muted leading-relaxed">هر واحد زیر کدام معاونت است و چه کسی مسئول آن است. مسیر تأیید درخواست‌ها از همین‌جا خوانده می‌شود.</p>
+          <p className="text-xs text-muted leading-relaxed">هر واحد زیر کدام معاونت است و چه کسی مدیر آن است. مدیر هر واحد در «نقش‌ها» تعیین می‌شود. مسیر تأیید درخواست‌ها از همین ساختار خوانده می‌شود.</p>
         </div>
         {org.canManage.units && (
           <button type="button" onClick={() => setAdding(true)} className={secondaryButtonClass}><Plus className="w-4 h-4" /> واحد تازه</button>
@@ -224,7 +199,10 @@ export const UnitsPanel: React.FC = () => {
                   {unit.listed && ` · ${toPersianDigits(staff)} همکار`}
                 </span>
               </span>
-              {mayEdit && (
+              {ask && (
+                <button type="button" onClick={() => ask(unit, seatRole(chiefs[0].seat, unit.kind))} aria-label={`تعیین ${chiefs[0].name} ${unit.name} در «نقش‌ها»`} title={`تعیین ${chiefs[0].name} در «نقش‌ها»`} className="p-2 rounded-lg text-muted hover:text-ink hover:bg-white"><UserCog className="w-4 h-4" /></button>
+              )}
+              {org.canManage.units && (
                 <button type="button" onClick={() => setOpen(unit.id)} aria-label={`ویرایش ${unit.name}`} className="p-2 rounded-lg text-muted hover:text-ink hover:bg-white"><Pencil className="w-4 h-4" /></button>
               )}
             </li>

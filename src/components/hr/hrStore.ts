@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { HR_EVENT, usePortal } from '../../context/PortalContext';
 import { api } from '../../lib/api';
 import type { BatchStatus, HrAction, HrDecision, HrFormId, HrStatus } from '../../../shared/hrServices';
+import { FINISHED_PAGE } from '../../../shared/hrServices';
 import type { CaseCondition } from '../../../shared/hrCases';
 import type { RatingReport, RatingScore } from '../../../shared/hrRating';
 
@@ -35,16 +36,23 @@ export interface WaitingItem {
   detail: string;
   since: string;
   returned: boolean;
+  /** Finance's part of a request: approving, paying or settling money. */
+  payment?: boolean;
 }
 
 export interface HrSummary {
   canManage: boolean;
-  /** HR's managers and the holders of «مدیریت اداری و منابع انسانی»: they close the advance list. */
+  /** HR, its specialists included: they close the advance list. */
   canPrepareList: boolean;
+  /** «رضایت همکاران»: HR's managers and the holders of «مدیریت اداری و منابع انسانی». */
+  seesRatings?: boolean;
   /** The form builder: the holders of «ساخت و ویرایش فرم‌ها» and the HR manager. */
   canBuildForms?: boolean;
   /** Whether the advance lists tab shows (HR and finance). */
   seesLists: boolean;
+  /** The finance manager or whoever records payments, and how many payments wait on them. */
+  finance: boolean;
+  paymentsWaiting: number;
   /** Approvers see the inbox tab even when nothing waits. */
   approver: boolean;
   /** Requests and lists waiting on this person, and its first items. */
@@ -77,6 +85,8 @@ export interface HrStepView {
   task: HrTask | null;
   /** Part of a mission's settlement after the trip. */
   settlement: boolean;
+  /** Finance's step: ordering, paying or settling the money. */
+  finance: boolean;
   /** Its signer may change the amount. */
   setsAmount: boolean;
   hint: string;
@@ -112,6 +122,8 @@ export interface HrRequestView {
   nextListDate: string | null;
   paymentRef: string;
   paidAt: string | null;
+  /** The day the money was paid (Jalali); '' while it was not. */
+  paidDate: string;
   /** The mission advance the colleague received (0 until finance recorded the payment). */
   advancePaid: number;
   /** After the trip's report: what finance settles (positive: paid to the colleague; negative: returned). */
@@ -137,6 +149,8 @@ export interface HrEventView {
 
 export interface HrRequestDetail extends HrRequestView {
   events: HrEventView[];
+  /** Who opened a request with national IDs or an account, for HR; null when it is not kept or not theirs to read. */
+  views: { id: number; name: string; position: string; at: string }[] | null;
   can: {
     decide: boolean;
     decisions: HrDecision[];
@@ -151,6 +165,8 @@ export interface HrRequestDetail extends HrRequestView {
     settle: boolean;
     edit: boolean;
     cancel: boolean;
+    /** Correct what finance recorded on a mission, or take it back. */
+    fix: Record<'payment' | 'settlement', { correct: boolean; undo: boolean }>;
   };
 }
 
@@ -161,6 +177,8 @@ export interface BatchView {
   status: BatchStatus;
   preparedBy: { id: string | null; name: string };
   count: number;
+  /** Rows of it still to be paid. */
+  unpaid: number;
   total: number;
   waitingOn: NamedPerson[];
   waitingOnMe: boolean;
@@ -170,10 +188,26 @@ export interface BatchView {
   createdAt: string;
 }
 
+/** A row of a list: why it is still unpaid after its turn, and whether this person may take its payment back. */
+export interface BatchItem extends HrRequestView {
+  unpaidReason: string | null;
+  canUndo: boolean;
+}
+
+/** Rows of a list paid together: one day and one document. */
+export interface BatchPayment {
+  date: string;
+  reference: string;
+  ids: string[];
+  total: number;
+  canFix: boolean;
+}
+
 export interface BatchDetail extends BatchView {
-  items: HrRequestView[];
+  items: BatchItem[];
+  payments: BatchPayment[];
   events: HrEventView[];
-  can: { approve: boolean; pay: boolean };
+  can: { approve: boolean; pay: boolean; remove: boolean };
 }
 
 export interface AdvanceLists {
@@ -254,8 +288,11 @@ export function useHrSummary(): HrSummary | null | undefined {
   return data && !data.hidden ? data : null;
 }
 
-export function useHrRequests(enabled: boolean) {
-  return useHrLive(enabled, () => api.get<{ requests: HrRequestView[] }>('/api/hr/requests'));
+/** Every request on its way and the person's own; of the others' finished ones the latest `finished`, or those `query` finds. */
+export function useHrRequests(enabled: boolean, query = '', finished = FINISHED_PAGE) {
+  const path = `/api/hr/requests?finished=${finished}${query ? `&q=${encodeURIComponent(query)}` : ''}`;
+  const load = useCallback(() => api.get<{ requests: HrRequestView[]; older: number }>(path), [path]);
+  return useHrLive(enabled, load, path);
 }
 
 export function useHrRequest(id: string | null) {
@@ -269,6 +306,36 @@ export function useHrDelegations(enabled: boolean) {
 
 export function useAdvanceLists(enabled: boolean) {
   return useHrLive(enabled, () => api.get<AdvanceLists>('/api/hr/advances'));
+}
+
+export interface OpenPayment {
+  kind: 'list' | 'mission';
+  id: string;
+  title: string;
+  detail: string;
+  /** Negative when the colleague gives money back. */
+  amount: number;
+  task: 'approve' | 'pay' | 'settle';
+  waitingOn: NamedPerson[];
+  waitingOnMe: boolean;
+  daysWaiting: number;
+}
+export interface PaidPayment {
+  kind: 'list' | 'mission';
+  id: string;
+  key: string;
+  title: string;
+  detail: string;
+  amount: number;
+  date: string;
+  reference: string;
+}
+
+/** «پرداخت‌ها»: what finance has open, and the paid ones that match a search, newest first. */
+export function usePayments(query: string, limit: number) {
+  const path = `/api/hr/payments?limit=${limit}${query ? `&q=${encodeURIComponent(query)}` : ''}`;
+  const load = useCallback(() => api.get<{ open: OpenPayment[]; paid: PaidPayment[]; paidCount: number }>(path), [path]);
+  return useHrLive(true, load, path);
 }
 
 export function useBatch(id: string | null) {

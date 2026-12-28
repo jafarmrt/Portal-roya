@@ -19,7 +19,7 @@ const UnitManagers: React.FC<{ units: SalesStatus['units'] }> = ({ units }) => {
   // A unit the views no longer name keeps its managers until someone takes them off.
   const gone = Object.keys(value).filter((code) => !units.some((u) => u.code === code)).map((code) => ({ code, name: code, people: 0 }));
   return (
-    <Card id="settings-sales.managers" title="مدیر هر واحد فروش" hint="مدیر واحد تارگت و فروش هر نفر همان واحد را می‌بیند. مدیر مستقیم هر همکار، بدون این فهرست هم عدد او را می‌بیند.">
+    <Card id="settings-sales.managers" title="مدیر هر واحد فروش" hint="مدیر واحد تارگت و فروش هر نفر همان واحد را می‌بیند. مدیر هر همکار (مدیر مستقیم، و اگر تعیین نشده باشد مسئول واحدش) بدون این فهرست هم عدد او را می‌بیند.">
       {units.length + gone.length === 0 ? (
         <p className="text-xs text-muted">واحدهای فروش پس از اولین خواندن از راهکاران اینجا می‌آیند.</p>
       ) : (

@@ -97,9 +97,27 @@ export async function settleNotifications(userId: string, inbox: Pick<Inbox, 'wa
       .returning({ id: notifications.id });
     cleared += rows.length;
   }
+  if (gone.length > 0) cleared += await settleMorning(userId, new Set(gone), state!.seenAt);
   await db.insert(inboxState).values({ userId, waiting: links, seenAt: now }).onConflictDoUpdate({ target: inboxState.userId, set: { waiting: links, seenAt: now } });
   if (cleared > 0) notifyUsers([userId]);
   return cleared > 0;
+}
+
+/** The same for the reminders inside a morning message: those are ticked, and the message is read once all are. */
+async function settleMorning(userId: string, gone: Set<string>, seenAt: Date) {
+  const rows = await db
+    .select({ id: notifications.id, items: notifications.items, linkTab: notifications.linkTab })
+    .from(notifications)
+    .where(and(eq(notifications.userId, userId), eq(notifications.type, 'morning'), eq(notifications.isRead, false), lte(notifications.createdAt, seenAt)));
+  let changed = 0;
+  for (const row of rows) {
+    const items = (row.items ?? []).map((i) => (!i.done && i.linkTab && gone.has(linkKey({ tab: i.linkTab, id: i.linkId })) ? { ...i, done: true } : i));
+    if (items.every((i, n) => i === row.items?.[n])) continue;
+    // One that also carries the summary of «کار من» stays until it is read, as the summary alone does.
+    await db.update(notifications).set({ items, isRead: !row.linkTab && items.every((i) => i.done) }).where(eq(notifications.id, row.id));
+    changed++;
+  }
+  return changed;
 }
 
 /** What the morning summary counts as new: it came since this long ago. */

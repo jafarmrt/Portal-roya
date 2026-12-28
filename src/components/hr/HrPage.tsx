@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useDeferredValue, useMemo, useState } from 'react';
 import toast from 'react-hot-toast';
 import { AlertTriangle, CheckCheck, Inbox, Plus, UserRound } from 'lucide-react';
 import { usePortal } from '../../context/PortalContext';
@@ -6,25 +6,28 @@ import { EmptyState } from '../common/Placeholder';
 import { secondaryButtonClass } from '../common/Modal';
 import { api, errorMessage } from '../../lib/api';
 import { jalaliToDate, toPersianDigits } from '../../lib/jalali';
-import { BULK_FORMS, formatRial, type HrFormId, type MissionData } from '../../../shared/hrServices';
+import { BULK_FORMS, FINISHED_PAGE, formatRial, type HrFormId, type MissionData, requestSearchText } from '../../../shared/hrServices';
+import { normalizeForSearch } from '../../../shared/search';
 import { currentOf, hrChanged, type HrRequestView, type HrSummary, useHrRequests, useHrSummary, useMyRatings } from './hrStore';
 
 import { requestTitle, whereItIs } from './parts';
 import { MovedToSettings } from '../admin/centre/MovedToSettings';
 import { HrFormModal } from './HrFormModal';
 import { HrRequestModal } from './HrRequestModal';
-import { AdvanceListsView, BatchModal } from './AdvanceListsView';
+import { AdvanceListsView, BatchModal, PoolSection } from './AdvanceListsView';
+import { PaymentsView } from './PaymentsView';
 import type { CaseFormDef } from '../../../shared/hrCases';
 import type { CaseView } from './cases/caseStore';
 import { CaseFormModal } from './cases/CaseFormModal';
 import { CaseModal } from './cases/CaseModal';
+import { LeavingPage } from './leaving/LeavingPage';
 import { FormsPage } from './forms/FormsPage';
 import { CaseList, useManagerCases } from './cases/ManagerForms';
 import { HrFrame, type HrTab } from './HrFrame';
 import { InsuranceFormModal } from './InsuranceFormModal';
 import { RatingReportModal } from './RatingParts';
 import type { RatingScore } from '../../../shared/hrRating';
-import { useHrSection } from './hrSection';
+import { useHrSection, useSeesLeaving } from './hrSection';
 import { DelegationBar } from './Delegations';
 import { Catalog, FormTile } from './Catalog';
 import { DoneRow, RequestTracker } from './Tracker';
@@ -34,6 +37,9 @@ type InboxView = 'waiting' | 'open' | 'all';
 
 const order = (a: HrRequestView, b: HrRequestView) => Number(b.waitingOnMe) - Number(a.waitingOnMe) || b.createdAt.localeCompare(a.createdAt);
 const onItsWay = (r: HrRequestView) => r.status === 'pending' || r.status === 'returned' || r.status === 'approved';
+
+/** A mission's step that finance holds: ordering, paying or settling its money. */
+const atFinance = (r: HrRequestView) => Boolean(currentOf(r)?.finance);
 
 /** How long a request has waited on the viewer: «امروز», «دیروز», «۳ روز». */
 const waitedLabel = (days: number) => (days <= 0 ? 'امروز' : days === 1 ? 'دیروز' : `${toPersianDigits(days)} روز`);
@@ -117,20 +123,28 @@ const InboxRow: React.FC<{
 };
 
 /** «کارتابل»: what waits on this person, the requests in progress they can see, and all of them. */
-const Inbox_: React.FC<{ requests: HrRequestView[]; open: (id: string) => void; extra?: React.ReactNode }> = ({ requests, open, extra }) => {
+const Inbox_: React.FC<{
+  requests: HrRequestView[];
+  open: (id: string) => void;
+  extra?: React.ReactNode;
+  query: string;
+  setQuery: (query: string) => void;
+  /** Finished requests not read yet, and reading more of them. */
+  older: number;
+  onOlder: () => void;
+}> = ({ requests, open, extra, query, setQuery, older, onOlder }) => {
   const others = requests.filter((r) => !r.mine || r.waitingOnMe);
   const waiting = others.filter((r) => r.waitingOnMe);
   const [view, setView] = useState<InboxView>(waiting.length > 0 ? 'waiting' : 'open');
   const [picked, setPicked] = useState<Set<string>>(new Set());
   const [busy, setBusy] = useState(false);
-  const [query, setQuery] = useState('');
   const views: { id: InboxView; label: string; list: HrRequestView[] }[] = [
     { id: 'waiting', label: 'منتظر من', list: waiting },
     { id: 'open', label: 'در جریان', list: others.filter(onItsWay) },
     { id: 'all', label: 'همه', list: others },
   ];
-  const q = query.trim();
-  const shown = (views.find((v) => v.id === view)?.list ?? []).filter((r) => !q || `${r.subject.name} ${r.department} ${r.number} ${requestTitle(r)}`.includes(q)).sort(order);
+  const q = normalizeForSearch(query.trim());
+  const shown = (views.find((v) => v.id === view)?.list ?? []).filter((r) => !q || normalizeForSearch(requestSearchText({ ...r, subjectName: r.subject.name })).includes(q)).sort(order);
   const bulkable = shown.filter((r) => r.waitingOnMe && r.status === 'pending' && BULK_FORMS.includes(r.form) && !currentOf(r)?.task);
   const chosen = bulkable.filter((r) => picked.has(r.id));
   const approve = async (list: HrRequestView[]) => {
@@ -166,7 +180,7 @@ const Inbox_: React.FC<{ requests: HrRequestView[]; open: (id: string) => void; 
             onClick={() => setView(v.id)}
             className={`px-3 py-1.5 rounded-xl text-xs font-bold border ${view === v.id ? 'bg-action text-white border-action' : 'bg-white text-ink border-line-strong hover:bg-surface'}`}
           >
-            {v.label} {v.list.length > 0 && <span className="opacity-80">({toPersianDigits(v.list.length)})</span>}
+            {v.label} {v.list.length > 0 && <span className="opacity-80">({toPersianDigits(v.list.length + (v.id === 'all' ? older : 0))})</span>}
           </button>
         ))}
         <input
@@ -238,6 +252,11 @@ const Inbox_: React.FC<{ requests: HrRequestView[]; open: (id: string) => void; 
           </ul>
         </div>
       )}
+      {view === 'all' && older > 0 && (
+        <button type="button" onClick={onOlder} className="text-xs font-bold text-red-800 hover:underline">
+          درخواست‌های تمام‌شدهٔ قدیمی‌تر ({toPersianDigits(older)})
+        </button>
+      )}
     </div>
   );
 };
@@ -298,10 +317,14 @@ const MyRequests: React.FC<{ requests: HrRequestView[]; open: (id: string) => vo
 };
 
 const HrHome: React.FC<{ summary: HrSummary }> = ({ summary }) => {
-  const { focusId, setActiveTab } = usePortal();
+  const { focusId, setActiveTab, featureOn } = usePortal();
+  // Finance reads its lists and missions in one place, and they leave its inbox.
+  const payments = featureOn('paymentsList') && summary.finance;
   const { recruitment, hostsRecruitment } = useHrSection();
   const canRequestStaff = hostsRecruitment && Boolean(recruitment?.canCreate);
-  const { data, error } = useHrRequests(true);
+  const [query, setQuery] = useState('');
+  const [finished, setFinished] = useState(FINISHED_PAGE);
+  const { data, error } = useHrRequests(true, useDeferredValue(query.trim()), finished);
   const requests = useMemo(() => data?.requests ?? [], [data]);
   const [tab, setTab] = useState<Tab | null>(null);
   const [form, setForm] = useState<{ form: HrFormId; request?: HrRequestView; forColleague?: boolean } | null>(null);
@@ -319,14 +342,14 @@ const HrHome: React.FC<{ summary: HrSummary }> = ({ summary }) => {
       ? focusId
       : focusId === 'list' || batchId
       ? 'lists'
-      : summary.waiting > 0 && summary.items.every((i) => i.kind === 'batch') && summary.seesLists
+      : summary.waiting > 0 && (payments ? summary.paymentsWaiting === summary.waiting : summary.items.every((i) => i.kind === 'batch')) && summary.seesLists
         ? 'lists'
         : summary.waiting > 0 && showInbox
           ? 'inbox'
           : myOpen
             ? 'mine'
             : 'new');
-  const requestId = focusId && !['new', 'mine', 'inbox', 'list', 'settings', 'ratings', 'forms', 'new-advance', 'new-mission', 'new-insurance'].includes(focusId) && !focusId.startsWith('forms-') && !batchId && !caseId ? focusId : null;
+  const requestId = focusId && !['new', 'mine', 'inbox', 'list', 'settings', 'ratings', 'forms', 'leaving', 'new-advance', 'new-mission', 'new-insurance'].includes(focusId) && !focusId.startsWith('forms-') && !focusId.startsWith('leaving-') && !batchId && !caseId ? focusId : null;
   const newForm: HrFormId | null = focusId === 'new-advance' ? 'advance' : focusId === 'new-mission' ? 'mission' : focusId === 'new-insurance' ? 'insurance' : null;
   // A new insurance form starts from the colleague's last one: the family and the account rarely change.
   const lastInsurance = requests.find((r) => r.mine && r.form === 'insurance' && r.subject.id === r.requester.id);
@@ -352,7 +375,11 @@ const HrHome: React.FC<{ summary: HrSummary }> = ({ summary }) => {
           cases={{ summary: managers.summary, onStart: (def) => setCaseForm({ def }) }}
         />
       ) : current === 'lists' ? (
-        <AdvanceListsView openBatch={(id) => setActiveTab('hr', `list-${id}`)} />
+        payments ? (
+          <PaymentsView pool={summary.canPrepareList ? <PoolSection /> : null} open={(kind, id) => setActiveTab('hr', kind === 'list' ? `list-${id}` : id)} />
+        ) : (
+          <AdvanceListsView openBatch={(id) => setActiveTab('hr', `list-${id}`)} />
+        )
       ) : !data ? (
         <p className="text-sm text-muted text-center py-10" role="status">
           {error ? 'فهرست درخواست‌ها دریافت نشد.' : 'در حال دریافت…'}
@@ -360,7 +387,7 @@ const HrHome: React.FC<{ summary: HrSummary }> = ({ summary }) => {
       ) : current === 'inbox' ? (
         <div className="space-y-4">
           <DelegationBar />
-          <Inbox_ requests={requests} open={openRequest} extra={<CaseList cases={managers.cases} mode="inbox" />} />
+          <Inbox_ requests={payments ? requests.filter((r) => !(r.waitingOnMe && atFinance(r))) : requests} open={openRequest} query={query} setQuery={setQuery} older={data.older} onOlder={() => setFinished(finished + FINISHED_PAGE)} extra={<CaseList cases={managers.cases} mode="inbox" />} />
         </div>
       ) : (
         <MyRequests requests={requests} open={openRequest} onNew={() => setTab('new')} extra={<CaseList cases={managers.cases} mode="mine" />} />
@@ -390,7 +417,7 @@ const HrHome: React.FC<{ summary: HrSummary }> = ({ summary }) => {
         />
       )}
       {batchId && <BatchModal id={batchId} onClose={() => setActiveTab('hr')} onOpenRequest={openRequest} />}
-      {focusId === 'ratings' && summary.canPrepareList && <RatingReportModal onClose={() => setActiveTab('hr')} />}
+      {focusId === 'ratings' && summary.seesRatings && <RatingReportModal onClose={() => setActiveTab('hr')} />}
       {(form?.form ?? newForm) === 'insurance' && (
         <InsuranceFormModal
           summary={summary}
@@ -432,8 +459,10 @@ const HrHome: React.FC<{ summary: HrSummary }> = ({ summary }) => {
 export const HrPage: React.FC = () => {
   const { focusId, isGuest } = usePortal();
   const summary = useHrSummary();
+  const leaving = useSeesLeaving(summary);
   if (isGuest) return null;
   if (!summary) return <p className="text-sm text-muted text-center py-10" role="status">در حال دریافت…</p>;
   if (summary.canBuildForms && (focusId === 'forms' || focusId?.startsWith('forms-'))) return <FormsPage formId={focusId === 'forms' ? null : focusId.slice(6)} />;
+  if (leaving && (focusId === 'leaving' || focusId?.startsWith('leaving-'))) return <LeavingPage openId={focusId === 'leaving' ? null : focusId.slice(8)} />;
   return focusId === 'settings' && summary.canManage ? <MovedToSettings page="roles" /> : <HrHome summary={summary} />;
 };

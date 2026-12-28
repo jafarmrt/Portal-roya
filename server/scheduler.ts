@@ -6,6 +6,7 @@ import { defaultFoundingMessage, yearsLabel, yearsSince } from '../shared/celebr
 import { broadcastChange } from './events.js';
 import { registerJobs, runJobs, type Job } from './jobs.js';
 import { runNightlyMaintenance } from './maintenance.js';
+import { processMorning } from './morning.js';
 import { audienceIds, createNotifications } from './notify.js';
 import { processDocumentReviews } from './routes/documents.js';
 import { processGuideReviews } from './routes/guides.js';
@@ -163,7 +164,7 @@ const JOBS: Job[] = [
   { id: 'sales', label: 'خواندن تارگت و فروش از راهکاران', when: 'هر شب، و در طول روز طبق «تارگت فروش»', run: () => processSalesSync() },
   { id: 'crm', label: 'خواندن پیگیری‌ها از CRM', when: 'در طول روز طبق «پیگیری مشتریان»', run: () => processCrmSync() },
   { id: 'news', label: 'انتشار خبرهای زمان‌بندی‌شده', when: 'هر دقیقه', run: () => publishDueNews() },
-  { id: 'newsAck', label: 'یادآوری تأیید بخشنامه‌ها', when: 'هر دقیقه', run: () => processAckDeadlines() },
+  { id: 'newsAck', label: 'یادآوری تأیید بخشنامه‌ها', when: 'هر دقیقه', run: () => processAckDeadlines(), reminds: true },
   { id: 'notices', label: 'نمایش آگهی‌های زمان‌بندی‌شده', when: 'هر دقیقه', run: () => startDueNotices() },
   { id: 'birthdays', label: 'تبریک تولدها', when: 'هر روز صبح', run: () => announceBirthdays() },
   { id: 'anniversaries', label: 'تبریک سالگرد همکاری', when: 'هر روز صبح', run: () => announceWorkAnniversaries() },
@@ -172,30 +173,31 @@ const JOBS: Job[] = [
   { id: 'recognitionDelivery', label: 'رساندن پیام‌های سپاس', when: 'هر دقیقه', run: () => deliverDueRecognitions() },
   { id: 'recognitionStart', label: 'آغاز دورهٔ سپاس', when: 'هر دقیقه', run: () => markRecognitionStarts() },
   { id: 'recognitionReminders', label: 'یادآوری‌های سپاس', when: 'هر روز', run: () => processRecognitionReminders() },
-  { id: 'documentReviews', label: 'یادآوری بازبینی سندها', when: 'هر روز', run: () => processDocumentReviews() },
-  { id: 'guideReviews', label: 'یادآوری بازبینی راهنماها', when: 'هر روز', run: () => processGuideReviews() },
-  { id: 'polls', label: 'یادآوری مهلت نظرسنجی‌ها', when: 'هر دقیقه', run: () => processPollDeadlines() },
-  { id: 'events', label: 'یادآوری رویدادهای تقویم', when: 'هر دقیقه', run: () => processEventReminders() },
-  { id: 'trainings', label: 'یادآوری دوره‌های آموزشی', when: 'هر دقیقه', run: () => processTrainingReminders() },
-  { id: 'todos', label: 'یادآوری کارهای شخصی', when: 'هر دقیقه', run: () => processTodoReminders() },
-  { id: 'tasks', label: 'یادآوری موعد کارهای ارجاعی', when: 'هر روز', run: () => processTaskReminders() },
-  { id: 'tasksOverdue', label: 'خبر کارهای ارجاعی عقب‌افتاده', when: 'هر روز', run: () => processTaskOverdue() },
+  { id: 'documentReviews', label: 'یادآوری بازبینی سندها', when: 'هر روز', run: () => processDocumentReviews(), reminds: true },
+  { id: 'guideReviews', label: 'یادآوری بازبینی راهنماها', when: 'هر روز', run: () => processGuideReviews(), reminds: true },
+  { id: 'polls', label: 'یادآوری مهلت نظرسنجی‌ها', when: 'هر دقیقه', run: () => processPollDeadlines(), reminds: true },
+  { id: 'events', label: 'یادآوری رویدادهای تقویم', when: 'هر دقیقه', run: () => processEventReminders(), reminds: true },
+  { id: 'trainings', label: 'یادآوری دوره‌های آموزشی', when: 'هر دقیقه', run: () => processTrainingReminders(), reminds: true },
+  { id: 'todos', label: 'یادآوری کارهای شخصی', when: 'هر دقیقه', run: () => processTodoReminders(), reminds: true },
+  { id: 'tasks', label: 'یادآوری موعد کارهای ارجاعی', when: 'هر روز', run: () => processTaskReminders(), reminds: true },
+  { id: 'tasksOverdue', label: 'خبر کارهای ارجاعی عقب‌افتاده', when: 'هر روز', run: () => processTaskOverdue(), reminds: true },
   { id: 'inboxDigest', label: 'خلاصهٔ صبح «کار من»', when: 'هر روز کاری صبح', run: () => processInboxDigest() },
-  { id: 'meetings', label: 'یادآوری اقدام‌های جلسه‌ها', when: 'هر روز', run: () => processMeetingReminders() },
-  { id: 'meetingReviews', label: 'پیگیری تأیید صورت‌جلسه‌ها', when: 'هر روز', run: () => processMeetingReviews() },
-  { id: 'meetingDigest', label: 'خلاصهٔ اقدام‌های جلسه‌ها', when: 'روز تعیین‌شده در تنظیمات', run: () => processMeetingDigest() },
-  { id: 'meetingInvites', label: 'یادآوری دعوت جلسه‌ها', when: 'هر دقیقه', run: () => processMeetingInviteReminders() },
-  { id: 'recruitment', label: 'یادآوری درخواست‌های نیرو', when: 'هر روز', run: () => processRecruitmentReminders() },
-  { id: 'recruitmentStages', label: 'یادآوری مرحله‌های جذب', when: 'هر روز', run: () => processWaitingReminders() },
-  { id: 'vacancies', label: 'خبر نقش‌های بی‌دارنده در مسیر تأیید', when: 'هر روز', run: () => processVacancies() },
-  { id: 'onboarding', label: 'یادآوری برنامه‌های جامعه‌پذیری', when: 'هر روز', run: () => processOnboardingReminders() },
-  { id: 'hr', label: 'یادآوری درخواست‌های اداری', when: 'هر روز', run: () => processHrReminders() },
-  { id: 'hrCases', label: 'یادآوری فرم‌های مدیران', when: 'هر روز', run: () => processCaseReminders() },
+  { id: 'meetings', label: 'یادآوری اقدام‌های جلسه‌ها', when: 'هر روز', run: () => processMeetingReminders(), reminds: true },
+  { id: 'meetingReviews', label: 'پیگیری تأیید صورت‌جلسه‌ها', when: 'هر روز', run: () => processMeetingReviews(), reminds: true },
+  { id: 'meetingDigest', label: 'خلاصهٔ اقدام‌های جلسه‌ها', when: 'روز تعیین‌شده در تنظیمات', run: () => processMeetingDigest(), reminds: true },
+  { id: 'meetingInvites', label: 'یادآوری دعوت جلسه‌ها', when: 'هر دقیقه', run: () => processMeetingInviteReminders(), reminds: true },
+  { id: 'recruitment', label: 'یادآوری درخواست‌های نیرو', when: 'هر روز', run: () => processRecruitmentReminders(), reminds: true },
+  { id: 'recruitmentStages', label: 'یادآوری مرحله‌های جذب', when: 'هر روز', run: () => processWaitingReminders(), reminds: true },
+  { id: 'vacancies', label: 'خبر نقش‌های بی‌دارنده در مسیر تأیید', when: 'هر روز', run: () => processVacancies(), reminds: true },
+  { id: 'onboarding', label: 'یادآوری برنامه‌های جامعه‌پذیری', when: 'هر روز', run: () => processOnboardingReminders(), reminds: true },
+  { id: 'hr', label: 'یادآوری درخواست‌های اداری', when: 'هر روز', run: () => processHrReminders(), reminds: true },
+  { id: 'hrCases', label: 'یادآوری فرم‌های مدیران', when: 'هر روز', run: () => processCaseReminders(), reminds: true },
   { id: 'caseFiles', label: 'پاک کردن پیوست فرم‌های نفرستاده', when: 'هر روز', run: () => removeUnsentCaseFiles() },
   { id: 'specialEvents', label: 'مرحله‌های رویدادهای ویژه', when: 'هر دقیقه', run: () => processSpecialEvents() },
   { id: 'eventScreens', label: 'پاک کردن نمایشگرهای رهاشدهٔ رویداد', when: 'هر دقیقه', run: () => removeStaleScreens() },
   { id: 'suggestions', label: 'آزاد کردن پیشنهادهای بی‌نام', when: 'هر دقیقه', run: () => releaseAnonymousSuggestions() },
   { id: 'monthlySummary', label: 'گزارش ماهانهٔ مدیران', when: 'ماهی یک بار', run: () => processMonthlySummary() },
+  { id: 'morning', label: 'پیام صبح', when: 'هر روز صبح، و یادآوری‌های میان روز', run: () => processMorning(), afterReminders: true },
 ];
 
 export function startScheduler() {

@@ -8,7 +8,7 @@ import { useCentre } from './store';
 
 const fa = toPersianDigits;
 
-export const Card: React.FC<{ title?: string; hint?: React.ReactNode; action?: React.ReactNode; id?: string; children: React.ReactNode }> = ({ title, hint, action, id, children }) => {
+export const Card: React.FC<{ title?: string; hint?: React.ReactNode; action?: React.ReactNode; id?: string; children?: React.ReactNode }> = ({ title, hint, action, id, children }) => {
   const titleId = useId();
   return (
     <section id={id} className="bg-white p-4 sm:p-5 rounded-3xl border border-line/70 shadow-card space-y-4 scroll-mt-24" aria-labelledby={title ? titleId : undefined}>

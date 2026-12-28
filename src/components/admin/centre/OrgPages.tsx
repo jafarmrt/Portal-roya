@@ -7,6 +7,7 @@ import { api, errorMessage } from '../../../lib/api';
 import { showFieldErrors } from '../../../lib/fieldErrors';
 import { toPersianDigits } from '../../../lib/jalali';
 import { inputClass, primaryButtonClass, secondaryButtonClass } from '../../common/Modal';
+import { type AskedRole, askedRole, forgetAskedRole } from '../../../lib/askedRole';
 import { SearchableSelect } from '../../common/SearchableSelect';
 import { DelegationsAdmin } from '../../hr/Delegations';
 import { OrgReviewPanel } from '../../org/OrgReviewPanel';
@@ -221,18 +222,20 @@ export const ManagedListPage: React.FC<{ list: keyof typeof LISTS }> = ({ list: 
 export const UnitsPage: React.FC = () => <UnitsPanel />;
 
 /** «نقش‌ها»: what waits for someone's eye, then every role with its holders. */
-export const RolesPage: React.FC<{ asked?: { roleId: string; at: number } }> = ({ asked }) => {
-  const [open, setOpen] = useState<string | null>(null);
-  const [role, at] = [asked?.roleId, asked?.at];
+export const RolesPage: React.FC<{ asked?: AskedRole & { at: number } }> = ({ asked }) => {
+  // Another page may have sent them here for one role of one unit.
+  const [open, setOpen] = useState<AskedRole | null>(askedRole);
+  useEffect(forgetAskedRole, []);
+  const [roleId, unitId, at] = [asked?.roleId, asked?.unitId, asked?.at];
   useEffect(() => {
-    if (at) setOpen(role ?? null);
-  }, [role, at]);
+    if (at) setOpen(roleId ? { roleId, unitId } : null);
+  }, [roleId, unitId, at]);
   const { forms } = useSettingsForms();
   const pathsOf = useCallback((roleId: string) => forms.filter((f) => f.roles.includes(roleId)).map((f) => f.label), [forms]);
   return (
     <>
-      <OrgReviewPanel onOpenRole={setOpen} />
-      <OrgRolesPanel openRoleId={open} onClosed={() => setOpen(null)} pathsOf={pathsOf} />
+      <OrgReviewPanel onOpenRole={(role) => setOpen({ roleId: role })} />
+      <OrgRolesPanel openRoleId={open?.roleId} forUnit={open?.unitId} onClosed={() => setOpen(null)} pathsOf={pathsOf} />
     </>
   );
 };

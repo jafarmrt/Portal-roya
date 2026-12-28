@@ -10,6 +10,7 @@ import { describeCrm } from '../server/crm/describe';
 import { crmDay, crmSyncDue, syncCrm, toItem } from '../server/crm/sync';
 import { db, pool } from '../server/db/index';
 import { auditLog, crmItems, crmSyncs, employees, settings } from '../server/db/schema';
+import { setHead } from '../server/org';
 import { createEmployee, resetDatabase, setupAdmin } from './helpers';
 
 const PASSWORD = 'crm-secret-1';
@@ -206,6 +207,14 @@ describe('reading records', () => {
     expect(boss.team).toEqual([{ employeeId: people.seller.id, name: 'همکار c.seller', counts: { overdue: 1, today: 1, ahead: 1, lead: 0 } }]);
     expect(JSON.stringify(boss)).not.toContain('کار late');
     expect(await shown(people.other)).toMatchObject({ linked: false, items: [], team: [] });
+    // With no direct manager, the head of the unit is the manager.
+    await db.update(employees).set({ directManagerId: null }).where(eq(employees.id, people.seller.id));
+    const [{ department }] = await db.select({ department: employees.department }).from(employees).where(eq(employees.id, people.seller.id));
+    await db.transaction((tx) => setHead(tx, null, department, people.other.id));
+    expect((await shown(people.other)).team.map((t) => t.employeeId)).toEqual([people.seller.id]);
+    expect((await shown(people.boss)).team).toEqual([]);
+    await db.transaction((tx) => setHead(tx, null, department, null));
+    await db.update(employees).set({ directManagerId: people.boss.id }).where(eq(employees.id, people.seller.id));
     // Nothing but the chosen fields was copied.
     expect(JSON.stringify(await db.select().from(crmItems))).not.toContain('secret_note');
   });

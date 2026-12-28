@@ -109,7 +109,7 @@ export function codedForm(id: CodedFormId, changed: Pick<CaseFormDef, 'code' | '
     revision: changed.revision,
     remindAfter: changed.remindAfter,
     substitutes: changed.substitutes,
-    steps: changed.steps.map((s) => jobs.get(s.key) ?? { ...s, task: undefined, fields: undefined }),
+    steps: changed.steps.map((s) => jobs.get(s.key) ?? { ...s, task: undefined, from: undefined, fields: undefined }),
   };
 }
 

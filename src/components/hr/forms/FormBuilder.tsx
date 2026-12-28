@@ -154,6 +154,11 @@ const AboutTab: React.FC<{ def: CaseFormDef; set: (part: Partial<CaseFormDef>) =
             )}
           </div>
         )}
+        {!isBuiltIn(def.id) && (
+          <Check checked={Boolean(def.confidential)} onChange={(v) => set({ confidential: v || undefined })}>
+            محرمانه: کارشناس اداری و منابع انسانی این فرم را نمی‌بیند (فقط مدیران آن و کسانی که در مسیرند)
+          </Check>
+        )}
         <Problems list={wrong('starters')} />
       </Card>
       <Card title="مشخصات فرم" icon={<FileText className="w-4 h-4 text-muted" />}>
@@ -391,7 +396,7 @@ const Builder: React.FC<{ detail: FormDetail; reload: () => void; onClose: () =>
       {tab === 'path' && (
         <div className="grid grid-cols-1 lg:grid-cols-[3fr_2fr] gap-5 items-start">
           <Card title="مسیر تأیید" note="هر مرحله را مثل یک جمله بخوانید">
-            <PathEditor def={def} roles={stepRoles} problems={problems} onChange={(steps) => set({ steps })} />
+            <PathEditor def={def} roles={stepRoles} problems={problems} onChange={set} />
           </Card>
           <div className="space-y-5">
             <Card title="این درخواست پیش چه کسانی می‌رود؟" icon={<UserSearch className="w-4 h-4 text-muted" />}>

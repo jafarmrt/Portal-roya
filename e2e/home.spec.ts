@@ -105,6 +105,7 @@ test('the home page of one role is arranged in the settings', async ({ browser }
 
   const settings = await admin.newPage();
   await settings.goto('/#admin/dashboard');
+  await settings.getByRole('button', { name: 'چیدمان خانهٔ هر نقش' }).click();
   await settings.getByRole('group', { name: 'چیدمان کدام نقش' }).getByRole('button', { name: 'میز انبار و بازرگانی' }).click();
   await settings.getByRole('button', { name: 'برداشتن خبرهای سازمان' }).click();
   await settings.getByRole('button', { name: 'ذخیره', exact: true }).click();

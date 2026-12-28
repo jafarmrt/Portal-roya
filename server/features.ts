@@ -7,7 +7,7 @@ import { NO_FOLLOW_UPS } from '../shared/crm.js';
 import { NO_SALES } from '../shared/sales.js';
 import { db } from './db/index.js';
 import { settings } from './db/schema.js';
-import { type FeatureConfig, type FeatureKey, FEATURES, featureOfNotification, featureVisible, INBOX_CARDS } from '../shared/features.js';
+import { type FeatureConfig, type FeatureKey, FEATURES, featureOfNotification, type FeatureViewer, featureVisible, INBOX_CARDS } from '../shared/features.js';
 
 /** The switches and the pilot group, read on every request that touches a switchable part. */
 export async function featureConfig(): Promise<FeatureConfig> {
@@ -19,7 +19,7 @@ export async function featureConfig(): Promise<FeatureConfig> {
 }
 
 /** The parts this viewer (null for a guest) does not see. */
-export async function hiddenFeatures(viewer: { id: string; role: string } | null) {
+export async function hiddenFeatures(viewer: FeatureViewer | null) {
   const config = await featureConfig();
   return new Set<FeatureKey>(FEATURES.filter((f) => !featureVisible(config, f.key, viewer)).map((f) => f.key));
 }
@@ -102,6 +102,8 @@ const FEATURE_ROUTES: {
         canManage: false,
         canPrepareList: false,
         seesLists: false,
+        finance: false,
+        paymentsWaiting: 0,
         approver: false,
         waiting: 0,
         items: [],

@@ -97,7 +97,9 @@ const CommonHome: React.FC = () => {
   // Read and acknowledgement state is personal, so guests just see what is published.
   const pendingAcks = isGuest ? [] : publishedNews.filter(n => n.requiresAck && !n.acknowledgedAt);
   const latestNews = publishedNews.filter(n => !pendingAcks.includes(n)).slice(0, 4);
-  const upcomingTraining = [...trainings].filter(t => t.date >= today).sort((a, b) => a.date.localeCompare(b.date))[0];
+  // «هر برنامه یک جا»: what this person attends stands in the calendar alone, while that card is there.
+  const once = Boolean(currentUser) && featureOn('homeOnce') && on('calendar');
+  const upcomingTraining = [...trainings].filter(t => t.date >= today && !(once && t.myStatus)).sort((a, b) => a.date.localeCompare(b.date))[0];
 
 
   // On phones the cards are one column; from lg the cards across the top come first, then the two
@@ -303,7 +305,7 @@ const CommonHome: React.FC = () => {
           )}
           {/* Dashboard Calendar Widget */}
           {on('calendar') && (
-            <MobileFold id="calendar" title="تقویم" icon={<CalendarDays className="w-4 h-4" />} style={place('calendar')}>
+            <MobileFold id="calendar" title="تقویم" icon={<CalendarDays className="w-4 h-4" />} style={place('calendar')} startsOpen={once}>
               <DashboardCalendar />
             </MobileFold>
           )}
@@ -362,7 +364,7 @@ const CommonHome: React.FC = () => {
 
           {on('myTasks') && !isGuest && (
             <div style={place('myTasks')}>
-              {inboxOn || featureOn('waitingCard') ? <InboxCard answers={featureOn('waitingCard')} /> : <MyTasksCard />}
+              {inboxOn || featureOn('waitingCard') ? <InboxCard answers={featureOn('waitingCard')} programme={!once} /> : <MyTasksCard programme={!once} />}
             </div>
           )}
 

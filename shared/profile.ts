@@ -17,13 +17,14 @@ export const unitHeads = (pages: readonly { department: string; headId: string |
   new Map(pages.flatMap((p) => (p.headId ? [[p.department, p.headId] as const] : [])));
 
 /**
- * Who someone reports to: their direct manager, or else the head of their unit (never themselves).
- * `viaUnit` says the second, so it can be shown as such.
+ * «مدیر من», the one definition of it in the portal: the direct manager written in the colleague's file, or else
+ * the head of their unit (never themselves). A manager who no longer works here (`works`) counts as none, so
+ * their people go to the head too. `viaUnit` says it is the head, so it can be shown as such.
  */
-export function managerOf(e: { id: string; directManagerId: string | null; department: string }, heads: ReadonlyMap<string, string>) {
-  if (e.directManagerId) return { id: e.directManagerId, viaUnit: false };
+export function managerOf(e: { id: string; directManagerId: string | null; department: string }, heads: ReadonlyMap<string, string>, works: (id: string) => boolean = () => true) {
+  if (e.directManagerId && works(e.directManagerId)) return { id: e.directManagerId, viaUnit: false };
   const head = e.department ? heads.get(e.department) : undefined;
-  return head && head !== e.id ? { id: head, viaUnit: true } : null;
+  return head && head !== e.id && works(head) ? { id: head, viaUnit: true } : null;
 }
 
 /**

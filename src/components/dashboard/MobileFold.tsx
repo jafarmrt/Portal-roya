@@ -14,7 +14,7 @@ function readOpen(): string[] {
 
 /**
  * On phones a less-used dashboard card shows as one line that opens on tap (remembered on this
- * device); on wider screens the card is always shown as is.
+ * device); with `startsOpen` it is open until it is folded away. On wider screens the card is always shown as is.
  */
 export const MobileFold: React.FC<{
   id: string;
@@ -22,15 +22,19 @@ export const MobileFold: React.FC<{
   icon: React.ReactNode;
   className?: string;
   style?: React.CSSProperties;
+  startsOpen?: boolean;
   children: React.ReactNode;
-}> = ({ id, title, icon, className = '', style, children }) => {
-  const [open, setOpen] = useState(() => readOpen().includes(id));
+}> = ({ id, title, icon, className = '', style, startsOpen = false, children }) => {
+  // What is remembered is the tap: a card that starts open is listed, under a name of its own, once it is folded.
+  const key = startsOpen ? `${id}:folded` : id;
+  const [tapped, setTapped] = useState(() => readOpen().includes(key));
+  const open = tapped !== startsOpen;
   const toggle = () => {
-    const next = !open;
-    setOpen(next);
+    const next = !tapped;
+    setTapped(next);
     try {
-      const others = readOpen().filter((x) => x !== id);
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(next ? [...others, id] : others));
+      const others = readOpen().filter((x) => x !== key);
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(next ? [...others, key] : others));
     } catch {
       // Storage can be blocked; the card just opens closed next time.
     }
