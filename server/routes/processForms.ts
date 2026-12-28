@@ -116,6 +116,7 @@ const definition = z.object({
   starters: z.union([z.object({ who: z.literal('managers') }), z.object({ who: z.literal('everyone') }), z.object({ who: z.literal('units'), units: z.array(z.string().max(200)).max(200) })]).optional(),
   remindAfter: z.number().int().min(0).max(REMIND_MAX).optional(),
   substitutes: z.boolean().optional(),
+  confidential: z.boolean().optional(),
 });
 
 /** The requests on their way, by the version they are on. */

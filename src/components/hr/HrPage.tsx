@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useDeferredValue, useMemo, useState } from 'react';
 import toast from 'react-hot-toast';
 import { AlertTriangle, CheckCheck, Inbox, Plus, UserRound } from 'lucide-react';
 import { usePortal } from '../../context/PortalContext';
@@ -6,7 +6,8 @@ import { EmptyState } from '../common/Placeholder';
 import { secondaryButtonClass } from '../common/Modal';
 import { api, errorMessage } from '../../lib/api';
 import { jalaliToDate, toPersianDigits } from '../../lib/jalali';
-import { BULK_FORMS, formatRial, type HrFormId, type MissionData } from '../../../shared/hrServices';
+import { BULK_FORMS, FINISHED_PAGE, formatRial, type HrFormId, type MissionData, requestSearchText } from '../../../shared/hrServices';
+import { normalizeForSearch } from '../../../shared/search';
 import { currentOf, hrChanged, type HrRequestView, type HrSummary, useHrRequests, useHrSummary, useMyRatings } from './hrStore';
 
 import { requestTitle, whereItIs } from './parts';
@@ -121,20 +122,28 @@ const InboxRow: React.FC<{
 };
 
 /** «کارتابل»: what waits on this person, the requests in progress they can see, and all of them. */
-const Inbox_: React.FC<{ requests: HrRequestView[]; open: (id: string) => void; extra?: React.ReactNode }> = ({ requests, open, extra }) => {
+const Inbox_: React.FC<{
+  requests: HrRequestView[];
+  open: (id: string) => void;
+  extra?: React.ReactNode;
+  query: string;
+  setQuery: (query: string) => void;
+  /** Finished requests not read yet, and reading more of them. */
+  older: number;
+  onOlder: () => void;
+}> = ({ requests, open, extra, query, setQuery, older, onOlder }) => {
   const others = requests.filter((r) => !r.mine || r.waitingOnMe);
   const waiting = others.filter((r) => r.waitingOnMe);
   const [view, setView] = useState<InboxView>(waiting.length > 0 ? 'waiting' : 'open');
   const [picked, setPicked] = useState<Set<string>>(new Set());
   const [busy, setBusy] = useState(false);
-  const [query, setQuery] = useState('');
   const views: { id: InboxView; label: string; list: HrRequestView[] }[] = [
     { id: 'waiting', label: 'منتظر من', list: waiting },
     { id: 'open', label: 'در جریان', list: others.filter(onItsWay) },
     { id: 'all', label: 'همه', list: others },
   ];
-  const q = query.trim();
-  const shown = (views.find((v) => v.id === view)?.list ?? []).filter((r) => !q || `${r.subject.name} ${r.department} ${r.number} ${requestTitle(r)}`.includes(q)).sort(order);
+  const q = normalizeForSearch(query.trim());
+  const shown = (views.find((v) => v.id === view)?.list ?? []).filter((r) => !q || normalizeForSearch(requestSearchText({ ...r, subjectName: r.subject.name })).includes(q)).sort(order);
   const bulkable = shown.filter((r) => r.waitingOnMe && r.status === 'pending' && BULK_FORMS.includes(r.form) && !currentOf(r)?.task);
   const chosen = bulkable.filter((r) => picked.has(r.id));
   const approve = async (list: HrRequestView[]) => {
@@ -170,7 +179,7 @@ const Inbox_: React.FC<{ requests: HrRequestView[]; open: (id: string) => void; 
             onClick={() => setView(v.id)}
             className={`px-3 py-1.5 rounded-xl text-xs font-bold border ${view === v.id ? 'bg-action text-white border-action' : 'bg-white text-ink border-line-strong hover:bg-surface'}`}
           >
-            {v.label} {v.list.length > 0 && <span className="opacity-80">({toPersianDigits(v.list.length)})</span>}
+            {v.label} {v.list.length > 0 && <span className="opacity-80">({toPersianDigits(v.list.length + (v.id === 'all' ? older : 0))})</span>}
           </button>
         ))}
         <input
@@ -242,6 +251,11 @@ const Inbox_: React.FC<{ requests: HrRequestView[]; open: (id: string) => void; 
           </ul>
         </div>
       )}
+      {view === 'all' && older > 0 && (
+        <button type="button" onClick={onOlder} className="text-xs font-bold text-red-800 hover:underline">
+          درخواست‌های تمام‌شدهٔ قدیمی‌تر ({toPersianDigits(older)})
+        </button>
+      )}
     </div>
   );
 };
@@ -307,7 +321,9 @@ const HrHome: React.FC<{ summary: HrSummary }> = ({ summary }) => {
   const payments = featureOn('paymentsList') && summary.finance;
   const { recruitment, hostsRecruitment } = useHrSection();
   const canRequestStaff = hostsRecruitment && Boolean(recruitment?.canCreate);
-  const { data, error } = useHrRequests(true);
+  const [query, setQuery] = useState('');
+  const [finished, setFinished] = useState(FINISHED_PAGE);
+  const { data, error } = useHrRequests(true, useDeferredValue(query.trim()), finished);
   const requests = useMemo(() => data?.requests ?? [], [data]);
   const [tab, setTab] = useState<Tab | null>(null);
   const [form, setForm] = useState<{ form: HrFormId; request?: HrRequestView; forColleague?: boolean } | null>(null);
@@ -370,7 +386,7 @@ const HrHome: React.FC<{ summary: HrSummary }> = ({ summary }) => {
       ) : current === 'inbox' ? (
         <div className="space-y-4">
           <DelegationBar />
-          <Inbox_ requests={payments ? requests.filter((r) => !(r.waitingOnMe && atFinance(r))) : requests} open={openRequest} extra={<CaseList cases={managers.cases} mode="inbox" />} />
+          <Inbox_ requests={payments ? requests.filter((r) => !(r.waitingOnMe && atFinance(r))) : requests} open={openRequest} query={query} setQuery={setQuery} older={data.older} onOlder={() => setFinished(finished + FINISHED_PAGE)} extra={<CaseList cases={managers.cases} mode="inbox" />} />
         </div>
       ) : (
         <MyRequests requests={requests} open={openRequest} onNew={() => setTab('new')} extra={<CaseList cases={managers.cases} mode="mine" />} />
@@ -400,7 +416,7 @@ const HrHome: React.FC<{ summary: HrSummary }> = ({ summary }) => {
         />
       )}
       {batchId && <BatchModal id={batchId} onClose={() => setActiveTab('hr')} onOpenRequest={openRequest} />}
-      {focusId === 'ratings' && summary.canPrepareList && <RatingReportModal onClose={() => setActiveTab('hr')} />}
+      {focusId === 'ratings' && summary.seesRatings && <RatingReportModal onClose={() => setActiveTab('hr')} />}
       {(form?.form ?? newForm) === 'insurance' && (
         <InsuranceFormModal
           summary={summary}

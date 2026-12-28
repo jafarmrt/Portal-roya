@@ -421,6 +421,13 @@ export const REMIND_HOUR = 8;
 /** «۱۴۰۵/۰۱۲»: the year and the request's place among that form's requests of the year. */
 export const hrNumber = (year: string, sequence: number) => `${year}/${String(sequence).padStart(3, '0')}`;
 
+/** What a request is searched by: whom it is for, their unit, its number, the form and where a mission goes. */
+export const requestSearchText = (r: { form: HrFormId; number: string; department: string; subjectName: string; data: unknown }) =>
+  [r.subjectName, r.department, r.number, HR_FORMS[r.form].label, (r.data as Partial<MissionData>).destination ?? ''].join(' ');
+
+/** Finished requests of others sent at a time; the ones still on their way are always all sent. */
+export const FINISHED_PAGE = 200;
+
 // ——— Amounts in rials, as the forms write them ———
 
 /** «۲۰٬۰۰۰٬۰۰۰» */

@@ -377,6 +377,8 @@ export interface CaseFormDef {
   starters?: CaseStarters;
   /** Working days a step waits before its signer is reminded, and between reminders; 0 for none. Two when not set. */
   remindAfter?: number;
+  /** HR's specialists neither see nor send it: its managers and whoever its path reaches do. Always so for a salary change. */
+  confidential?: boolean;
   /** Off when an away signer's substitute may not sign for them. */
   substitutes?: boolean;
   /**
@@ -386,6 +388,9 @@ export interface CaseFormDef {
    */
   signs?: 'others' | 'sender';
 }
+
+/** Whether a form is kept from HR's specialists («کارشناس اداری و منابع انسانی»). */
+export const isConfidential = (def: Pick<CaseFormDef, 'id' | 'confidential'>) => def.id === 'salary' || Boolean(def.confidential);
 
 export const startersOf = (def: Pick<CaseFormDef, 'starters'>): CaseStarters => def.starters ?? { who: 'managers' };
 
