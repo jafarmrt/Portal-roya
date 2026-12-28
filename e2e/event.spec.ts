@@ -263,6 +263,8 @@ test.describe('special event', () => {
     await page.getByRole('button', { name: 'پیشنهاد آهنگ' }).click();
     const songs = page.getByRole('list', { name: /فهرست آهنگ‌ها/ });
     await expect(songs).toContainText('گل سنگم');
+    // The live list can show the song before the form has its answer and empties itself.
+    await expect(page.getByLabel('نام آهنگ')).toHaveValue('');
     // The same song written another way is caught.
     await page.getByLabel('نام آهنگ').fill('گلِ‌سنگم');
     await page.getByLabel('خواننده').fill('بنان');

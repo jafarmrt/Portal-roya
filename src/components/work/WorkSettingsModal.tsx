@@ -4,13 +4,14 @@ import { ChevronLeft, Settings2, Store } from 'lucide-react';
 import type { WorkSettings } from '../../../shared/inbox';
 import { usePortal } from '../../context/PortalContext';
 import { api, errorMessage } from '../../lib/api';
+import { tabOn } from '../../lib/features';
 import { toPersianDigits } from '../../lib/jalali';
 import { inputClass, labelClass, Modal, primaryButtonClass, secondaryButtonClass } from '../common/Modal';
 import { SkeletonRows } from '../common/Placeholder';
 
 /** For everyone: the morning summary (on or off, and from which hour), and what heads of units see. */
 export const WorkSettingsModal: React.FC<{ onClose: () => void }> = ({ onClose }) => {
-  const { setActiveTab } = usePortal();
+  const { setActiveTab, appSettings } = usePortal();
   const [draft, setDraft] = useState<WorkSettings | null>(null);
   const [saving, setSaving] = useState(false);
   useEffect(() => {
@@ -86,18 +87,20 @@ export const WorkSettingsModal: React.FC<{ onClose: () => void }> = ({ onClose }
             </label>
             <p className="text-xs text-muted leading-relaxed">از هر کار فقط عنوان، موعد و وضعیت دیده می‌شود. یادداشت‌های شخصی و حال‌وهوا هرگز در این نما نیست.</p>
           </div>
-          <button
-            type="button"
-            onClick={() => setActiveTab('work', 'desks')}
-            className="w-full flex items-center gap-3 p-3 bg-surface rounded-2xl text-right hover:bg-surface-soft border border-line"
-          >
-            <Store className="w-5 h-5 text-brand-strong shrink-0" />
-            <span className="flex-1">
-              <span className="block text-sm font-bold text-ink">میزهای نقش در منو</span>
-              <span className="block text-xs text-muted">صفحه‌ها و سامانه‌های میز فروش، مالی، انبار و بقیه</span>
-            </span>
-            <ChevronLeft className="w-4 h-4 text-faint" />
-          </button>
+          {tabOn(appSettings, 'work') && (
+            <button
+              type="button"
+              onClick={() => setActiveTab('work', 'desks')}
+              className="w-full flex items-center gap-3 p-3 bg-surface rounded-2xl text-right hover:bg-surface-soft border border-line"
+            >
+              <Store className="w-5 h-5 text-brand-strong shrink-0" />
+              <span className="flex-1">
+                <span className="block text-sm font-bold text-ink">میزهای نقش در منو</span>
+                <span className="block text-xs text-muted">صفحه‌ها و سامانه‌های میز فروش، مالی، انبار و بقیه</span>
+              </span>
+              <ChevronLeft className="w-4 h-4 text-faint" />
+            </button>
+          )}
         </div>
       )}
     </Modal>

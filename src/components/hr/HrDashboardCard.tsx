@@ -14,8 +14,8 @@ export const HrDashboardCard: React.FC = () => {
   const { setActiveTab, appSettings, featureOn } = usePortal();
   const summary = useHrSummary();
   if (!summary || !tabOn(appSettings, 'hr')) return null;
-  // With «کار من» on, what waits on this person is in its card.
-  const inboxOn = featureOn('myWork');
+  // With «کار من» or its card on, what waits on this person is there.
+  const inboxOn = featureOn('myWork') || featureOn('waitingCard');
   const waiting = inboxOn ? [] : summary.items.slice(0, 4);
   const mine = summary.mine.filter((r) => !summary.items.some((i) => i.id === r.id)).slice(0, 3);
   return (

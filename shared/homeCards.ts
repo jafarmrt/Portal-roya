@@ -1,7 +1,7 @@
 import type { FeatureKey } from './features.js';
 import { DESKS } from './org.js';
 
-// The home page of every role is made from this one library of cards («داشبورد نقش‌ها»). Three layers decide
+// The home page of every role is made from this one library of cards («خانهٔ تازه بر اساس نقش»). Three layers decide
 // what a person sees: the organisation's fixed cards, which nobody can take away; the arrangement of their
 // role's desk, set in «مرکز تنظیمات»; and their own changes on top (order, hidden and added cards).
 // To add a card: one entry here (the type checker then asks for its view in src/homeCards.tsx), and its id in

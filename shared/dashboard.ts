@@ -1,3 +1,5 @@
+import type { FeatureKey } from './features.js';
+
 // The dashboard cards each colleague may put in their own order (they cannot hide any). On a phone the
 // cards are one column in exactly this order; on a computer every card stays in its own part of the
 // page (across the top, the wide column or the side column) and follows the same order there.
@@ -19,6 +21,14 @@ export const DASHBOARD_LAYOUT = [
   { id: 'systems', label: 'سامانه‌ها', zone: 'top' },
   { id: 'myTasks', label: 'منتظر اقدام شما', zone: 'side' },
   { id: 'todos', label: 'یادداشت‌های من', zone: 'side' },
+  // Each has a switch of its own in «بخش‌های پرتال» (HOME_STEPS) and starts switched off.
+  { id: 'today', label: 'امروز و فردا', zone: 'side' },
+  { id: 'followUps', label: 'پیگیری مشتریان', zone: 'side' },
+  { id: 'salesTarget', label: 'تارگت من', zone: 'side' },
+  { id: 'unitTarget', label: 'تارگت واحد', zone: 'side' },
+  { id: 'yearPath', label: 'مسیر سال', zone: 'side' },
+  { id: 'tools', label: 'ابزار میز', zone: 'side' },
+  { id: 'unit', label: 'واحد من', zone: 'side' },
   { id: 'anniversary', label: 'تبریک تولد و سالگرد همکاری', zone: 'top' },
   { id: 'news', label: 'آخرین اخبار و اطلاعیه‌ها', zone: 'main' },
   { id: 'welcome', label: 'خوش‌آمد همکاران جدید', zone: 'main' },
@@ -34,6 +44,21 @@ export const DASHBOARD_LAYOUT = [
 
 export type DashboardCardKey = (typeof DASHBOARD_LAYOUT)[number]['id'];
 
+/** The cards added to this dashboard one by one, each with the switch it waits for. */
+export const HOME_STEPS = {
+  today: 'todayCard',
+  followUps: 'followUpsCard',
+  salesTarget: 'targetCard',
+  unitTarget: 'unitTargetCard',
+  yearPath: 'yearPathCard',
+  tools: 'toolsCard',
+  unit: 'unitCard',
+} as const satisfies Partial<Record<DashboardCardKey, FeatureKey>>;
+export type HomeStep = keyof typeof HOME_STEPS;
+export const isHomeStepCard = (id: DashboardCardKey): id is HomeStep => id in HOME_STEPS;
+/** The card they come after for whoever arranged their dashboard before there were such cards. */
+const STEPS_AFTER: DashboardCardKey = 'todos';
+
 const KNOWN = new Set<string>(DASHBOARD_LAYOUT.map((c) => c.id));
 
 const clean = (list: readonly string[]) => {
@@ -43,9 +68,15 @@ const clean = (list: readonly string[]) => {
 
 /**
  * A saved order cleaned of unknown or repeated cards; cards it does not mention follow in the
- * fallback order (the administrator's order for everyone, itself completed by the built-in one).
+ * fallback order (the administrator's order for everyone, itself completed by the built-in one). The
+ * cards of HOME_STEPS that neither names stand together after the notes, not at the far end of the page.
  */
 export function dashboardOrder(saved: readonly string[], fallback: readonly string[] = []): DashboardCardKey[] {
   const base = [...clean(fallback), ...DASHBOARD_LAYOUT.map((c) => c.id)];
-  return clean([...saved, ...base]);
+  const order = clean([...saved, ...base]);
+  const named = new Set([...saved, ...fallback]);
+  const late = order.filter((id) => isHomeStepCard(id) && !named.has(id));
+  const rest = order.filter((id) => !late.includes(id));
+  const at = rest.indexOf(STEPS_AFTER) + 1;
+  return [...rest.slice(0, at), ...late, ...rest.slice(at)];
 }

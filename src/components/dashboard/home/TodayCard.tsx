@@ -69,11 +69,15 @@ export function useTodayStatus(): HomeStatus {
   return plans.length > 0 || (notices?.length ?? 0) > 0 ? 'filled' : 'empty';
 }
 
-/** «امروز و فردا»: the programme of the two days, and the board's first notice in one line under it. */
-export const TodayCard: React.FC = () => {
+/**
+ * «امروز و فردا»: the programme of the two days, and the board's first notice in one line under it; without
+ * `board` where «تابلوی اعلانات» stands on the page itself.
+ */
+export const TodayCard: React.FC<{ board?: boolean }> = ({ board: withBoard = true }) => {
   const { setActiveTab, setNoticeSeen, can } = usePortal();
   const plans = usePlans();
-  const notices = useOpenNotices();
+  const open = useOpenNotices();
+  const notices = withBoard ? open : null;
   const [board, setBoard] = useState(false);
   const today = todayJalali();
   const notice = notices?.[0];

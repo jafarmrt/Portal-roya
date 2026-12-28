@@ -41,7 +41,7 @@ const Probe: React.FC<{ id: HomeCardId; onStatus: (id: HomeCardId, status: HomeS
 };
 
 /**
- * The home page of a role («داشبورد نقش‌ها»). Its cards come from one library (shared/homeCards.ts) in three
+ * The home page of a role («خانهٔ تازه بر اساس نقش»). Its cards come from one library (shared/homeCards.ts) in three
  * layers: the organisation's, the role's and the person's own. Work stands above news, a card with nothing in
  * it folds into one line, and past the first rows the rest waits behind «کارت‌های بیشتر», so the page stays
  * about a screen and a half.
