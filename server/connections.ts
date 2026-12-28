@@ -144,10 +144,16 @@ async function tryConnection(id: ConnectionId): Promise<string> {
       return `${toPersianDigits(targets.length)} تارگت، ${toPersianDigits(daily.length)} روزفروش و ${toPersianDigits(members.length)} عضویت خوانده شد.${bad}`;
     }
     case 'crm': {
-      const [{ crmFields }, { CRM_MODULE_LABELS, CRM_MODULES }] = await Promise.all([import('./crm/sarv.js'), import('../shared/crm.js')]);
+      const [{ crmFields, crmSignIn }, { CRM_MODULE_LABELS, CRM_MODULES }] = await Promise.all([import('./crm/sarv.js'), import('../shared/crm.js')]);
+      await crmSignIn();
       const found: string[] = [];
-      for (const m of CRM_MODULES) found.push(`${CRM_MODULE_LABELS[m].many} ${toPersianDigits((await crmFields(m)).length)}`);
-      return `ورود انجام شد. تعداد فیلدها: ${found.join('، ')}.`;
+      const refused: { label: string; err: unknown }[] = [];
+      for (const m of CRM_MODULES) {
+        const label = CRM_MODULE_LABELS[m].many;
+        await crmFields(m).then((f) => found.push(`${label} ${toPersianDigits(f.length)}`), (err: unknown) => refused.push({ label, err }));
+      }
+      if (found.length === 0) throw refused[0].err;
+      return `ورود انجام شد. تعداد فیلدها: ${found.join('، ')}.${refused.length ? ` این بخش‌ها برای این کاربر CRM باز نشد: ${refused.map((r) => r.label).join('، ')}.` : ''}`;
     }
     case 'directory': {
       const { pingDirectory } = await import('./ldap.js');

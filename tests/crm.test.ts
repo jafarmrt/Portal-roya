@@ -26,6 +26,8 @@ const crm = {
   /** The most it gives at a time, whatever is asked. */
   page: 1000,
   down: false,
+  /** Modules this account is not let in to. */
+  closed: [] as string[],
 };
 const FIELDS = {
   id: { name: 'id', type: 'id', required: true, label: 'شناسه', options: [] },
@@ -68,6 +70,8 @@ beforeAll(async () => {
         return right ? say(200, '', { token: crm.token }) : say(401, 'Invalid login', []);
       }
       if (req.headers.authorization !== `Bearer ${crm.token}`) return say(401, 'Invalid Session ID', []);
+      // Refusals may repeat what was sent; none of it may reach a log or a screen.
+      if (crm.closed.includes(module)) return say(401, `unauthorized ${crm.token}`, []);
       if (method === 'GetModuleFields') return say(200, '', FIELDS);
       const all = module === 'Tasks' ? crm.tasks : module === 'Leads' ? crm.leads : [];
       const page = all.slice(Number(body.offset), Number(body.offset) + Math.min(Number(body.limit), crm.page));
@@ -85,7 +89,7 @@ const setUp = () => {
   config.crm = { url: `http://127.0.0.1:${(crm.server!.address() as AddressInfo).port}/API.php`, utype: 'roya', user: 'portal', password: PASSWORD };
 };
 beforeEach(async () => {
-  Object.assign(crm, { calls: [], token: 't1', tasks: [], leads: [], page: 1000, down: false });
+  Object.assign(crm, { calls: [], token: 't1', tasks: [], leads: [], page: 1000, down: false, closed: [] });
   forgetCrmSession();
   setUp();
   await db.delete(crmItems);
@@ -124,6 +128,7 @@ describe('the web service', () => {
   it('signs in again when the CRM has ended the session, and only once', async () => {
     await crmFields('Tasks');
     crm.token = 't2';
+    vi.setSystemTime(NOW.getTime() + 5 * 60_000);
     await crmFields('Tasks');
     expect(crm.calls.filter((c) => c.method === 'Login')).toHaveLength(2);
     config.crm!.password = 'wrong';
@@ -131,6 +136,13 @@ describe('the web service', () => {
     crm.calls = [];
     await expect(crmFields('Tasks')).rejects.toThrow('Login failed: Invalid login (401)');
     expect(crm.calls).toHaveLength(1);
+  });
+
+  it('does not sign in again for a module that is closed to the account', async () => {
+    crm.closed = ['Tasks'];
+    await expect(crmFields('Tasks')).rejects.toThrow('Fields of Tasks: unauthorized *** (401)');
+    await expect(crmFields('Tasks')).rejects.toThrow('(401)');
+    expect(crm.calls.filter((c) => c.method === 'Login')).toHaveLength(1);
   });
 
   it('asks on until a server that gives a few at a time has no more', async () => {
@@ -264,9 +276,27 @@ describe('its settings', () => {
   });
 
   it('lists the fields for the command line without a record', async () => {
+    crm.tasks = [task('1')];
     const got = await describeCrm();
     expect(JSON.stringify(got)).toContain('شروع نشده');
-    expect(crm.calls.some((c) => c.method === 'Retrieve')).toBe(false);
+    expect(got).toMatchObject({ ok: true, access: { Tasks: { fields: 'OK (8)', records: 'OK' }, Leads: { records: 'OK' } } });
+    expect(JSON.stringify(got)).not.toContain('مشتری');
+    // Records are only asked for by an empty id, which none has.
+    expect(crm.calls.filter((c) => c.method === 'Retrieve').map((c) => c.body.query)).toContain("tasks.id = ''");
+    expect(crm.calls.filter((c) => c.method === 'Retrieve').every((c) => String(c.body.query).endsWith(".id = ''"))).toBe(true);
+  });
+
+  it('tells on the command line which modules the account may read, and signs in once', async () => {
+    crm.closed = ['Calls'];
+    expect(await describeCrm()).toMatchObject({ ok: true, access: { Tasks: { records: 'OK' }, Calls: { fields: 'Fields of Calls: unauthorized *** (401)', records: 'Reading Calls: unauthorized *** (401)' } } });
+    crm.closed = ['Tasks', 'Calls', 'Meetings', 'Leads'];
+    crm.calls = [];
+    expect((await describeCrm()).ok).toBe(false);
+    expect(crm.calls.filter((c) => c.method === 'Login')).toHaveLength(1);
+    config.crm!.password = 'wrong';
+    crm.calls = [];
+    await expect(describeCrm()).rejects.toThrow('Login failed: Invalid login (401)');
+    expect(crm.calls).toHaveLength(1);
   });
 
   it('shows made-up records to an administrator only, in preview, until the CRM is set up', async () => {

@@ -136,11 +136,12 @@ if (process.argv[2] === 'rahkaran-test') {
     },
   );
 } else if (process.argv[2] === 'crm-test') {
-  // `node server-dist/index.cjs crm-test` signs in to the CRM and prints the fields it lists, without any record.
+  // `node server-dist/index.cjs crm-test` signs in to the CRM and prints what the account may read, without any record.
   describeCrm().then(
-    (found) => {
+    ({ ok, ...found }) => {
       console.log(JSON.stringify(found, null, 2));
-      process.exit(0);
+      if (!ok) console.error('CRM test failed: the sign-in worked, but the CRM lets this account read none of these modules.');
+      process.exit(ok ? 0 : 1);
     },
     (err) => {
       console.error('CRM test failed:', err instanceof Error ? err.message : err);
