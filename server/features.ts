@@ -74,6 +74,7 @@ const FEATURE_ROUTES: {
     emptyReads: { '/meetings/summary': { hidden: true } },
     owner: { permission: 'meetings.manage', pattern: /^\/meetings\/(settings|imports?)(\/|$)/ },
   },
+  { key: 'clashWarnings', pattern: /^\/clashes$/, emptyReads: {} },
   { key: 'onlineColleagues', pattern: /^\/(presence|kudos)(\/|$)/, emptyReads: {} },
   { key: 'noticeBoard', pattern: /^\/notices(\/|$)/, emptyReads: { '/notices': [], '/notices/manage': [] } },
   {

@@ -19,6 +19,7 @@ import {
   type MeetingRole,
   type OwnerKind,
 } from '../../../shared/meetings';
+import { ClashNote } from '../calendar/ClashNote';
 import { DOCUMENT_ACCEPT, FileUpload, IMAGE_ACCEPT } from '../common/FileUpload';
 import { JalaliDateInput } from '../common/JalaliDateInput';
 import { TimeInput } from '../common/TimeInput';
@@ -448,6 +449,16 @@ export const MeetingEditor: React.FC<{ meeting: MeetingDetail | null; series?: S
             </div>
           </div>
         </section>
+
+        {(!meeting || meeting.status === 'draft') && (
+          <ClashNote
+            date={form.date}
+            startTime={form.startTime}
+            endTime={form.endTime}
+            people={[...new Set([form.secretaryId, form.chairId, ...form.people.filter((p) => p.role === 'attendee' && p.attendance === 'present').map((p) => p.employeeId)].filter(Boolean))]}
+            exceptMeeting={meeting?.id}
+          />
+        )}
 
         <section className="space-y-3">
           <h3 className="text-sm font-black text-ink">بندها و مصوبات</h3>
