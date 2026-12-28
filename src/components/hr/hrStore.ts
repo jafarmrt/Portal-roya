@@ -41,8 +41,10 @@ export interface WaitingItem {
 
 export interface HrSummary {
   canManage: boolean;
-  /** HR's managers and the holders of «مدیریت اداری و منابع انسانی»: they close the advance list. */
+  /** HR, its specialists included: they close the advance list. */
   canPrepareList: boolean;
+  /** «رضایت همکاران»: HR's managers and the holders of «مدیریت اداری و منابع انسانی». */
+  seesRatings?: boolean;
   /** The form builder: the holders of «ساخت و ویرایش فرم‌ها» and the HR manager. */
   canBuildForms?: boolean;
   /** Whether the advance lists tab shows (HR and finance). */

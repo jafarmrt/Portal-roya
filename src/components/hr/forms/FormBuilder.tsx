@@ -154,6 +154,11 @@ const AboutTab: React.FC<{ def: CaseFormDef; set: (part: Partial<CaseFormDef>) =
             )}
           </div>
         )}
+        {!isBuiltIn(def.id) && (
+          <Check checked={Boolean(def.confidential)} onChange={(v) => set({ confidential: v || undefined })}>
+            محرمانه: کارشناس اداری و منابع انسانی این فرم را نمی‌بیند (فقط مدیران آن و کسانی که در مسیرند)
+          </Check>
+        )}
         <Problems list={wrong('starters')} />
       </Card>
       <Card title="مشخصات فرم" icon={<FileText className="w-4 h-4 text-muted" />}>

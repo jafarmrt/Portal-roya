@@ -66,7 +66,7 @@ export const HrFrame: React.FC<{
         description="هر درخواست اداری را از همین‌جا بفرستید و ببینید کجاست؛ لازم نیست سراغ کاغذ و امضا بروید."
       >
         {featureInPreview(appSettings, 'hrServices') && <span className="self-center px-2 py-0.5 text-xs font-bold bg-violet-100 text-violet-800 rounded-full">پیش‌نمایش</span>}
-        {summary.canPrepareList && (
+        {summary.seesRatings && (
           <button type="button" onClick={() => setActiveTab('hr', 'ratings')} className={secondaryButtonClass}>
             <Smile className="w-4 h-4" /> رضایت همکاران
           </button>
