@@ -43,6 +43,7 @@ import type {
 import type { RecognitionTutorial } from '../../shared/recognitionTutorial.js';
 import type { BatchStatus, Delegation, HrAction, HrFormId, HrSettings, HrStatus, StoredOrgStructure } from '../../shared/hrServices.js';
 import type { DeskExtras, DeskSettings } from '../../shared/desks.js';
+import type { GridCard } from '../../shared/dashboardGrid.js';
 import type { HomeLayouts, MyHome } from '../../shared/homeCards.js';
 import type { MenuLayout } from '../../shared/menuLayout.js';
 import type { MorningItem } from '../../shared/morning.js';
@@ -169,6 +170,8 @@ export const employees = pgTable('employees', {
   occasionEffects: boolean('occasion_effects').notNull().default(true),
   /** The colleague's own order of the dashboard cards ([] = the default order). */
   dashboardOrder: text('dashboard_order').array().notNull().default([]),
+  /** The colleague's own arrangement of the cards by size and row (shared/dashboardGrid.ts); null = everyone's. */
+  dashboardGrid: jsonb('dashboard_grid').$type<GridCard[]>(),
   /** Up to five pages the person keeps at the top of the dashboard (ids of shared/modules.ts). */
   pinnedPages: text('pinned_pages').array().notNull().default([]),
   /** What the colleague changed in the home page of their role (shared/homeCards.ts); null = nothing. */
@@ -873,6 +876,8 @@ export const settings = pgTable('settings', {
   suggestionBoxNames: jsonb('suggestion_box_names').$type<SuggestionBoxNames>().notNull().default({}),
   // The order of the dashboard cards for everyone who has not arranged their own ([] = the built-in order).
   dashboardDefaultOrder: text('dashboard_default_order').array().notNull().default([]),
+  // The same for the cards by size and row (shared/dashboardGrid.ts); null = the built-in arrangement.
+  dashboardDefaultGrid: jsonb('dashboard_default_grid').$type<GridCard[]>(),
   // The emoji colleagues can send each other ([] = the built-in six, see shared/kudos.ts).
   kudosEmojis: jsonb('kudos_emojis').$type<KudosEmoji[]>().notNull().default([]),
   // Steps the administrator adds to every new colleague's «هفتهٔ اول من» list.

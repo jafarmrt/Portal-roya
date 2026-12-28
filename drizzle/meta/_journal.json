@@ -743,6 +743,13 @@
       "when": 1798465076035,
       "tag": "0105_hr_request_views",
       "breakpoints": true
+    },
+    {
+      "idx": 106,
+      "version": "7",
+      "when": 1798468646570,
+      "tag": "0106_card_sizes",
+      "breakpoints": true
     }
   ]
 }

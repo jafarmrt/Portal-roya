@@ -10,6 +10,7 @@ import { CRM_LIMITS, DEFAULT_CRM_SETTINGS } from './crm.js';
 import { DEFAULT_SALES_SETTINGS, MEASURE_LABELS, MEASURES, SALES_LIMITS } from './sales.js';
 import { FEATURE_STATES, FEATURES, type FeatureState, isOfHomePage } from './features.js';
 import { DEFAULT_KUDOS_EMOJIS } from './kudos.js';
+import { gridOf } from './dashboardGrid.js';
 import { DEFAULT_FIXED, DEFAULT_LAYOUTS, HOME_ROWS } from './homeCards.js';
 import { allBoxNames } from './suggestions.js';
 import { FIRST_WEEK_EXTRA_LENGTH, FIRST_WEEK_EXTRA_MAX } from './firstWeek.js';
@@ -91,6 +92,7 @@ export const SETTING_FIELDS: readonly SettingField[] = [
   { key: 'portal.homeRows', page: 'dashboard', label: 'چند ردیف کارت پیش از «کارت‌های بیشتر»', hint: 'روی رایانه؛ کمتر یعنی خانهٔ کوتاه‌تر.', keywords: 'داشبورد خانه ردیف کوتاه بلند', kind: 'number', min: HOME_ROWS.min, max: HOME_ROWS.max, unit: 'ردیف' },
   { key: 'portal.dashboardCards', page: 'dashboard', label: 'کارت‌های داشبورد', keywords: 'داشبورد خانه کارت تولد تقویم سامانه‌ها خوش‌آمد', kind: 'custom' },
   { key: 'portal.dashboardDefaultOrder', page: 'dashboard', label: 'ترتیب پیش‌فرض کارت‌های داشبورد', keywords: 'چیدمان داشبورد خانه جابه‌جایی', kind: 'custom' },
+  { key: 'portal.dashboardDefaultGrid', page: 'dashboard', label: 'چیدمان اولیهٔ کارت‌ها', hint: 'اندازه و جای هر کارت برای همکارانی که چیدمان خودشان را ندارند.', keywords: 'چیدمان داشبورد خانه اندازه ردیف عرض یک سوم دو سوم کشیدن', kind: 'custom' },
   { key: 'portal.desks', page: 'work', label: 'میزهای نقش در منو', keywords: 'میز فروش مالی انبار مدیریت پیوند سامانه لیست قیمت کاتالوگ', kind: 'custom' },
   { key: 'portal.deskExtras', page: 'work', label: 'پیوندهای جدای هر نقش در میز', keywords: 'میز فروش پروژه نمایندگی اوت‌لت نمونه پروژه نقش', kind: 'custom' },
   { key: 'portal.logoUrl', page: 'look', label: 'لوگوی شرکت', keywords: 'لوگو آرم هدر سربرگ تصویر ظاهر', kind: 'custom' },
@@ -201,7 +203,7 @@ export const fieldsOf = (page: SettingsPageId) => SETTING_FIELDS.filter((f) => f
 // ——— Defaults ———
 
 const DEFAULTS: Partial<Record<SettingsScopeId, object>> = {
-  portal: { guestAccess: true, guestDirectory: false, dashboardCards: {}, dashboardDefaultOrder: [], homeLayouts: DEFAULT_LAYOUTS, homeFixed: DEFAULT_FIXED, homeRows: HOME_ROWS.default, logoUrl: '', foundingMessage: '', suggestionBoxNames: allBoxNames({}), kudosEmojis: DEFAULT_KUDOS_EMOJIS },
+  portal: { guestAccess: true, guestDirectory: false, dashboardCards: {}, dashboardDefaultOrder: [], dashboardDefaultGrid: gridOf(), homeLayouts: DEFAULT_LAYOUTS, homeFixed: DEFAULT_FIXED, homeRows: HOME_ROWS.default, logoUrl: '', foundingMessage: '', suggestionBoxNames: allBoxNames({}), kudosEmojis: DEFAULT_KUDOS_EMOJIS },
   hr: DEFAULT_HR_SETTINGS,
   recruitment: DEFAULT_RECRUITMENT_SETTINGS,
   meetings: DEFAULT_MEETING_SETTINGS,

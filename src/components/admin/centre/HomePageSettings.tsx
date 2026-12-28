@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
-import { ArrowDown, ArrowUp, ChevronDown, RotateCcw } from 'lucide-react';
+import { ArrowDown, ArrowUp, ChevronDown, GripVertical, RotateCcw } from 'lucide-react';
 import { DASHBOARD_LAYOUT, DASHBOARD_ZONE_LABELS, type DashboardCardKey, dashboardOrder, HOME_STEPS, isHomeStepCard } from '../../../../shared/dashboard';
+import { type GridCard, type GridCardId, gridOf, GRID_CARDS, moveTo } from '../../../../shared/dashboardGrid';
 import { featureInfo, type FeatureKey, type FeatureState, featureOfCard } from '../../../../shared/features';
 import { cleanCards, DEFAULT_LAYOUTS, EVERYONE, HOME_CARDS, HOME_ROWS, type HomeCardId, LAYOUT_OWNERS, roleLayout } from '../../../../shared/homeCards';
 import { ADMIN_ROLE_ID } from '../../../../shared/permissions';
@@ -9,8 +10,10 @@ import { usePortal } from '../../../context/PortalContext';
 import { toPersianDigits } from '../../../lib/jalali';
 import { inputClass, secondaryButtonClass } from '../../common/Modal';
 import { DASHBOARD_CARDS, type DashboardCardId } from '../../dashboard/dashboardCards';
+import { CardBoard } from '../../dashboard/CardBoard';
 import { LayoutPreview } from '../../dashboard/DashboardLayoutModal';
 import { HomeCardList } from '../../dashboard/home/HomeCardList';
+import { useCardDrag } from '../../dashboard/useCardDrag';
 import { Card, chipClass, Setting, SettingFrame, SettingNote } from './parts';
 import { useCentre, useSetting } from './store';
 import { FeatureRows, FeatureSwitch, NameAndHint, SeeAsColleague, useLaunchDates, WaitsFor } from './switches';
@@ -21,6 +24,7 @@ import { FeatureRows, FeatureSwitch, NameAndHint, SeeAsColleague, useLaunchDates
 
 const fa = toPersianDigits;
 const ROLE_HOME: FeatureKey = 'roleHome';
+const CARD_SIZES: FeatureKey = 'cardSizes';
 
 /** «خاموش» or «روشن» for a card that has no pilot stage. */
 const CardSwitch: React.FC<{ label: string; on: boolean; onChange: (on: boolean) => void }> = ({ label, on, onChange }) => (
@@ -45,13 +49,10 @@ const ListNote: React.FC<{ settingKey: string; name: string }> = ({ settingKey, 
   );
 };
 
-/** Every card of the first page in its order: on or off, for the pilot group alone, up or down. */
-const Cards: React.FC<{ dates: Partial<Record<string, string>> }> = ({ dates }) => {
-  const { setActiveTab } = usePortal();
+/** Which cards are on for anyone, from what is chosen on this page. */
+function useCardsOn() {
   const centre = useCentre();
-  const { value: switched, set: setSwitched } = useSetting<Record<string, boolean>>('portal.dashboardCards');
-  const { value: saved, set: setOrder } = useSetting<string[]>('portal.dashboardDefaultOrder');
-  const order = dashboardOrder(saved);
+  const { value: switched } = useSetting<Record<string, boolean>>('portal.dashboardCards');
   const stateOf = (feature: FeatureKey) => centre.value<FeatureState>(`feature.${feature}`);
   /** The part of the portal a card shows, when it is off for everyone. */
   const partOff = (id: string) => {
@@ -59,14 +60,54 @@ const Cards: React.FC<{ dates: Partial<Record<string, string>> }> = ({ dates }) 
     return part && stateOf(part) === 'off' ? part : null;
   };
   const on = (id: DashboardCardKey) => (isHomeStepCard(id) ? stateOf(HOME_STEPS[id]) !== 'off' : switched[id] !== false && !partOff(id));
+  return { stateOf, partOff, on };
+}
+
+/** The part a card needs that stands on the page by itself, without a switch in the list of cards. */
+const OWN_PART: Partial<Record<GridCardId, FeatureKey>> = { firstWeek: 'firstWeek', onboarding: 'recruitment', posts: 'recruitment', hr: 'hrServices' };
+
+/** «اندازه و چینش کارت‌ها»: its switch, and the places and widths everyone starts with. */
+const Sizes: React.FC<{ dates: Partial<Record<string, string>> }> = ({ dates }) => {
+  const { stateOf, on } = useCardsOn();
+  const { value: cards, set } = useSetting<GridCard[]>('portal.dashboardDefaultGrid');
+  const shown = GRID_CARDS.map((c) => c.id).filter((id) => {
+    const part = OWN_PART[id];
+    if (part) return stateOf(part) !== 'off';
+    // With «شروع روز» on for everyone, the day's mood is part of the welcome.
+    if (id === 'mood' && stateOf('dayStart') === 'on') return false;
+    return id === 'profile' || on(id as DashboardCardKey);
+  });
+  return (
+    <Card
+      id="settings-portal.dashboardDefaultGrid"
+      title="چیدمان اولیه با اندازهٔ کارت‌ها"
+      hint="هر کارت یک سوم، دو سوم یا تمام یک ردیف را می‌گیرد. کارت را بگیرید و روی جای تازه‌اش رها کنید. همکاران با این چیدمان شروع می‌کنند و هر کس بعد آن را به سلیقهٔ خودش عوض می‌کند. کارتی که برای کسی چیزی ندارد، برایش جایی نمی‌گیرد."
+    >
+      <FeatureRows features={[CARD_SIZES]} dates={dates} />
+      <CardBoard cards={gridOf(cards)} shown={shown} onChange={set} />
+      <SettingNote settingKey="portal.dashboardDefaultGrid" />
+    </Card>
+  );
+};
+
+/** Every card of the first page in its order: on or off, for the pilot group alone, up or down. */
+const Cards: React.FC<{ dates: Partial<Record<string, string>> }> = ({ dates }) => {
+  const { setActiveTab } = usePortal();
+  const { stateOf, partOff, on } = useCardsOn();
+  const { value: switched, set: setSwitched } = useSetting<Record<string, boolean>>('portal.dashboardCards');
+  const { value: saved, set: setOrder } = useSetting<string[]>('portal.dashboardDefaultOrder');
+  const order = dashboardOrder(saved);
+  // With the cards by size on for everyone, their places are chosen on the board and nobody sees this order.
+  const sized = stateOf(CARD_SIZES) === 'on';
   const shown = order.filter(on);
+  const place = (next: DashboardCardKey[]) => setOrder(next.join('|') === dashboardOrder([]).join('|') ? [] : next);
   const move = (id: DashboardCardKey, delta: -1 | 1) => {
     // Swaps with its neighbour on the page; the cards that are off keep their place in between.
     const neighbour = shown[shown.indexOf(id) + delta];
     if (!neighbour) return;
-    const next = order.map((c) => (c === id ? neighbour : c === neighbour ? id : c));
-    setOrder(next.join('|') === dashboardOrder([]).join('|') ? [] : next);
+    place(order.map((c) => (c === id ? neighbour : c === neighbour ? id : c)));
   };
+  const { cardProps, cardClass } = useCardDrag<DashboardCardKey>((id, target) => place(moveTo(order, id, target)));
   const setCard = (id: DashboardCardId, value: boolean) => {
     const { [id]: _was, ...rest } = switched;
     setSwitched(value ? rest : { ...rest, [id]: false });
@@ -77,17 +118,20 @@ const Cards: React.FC<{ dates: Partial<Record<string, string>> }> = ({ dates }) 
     const at = id === 'notices' ? -1 : shown.indexOf(id);
     const step = id !== 'notices' && isHomeStepCard(id) ? HOME_STEPS[id] : null;
     const card = DASHBOARD_CARDS.find((c) => c.id === id);
-    const place = DASHBOARD_LAYOUT.find((c) => c.id === id);
-    const label = place?.label ?? card?.label ?? id;
+    const spot = DASHBOARD_LAYOUT.find((c) => c.id === id);
+    const label = spot?.label ?? card?.label ?? id;
     const hint = step ? featureInfo(step).hint : (card?.hint ?? 'خبرها، اطلاعیه‌ها و بخشنامه‌های منتشرشده.');
     const off = partOff(id);
+    const movable = at >= 0 && !sized;
     return (
-      <li key={id} id={step ? `settings-feature.${step}` : undefined} className="py-2.5 flex flex-wrap sm:flex-nowrap items-start gap-x-3 gap-y-2 scroll-mt-28">
-        <span className="w-5 pt-0.5 text-center text-xs font-bold text-faint tabular-nums shrink-0">{at >= 0 && fa(at + 1)}</span>
+      <li key={id} id={step ? `settings-feature.${step}` : undefined} {...(movable && cardProps(id as DashboardCardKey))} className={`py-2.5 flex flex-wrap sm:flex-nowrap items-start gap-x-3 gap-y-2 scroll-mt-28 bg-white rounded-xl ${movable ? cardClass(id as DashboardCardKey) : ''}`}>
+        <span data-drag-handle={movable || undefined} className={`w-5 pt-0.5 flex flex-col items-center gap-1 text-xs font-bold text-faint tabular-nums shrink-0 ${movable ? 'touch-none cursor-grab' : ''}`}>
+          {movable && <>{fa(at + 1)}<GripVertical className="w-4 h-4" aria-hidden="true" /></>}
+        </span>
         <div className="flex-1 min-w-0 basis-48 space-y-1">
           <NameAndHint label={label} hint={hint} />
           <p className="flex flex-wrap gap-x-3 gap-y-1 text-xs text-faint">
-            <span>{place ? DASHBOARD_ZONE_LABELS[place.zone] : 'بالاتر از همهٔ کارت‌ها'}</span>
+            {!(sized && spot) && <span>{spot ? DASHBOARD_ZONE_LABELS[spot.zone] : 'بالاتر از همهٔ کارت‌ها'}</span>}
             {(id === 'tools' || id === 'unit') && (
               <button type="button" onClick={() => setActiveTab('admin', 'work')} className="font-bold text-brand hover:underline">{id === 'tools' ? 'لینک‌های هر میز' : 'مدیر واحد چه می‌بیند'}</button>
             )}
@@ -112,7 +156,7 @@ const Cards: React.FC<{ dates: Partial<Record<string, string>> }> = ({ dates }) 
           )}
         </div>
         <span className="flex shrink-0 w-[3.5rem]">
-          {at >= 0 && id !== 'notices' && (
+          {movable && id !== 'notices' && (
             <>
               <button type="button" onClick={() => move(id, -1)} disabled={at === 0} aria-label={`بالا بردن ${label}`} className="p-1.5 rounded-lg hover:bg-surface disabled:opacity-30"><ArrowUp className="w-4 h-4" /></button>
               <button type="button" onClick={() => move(id, 1)} disabled={at === shown.length - 1} aria-label={`پایین بردن ${label}`} className="p-1.5 rounded-lg hover:bg-surface disabled:opacity-30"><ArrowDown className="w-4 h-4" /></button>
@@ -128,7 +172,7 @@ const Cards: React.FC<{ dates: Partial<Record<string, string>> }> = ({ dates }) 
     <Card
       id="settings-portal.dashboardCards"
       title="کارت‌های صفحهٔ اول"
-      hint="هر کارت را همین‌جا روشن یا خاموش و جابه‌جا کنید؛ کارت بدون شماره خاموش است. این ترتیب برای همکارانی است که چیدمان خودشان را ندارند. روی گوشی کارت‌ها به همین ترتیب زیر هم می‌آیند و روی رایانه هر کارت در ستون خودش می‌ماند."
+      hint={sized ? 'هر کارت را همین‌جا روشن یا خاموش کنید؛ جا و اندازه‌اش در «چیدمان اولیه با اندازهٔ کارت‌ها» است.' : 'هر کارت را همین‌جا روشن یا خاموش و جابه‌جا کنید؛ کارت بدون شماره خاموش است. این ترتیب برای همکارانی است که چیدمان خودشان را ندارند. روی گوشی کارت‌ها به همین ترتیب زیر هم می‌آیند و روی رایانه هر کارت در ستون خودش می‌ماند.'}
     >
       {roleHome !== 'off' && (
         <p className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-900">
@@ -142,7 +186,7 @@ const Cards: React.FC<{ dates: Partial<Record<string, string>> }> = ({ dates }) 
       </ol>
       <ListNote settingKey="portal.dashboardDefaultOrder" name="ترتیب کارت‌ها" />
       <ListNote settingKey="portal.dashboardCards" name="کارت‌های خاموش" />
-      <LayoutPreview order={shown} />
+      {!sized && <LayoutPreview order={shown} />}
     </Card>
   );
 };
@@ -256,11 +300,12 @@ export const HomePageSettings: React.FC<{ openRoles?: boolean }> = ({ openRoles 
   const [open, setOpen] = useState(openRoles);
   // What is saved decides: the switch stays in sight until «خاموش» is saved.
   const roleHomeOffered = isOffered(`feature.${ROLE_HOME}`, useCentre().saved<FeatureState>(`feature.${ROLE_HOME}`));
-  const ofCards = new Set<FeatureKey>([...Object.values(HOME_STEPS), ROLE_HOME]);
+  const ofCards = new Set<FeatureKey>([...Object.values(HOME_STEPS), ROLE_HOME, CARD_SIZES]);
   const switches = fieldsOf('dashboard').flatMap((f) => (f.key.startsWith('feature.') ? [f.key.slice('feature.'.length) as FeatureKey] : []));
   return (
     <>
       <Cards dates={dates} />
+      <Sizes dates={dates} />
       <Card title="کارت‌ها چطور کار کنند" hint="هر کلید یک چیز را در کارت‌هایی که از قبل هست عوض می‌کند و کارت تازه‌ای نمی‌آورد.">
         <FeatureRows features={switches.filter((f) => !ofCards.has(f))} dates={dates} />
       </Card>

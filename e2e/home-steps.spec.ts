@@ -139,6 +139,57 @@ test('with «هر برنامه یک جا» the week stands in the calendar alone
   await admin.close();
 });
 
+test('with «اندازه و چینش کارت‌ها» a colleague drags a card to its place and chooses how wide it is', async ({ browser }) => {
+  const { admin, context } = await colleague(browser, 'steps.sizes', 'finance-expert');
+  const page = await context.newPage();
+  // The switch as it is for this colleague alone; what the server keeps is tried in tests/dashboardGrid.test.ts.
+  let mine: { id: string; size: number }[] | null = null;
+  const settings = async () => {
+    const body = await (await context.request.get('/api/settings')).json();
+    delete body.features.roleHome;
+    return { ...body, features: { ...body.features, cardSizes: 'on' }, dashboardGrid: { everyone: null, mine } };
+  };
+  await page.route('**/api/settings', async (route) => route.fulfill({ json: await settings() }).catch(() => undefined));
+  await page.route('**/api/settings/dashboard-grid', async (route) => {
+    mine = route.request().postDataJSON().cards;
+    await route.fulfill({ json: await settings() });
+  });
+  await page.goto('/#dashboard');
+  const card = (id: string) => page.locator(`[data-card="${id}"]`);
+  const box = async (id: string) => (await card(id).boundingBox())!;
+  await expect(card('news')).toBeVisible();
+  // Two thirds for the news, and beside it, on the right, what waits on the person.
+  const [news, tasks] = [await box('news'), await box('myTasks')];
+  expect(Math.abs(news.y - tasks.y)).toBeLessThan(2);
+  expect(tasks.x).toBeGreaterThan(news.x + news.width);
+  expect(news.width / tasks.width).toBeGreaterThan(1.9);
+
+  await page.getByRole('button', { name: 'چیدمان داشبورد' }).click();
+  const dialog = page.getByRole('dialog', { name: 'چیدمان داشبورد من' });
+  const names = () => dialog.getByRole('list', { name: 'چینش کارت‌ها' }).getByRole('listitem').allTextContents();
+  const before = await names();
+  const [from, to] = [(await dialog.locator('[data-drag-id="news"]').boundingBox())!, (await dialog.locator('[data-drag-id="systems"]').boundingBox())!];
+  await page.mouse.move(from.x + from.width / 2, from.y + 20);
+  await page.mouse.down();
+  await page.mouse.move(from.x + from.width / 2, from.y, { steps: 3 });
+  await page.mouse.move(to.x + to.width / 2, to.y + to.height / 2, { steps: 6 });
+  await page.mouse.up();
+  expect((await names())[0]).toBe('آخرین اخبار و اطلاعیه‌ها');
+  // The same with the keyboard, there and back.
+  await dialog.getByRole('button', { name: 'جابه‌جایی آخرین اخبار و اطلاعیه‌ها' }).press('ArrowDown');
+  expect((await names()).slice(0, 2)).toEqual(['سامانه‌ها', 'آخرین اخبار و اطلاعیه‌ها']);
+  expect((await names()).sort()).toEqual(before.sort());
+  await dialog.getByRole('radiogroup', { name: 'اندازهٔ آخرین اخبار و اطلاعیه‌ها' }).getByRole('radio', { name: 'تمام ردیف' }).click();
+  await dialog.getByRole('button', { name: 'ذخیره' }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect.poll(async () => (await box('news')).width / (await box('systems')).width).toBeCloseTo(1, 1);
+  expect((await box('news')).y).toBeLessThan((await box('myTasks')).y);
+
+  await page.unrouteAll({ behavior: 'ignoreErrors' });
+  await context.close();
+  await admin.close();
+});
+
 test('one page of the settings has the cards, their order and their switches', async ({ browser }) => {
   const admin = await browser.newContext({ storageState: 'e2e/.auth/admin.json' });
   const page = await admin.newPage();

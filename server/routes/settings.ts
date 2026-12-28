@@ -20,6 +20,7 @@ import { allDesks, allExtras, changedExtras, DESK_EXTRAS_MAX, DESK_LINKS_MAX, de
 import { BUILT_IN_ORG_ROLES, DESKS } from '../../shared/org.js';
 import { mayPin, PINNED_MAX } from '../../shared/modules.js';
 import { dashboardOrder } from '../../shared/dashboard.js';
+import { GRID_CARDS, type GridCard, gridOf, sameGrid } from '../../shared/dashboardGrid.js';
 import { allLayouts, changedLayouts, cleanCards, DEFAULT_FIXED, EMPTY_HOME, HOME_ROWS, isEmptyHome, isLayoutKey, LAYOUT_OWNERS } from '../../shared/homeCards.js';
 import { cleanLayout, layoutChange, layoutProblem, MENU_GROUPS_MAX, MENU_NAME_MAX, shownMenu } from '../../shared/menuLayout.js';
 import { DEFAULT_KUDOS_EMOJIS, KUDOS_EMOJI_MAX, kudosEmojis } from '../../shared/kudos.js';
@@ -108,6 +109,8 @@ export function publicSettings(row: typeof settings.$inferSelect, viewer: Sessio
     occasionEffects: viewer?.occasionEffects ?? true,
     // The colleague's own card order, only while the switch for it is on; otherwise the default order.
     dashboardOrder: viewer && features.dashboardLayout ? viewer.dashboardOrder : [],
+    // The cards by size and row, only with «اندازه و چینش کارت‌ها»: the arrangement for everyone and the colleague's own.
+    dashboardGrid: features.cardSizes ? { everyone: row.dashboardDefaultGrid, mine: viewer && features.dashboardLayout ? viewer.dashboardGrid : null } : null,
     // The pages they keep at the top of the dashboard, with «منوی تازه و «کار من»».
     pinnedPages: viewer && features.myWork ? viewer.pinnedPages.filter(mayPin) : [],
     // The links of every desk; which desks are this person's comes with their roles.
@@ -174,6 +177,11 @@ const deskLinkList = (max: number, full: string) =>
 const menuName = z.string().trim().max(MENU_NAME_MAX, `هر نام در منو حداکثر ${toPersianDigits(MENU_NAME_MAX)} حرف است.`);
 const menuPage = z.object({ page: z.string().max(50), name: menuName.optional(), hidden: z.boolean().optional() });
 
+const gridCards = z
+  .array(z.object({ id: z.string().max(50), size: z.union([z.literal(1), z.literal(2), z.literal(3)]) }))
+  .max(100)
+  .transform((cards) => cards.filter((c): c is GridCard => GRID_CARDS.some((known) => known.id === c.id)));
+
 const updateSchema = z
   .object({
     departments: list,
@@ -200,6 +208,8 @@ const updateSchema = z
     ),
     // The order of the dashboard cards for everyone who has not arranged their own; [] = the built-in order.
     dashboardDefaultOrder: z.array(z.string().max(50)).max(50).transform((order) => (order.length ? dashboardOrder(order) : [])),
+    // The same for the cards by size and row («اندازه و چینش کارت‌ها»); the built-in arrangement is saved as null.
+    dashboardDefaultGrid: gridCards.transform((cards) => (sameGrid(gridOf(cards), gridOf()) ? null : gridOf(cards))),
     // The emoji colleagues can send each other in «همکاران آنلاین»; [] = the built-in six.
     kudosEmojis: z
       .array(z.object({ id: requiredText(50), emoji: requiredText(16), label: requiredText(40) }))
@@ -260,6 +270,7 @@ const SETTING_LABELS: Record<keyof z.infer<typeof updateSchema>, string> = {
   foundingMessage: 'پیام سالگرد تأسیس',
   suggestionBoxNames: 'نام صندوق‌های انتقادات و پیشنهادات',
   dashboardDefaultOrder: 'ترتیب پیش‌فرض کارت‌های داشبورد',
+  dashboardDefaultGrid: 'اندازه و چینش کارت‌های داشبورد',
   kudosEmojis: 'ایموجی‌های همکاران آنلاین',
   desks: 'میزهای نقش',
   deskExtras: 'پیوندهای جدای هر نقش',
@@ -286,6 +297,8 @@ export function portalValue(row: SettingsRow, key: keyof typeof SETTING_LABELS):
       return allExtras(row.deskExtras);
     case 'homeLayouts':
       return allLayouts(row.homeLayouts);
+    case 'dashboardDefaultGrid':
+      return gridOf(row.dashboardDefaultGrid);
     case 'homeFixed':
       return row.homeFixed ?? DEFAULT_FIXED;
     case 'menu':
@@ -317,6 +330,8 @@ function settingChanges(before: SettingsRow, after: SettingsRow, keys: (keyof ty
       detail = [added.length ? `اضافه: ${added.join('، ')}` : '', removed.length ? `حذف: ${removed.join('، ')}` : ''].filter(Boolean).join('؛ ') || 'ویرایش';
     } else if (key === 'dashboardDefaultOrder') {
       detail = after.dashboardDefaultOrder.length ? 'ترتیب تازه' : 'برگشت به ترتیب اولیه';
+    } else if (key === 'dashboardDefaultGrid') {
+      detail = after.dashboardDefaultGrid ? 'چینش تازه' : 'برگشت به چینش اولیه';
     } else if (key === 'desks') {
       const [old, fresh] = [allDesks(before.desks), allDesks(after.desks)];
       detail = DESKS.filter((d) => JSON.stringify(old[d.id]) !== JSON.stringify(fresh[d.id])).map((d) => deskLabel(d.id)).join('، ');
@@ -579,6 +594,7 @@ const FEATURE_RESOURCES: Record<FeatureKey, ResourceName[]> = {
   unitTargetCard: [],
   yearPathCard: [],
   followUpsCard: [],
+  cardSizes: [],
   roleHome: [],
   salesTarget: ['notifications'],
   crmFollowUps: [],
@@ -804,6 +820,22 @@ settingsRouter.put(
     const home = isEmptyHome(input) ? null : input;
     await db.update(employees).set({ home }).where(eq(employees.id, viewer.id));
     res.json(publicSettings(await ensureSettings(), { ...viewer, home }));
+  }),
+);
+
+/** The colleague's own arrangement of the cards by size and row; one that is the same as everyone's is not kept. */
+settingsRouter.put(
+  '/settings/dashboard-grid',
+  route(async (req, res) => {
+    const viewer = currentUser(req);
+    const config = await featureConfig();
+    if (!featureVisible(config, 'cardSizes', viewer) || !featureVisible(config, 'dashboardLayout', viewer)) throw new HttpError(404, 'مسیر یافت نشد.');
+    const { cards } = parse(z.object({ cards: gridCards }), req.body);
+    const row = await ensureSettings();
+    const mine = gridOf(row.dashboardDefaultGrid, cards);
+    const dashboardGrid = sameGrid(mine, gridOf(row.dashboardDefaultGrid)) ? null : mine;
+    await db.update(employees).set({ dashboardGrid }).where(eq(employees.id, viewer.id));
+    res.json(publicSettings(row, { ...viewer, dashboardGrid }));
   }),
 );
 

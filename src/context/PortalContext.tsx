@@ -9,6 +9,7 @@ import { buildSearchResults } from '../lib/search';
 import { systemLink } from '../../shared/systemLinks';
 import { type FeatureKey, featureOfTab } from '../../shared/features';
 import { isModuleId } from '../../shared/modules';
+import type { GridCard } from '../../shared/dashboardGrid';
 import type { MyHome } from '../../shared/homeCards';
 import type { TodoStep } from '../../shared/todos';
 import type { TaskAnswer } from '../../shared/tasks';
@@ -278,6 +279,8 @@ interface PortalContextType {
   setDayStartReminder: (on: boolean) => Promise<boolean>;
   /** Saves this person's order of the dashboard cards; an empty list puts the default order back. */
   setDashboardOrder: (order: string[]) => Promise<boolean>;
+  /** Saves the person's arrangement of the cards by size and row; with `reset` they are back to everyone's. */
+  setDashboardGrid: (cards: GridCard[], reset: boolean) => Promise<boolean>;
   /** The pages kept at the top of the dashboard. */
   setPinnedPages: (pages: string[]) => Promise<boolean>;
   /** What the person changed in the home page of their role. */
@@ -909,6 +912,15 @@ export const PortalProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     const updated = await attempt(
       () => api.put<AppSettings>('/api/settings/dashboard-order', { order }),
       order.length === 0 ? 'چیدمان پیش‌فرض داشبورد برگشت.' : 'چیدمان داشبورد ذخیره شد.',
+    );
+    if (updated) setAppSettings(updated);
+    return Boolean(updated);
+  };
+
+  const setDashboardGrid = async (cards: GridCard[], reset: boolean) => {
+    const updated = await attempt(
+      () => api.put<AppSettings>('/api/settings/dashboard-grid', { cards: reset ? [] : cards }),
+      reset ? 'چیدمان پیش‌فرض داشبورد برگشت.' : 'چیدمان داشبورد ذخیره شد.',
     );
     if (updated) setAppSettings(updated);
     return Boolean(updated);
@@ -1578,6 +1590,7 @@ export const PortalProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         setOccasionEffects,
         setDayStartReminder,
         setDashboardOrder,
+        setDashboardGrid,
         setPinnedPages,
         setMyHome,
         setFirstWeekDone,

@@ -69,6 +69,7 @@ const PORTAL_KEYS = [
   'guestDirectory',
   'dashboardCards',
   'dashboardDefaultOrder',
+  'dashboardDefaultGrid',
   'logoUrl',
   'foundingDate',
   'foundingMessage',
