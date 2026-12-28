@@ -22,11 +22,12 @@ test('finance takes back a row that was not paid and corrects a document number'
   );
   await json(await page.request.put('/api/settings/features/hrServices', { data: { state: 'on' } }));
 
-  // Two colleagues of their own for this test, so the lists of the other specs stay as they are.
+  // Two colleagues of their own for this test, so the lists of the other specs stay as they are; not in «فروش»,
+  // whose people e2e/news.spec.ts counts.
   const ids: string[] = [];
   for (const [i, lastName] of ['امینی', 'بهرامی'].entries()) {
     const username = `payfix${i}`;
-    const made = await json(await page.request.post('/api/employees', { data: { username, firstName: 'نیلوفر', lastName, position: 'کارشناس', department: 'فروش', role: 'employee' } }));
+    const made = await json(await page.request.post('/api/employees', { data: { username, firstName: 'نیلوفر', lastName, position: 'کارشناس', department: 'فناوری اطلاعات', role: 'employee' } }));
     const colleague = await playwright.request.newContext({ baseURL });
     await json(await colleague.post('/api/auth/login', { data: { username, password: made.temporaryPassword } }));
     await json(await colleague.post('/api/auth/change-password', { data: { currentPassword: made.temporaryPassword, newPassword: 'Payfix-pass-123' } }));
