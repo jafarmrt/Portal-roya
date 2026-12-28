@@ -311,6 +311,15 @@ export const FEATURES = [
     defaultState: 'off',
     intro: 'از امروز مأموریت تأییدشدهٔ شما در تقویم پرتال می‌آید. مدیرتان هم مقصد و روزهای آن را در تقویم خودش می‌بیند.',
   },
+  {
+    key: 'clashWarnings',
+    label: 'هشدار تداخل هنگام دعوت',
+    hint: 'هنگام دعوت به جلسه در «صورت‌جلسات» یا ساختن رویداد در تقویم گفته می‌شود چه کسی آن روز در مأموریت است یا آن ساعت جلسهٔ دیگری دارد. نام و موضوع جلسهٔ دیگر گفته نمی‌شود. فقط هشدار است و جلوی دعوت را نمی‌گیرد.',
+    cards: [],
+    notificationTypes: [],
+    defaultState: 'off',
+    intro: 'از امروز هنگام دعوت همکاران به جلسه می‌بینید چه کسی در آن زمان در مأموریت یا جلسهٔ دیگری است.',
+  },
   // The home page changes one step at a time: each switch from here on adds one thing to the dashboard everyone
   // knows and moves nothing else on it (shared/dashboard.ts, `HOME_STEPS`). All of them start switched off.
   {

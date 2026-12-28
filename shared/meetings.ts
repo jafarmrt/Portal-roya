@@ -232,6 +232,8 @@ export interface MeetingSettings {
   dueSoonDays: number;
   /** Days before an invited meeting when its attendees are reminded (0 = no reminder). */
   meetingReminderDays: number;
+  /** How long a meeting without an end is taken to last, when clashes are looked for. */
+  assumedMinutes: number;
   /** Earlier meetings of a series whose open actions are brought into the next one ("follow-up of the last meetings"); 0 = all. */
   carryOverMeetings: number;
   /** The big screen of the meeting room: which earlier open actions it lists under «پیگیری جلسه‌های قبل». */
@@ -282,6 +284,7 @@ export const DEFAULT_MEETING_SETTINGS: MeetingSettings = {
   digestAdmins: true,
   dueSoonDays: 7,
   meetingReminderDays: 1,
+  assumedMinutes: 60,
   carryOverMeetings: 0,
   screenFollowUp: 'series',
   screenRotateSeconds: 20,
@@ -333,6 +336,7 @@ export function meetingSettings(stored: Partial<MeetingSettings> | null | undefi
     digestAdmins: Boolean(s.digestAdmins),
     dueSoonDays: clampInt(s.dueSoonDays, 1, 60, 7),
     meetingReminderDays: clampInt(s.meetingReminderDays, 0, 14, 1),
+    assumedMinutes: clampInt(s.assumedMinutes, 15, 480, 60),
     carryOverMeetings: clampInt(s.carryOverMeetings, 0, 50, 0),
     screenFollowUp: SCREEN_FOLLOW_UPS.some((f) => f.id === s.screenFollowUp) ? s.screenFollowUp : DEFAULT_MEETING_SETTINGS.screenFollowUp,
     screenRotateSeconds: clampInt(s.screenRotateSeconds, 5, 600, 20),

@@ -8,6 +8,7 @@ import type { CalendarEvent, CalendarEventInput } from '../../types';
 import { JalaliDateInput } from '../common/JalaliDateInput';
 import { inputClass, labelClass, Modal, primaryButtonClass, secondaryButtonClass } from '../common/Modal';
 import { AudiencePicker } from '../news/AudiencePicker';
+import { ClashNote } from './ClashNote';
 
 /** Adds an event to the calendar, or edits one: when and where, for whom, and what the audience is told. */
 export const EventFormModal: React.FC<{ event?: CalendarEvent; date?: string; onClose: () => void }> = ({ event, date, onClose }) => {
@@ -130,6 +131,7 @@ export const EventFormModal: React.FC<{ event?: CalendarEvent; date?: string; on
         </div>
 
         <AudiencePicker value={audience} onChange={setAudience} authorId={currentUser?.id ?? ''} noun="رویداد" />
+        {type !== 'holiday' && <ClashNote date={dateStr} startTime={time} endTime={endTime} audience={audience} exceptEvent={event?.id} />}
 
         <div className="space-y-2 rounded-2xl bg-page border border-line p-3">
           <label className="flex items-start gap-2 cursor-pointer">

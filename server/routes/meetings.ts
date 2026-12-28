@@ -1239,6 +1239,7 @@ const settingsSchema = z.object({
   digestAdmins: z.boolean().default(true),
   dueSoonDays: z.number().int().min(1).max(60).default(7),
   meetingReminderDays: z.number().int().min(0).max(14).default(DEFAULT_MEETING_SETTINGS.meetingReminderDays),
+  assumedMinutes: z.number().int().min(15).max(480).default(DEFAULT_MEETING_SETTINGS.assumedMinutes),
   carryOverMeetings: z.number().int().min(0).max(50).default(DEFAULT_MEETING_SETTINGS.carryOverMeetings),
   screenFollowUp: z.enum(SCREEN_FOLLOW_UPS.map((f) => f.id) as ['none', 'series', 'attendees']),
   screenRotateSeconds: z.number().int().min(5).max(600),
