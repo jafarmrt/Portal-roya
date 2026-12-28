@@ -149,6 +149,8 @@ export interface HrEventView {
 
 export interface HrRequestDetail extends HrRequestView {
   events: HrEventView[];
+  /** Who opened a request with national IDs or an account, for HR; null when it is not kept or not theirs to read. */
+  views: { id: number; name: string; position: string; at: string }[] | null;
   can: {
     decide: boolean;
     decisions: HrDecision[];
