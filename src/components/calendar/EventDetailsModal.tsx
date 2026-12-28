@@ -1,14 +1,14 @@
 import React, { useState } from 'react';
-import { BellOff, BellRing, CalendarPlus, Check, Download, GraduationCap, ListChecks, MapPin, Pencil, ScrollText, Trash2, Users, X } from 'lucide-react';
+import { BellOff, BellRing, CalendarPlus, Check, Download, GraduationCap, ListChecks, MapPin, Pencil, Plane, ScrollText, Trash2, Users, X } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { usePortal } from '../../context/PortalContext';
 import { api, errorMessage } from '../../lib/api';
 import { downloadCsv } from '../../lib/download';
-import { formatDate, formatDateTime, todayJalali, toPersianDigits } from '../../lib/jalali';
+import { formatDateTime, todayJalali, toPersianDigits } from '../../lib/jalali';
 import type { CalendarEvent, CalendarRsvpRow } from '../../types';
 import { Modal } from '../common/Modal';
 import { audienceLabel } from '../polls/pollText';
-import { timeRange, TypeIcon, TYPE_LABELS, typeChipClass } from './eventText';
+import { dateRange, timeRange, TypeIcon, TYPE_LABELS, typeChipClass } from './eventText';
 import { AddToTodosButton } from '../todos/AddToTodosButton';
 
 const answerLabel = (attending: boolean | null) => (attending === null ? 'پاسخ نداده' : attending ? 'شرکت می‌کند' : 'شرکت نمی‌کند');
@@ -65,6 +65,30 @@ const MeetingEntry: React.FC<{ event: CalendarEvent; when: string; onClose: () =
   );
 };
 
+/** An approved mission («اداری و منابع انسانی»), of the person or of someone who reports to them: where and which days. */
+const MissionEntry: React.FC<{ event: CalendarEvent; when: string; onClose: () => void }> = ({ event, when, onClose }) => {
+  const { setActiveTab } = usePortal();
+  return (
+    <Modal title={event.title} subtitle={when} icon={<TypeIcon type={event.type} />} onClose={onClose} size="sm">
+      <div className="space-y-4">
+        <p className="text-sm text-ink-soft leading-relaxed">این مأموریت همهٔ تأییدها را گرفته است.</p>
+        {event.missionId && (
+          <button
+            type="button"
+            onClick={() => {
+              onClose();
+              setActiveTab('hr', event.missionId!);
+            }}
+            className={`${linkClass} text-brand-strong`}
+          >
+            <Plane className="w-4 h-4" /> باز کردن درخواست مأموریت
+          </button>
+        )}
+      </div>
+    </Modal>
+  );
+};
+
 /**
  * One calendar event: when, where and for whom; "attending or not" for its audience; an .ics file
  * for Outlook; and for calendar managers, who answered what, editing and deleting.
@@ -78,7 +102,7 @@ export const EventDetailsModal: React.FC<{ event: CalendarEvent; onClose: () => 
   const [showNames, setShowNames] = useState(false);
   const [loadingNames, setLoadingNames] = useState(false);
 
-  const when = [formatDate(event.date), timeRange(event)].filter(Boolean).join('، ');
+  const when = [dateRange(event), timeRange(event)].filter(Boolean).join('، ');
   const going = event.going ?? 0;
   const notGoing = event.notGoing ?? 0;
   const waiting = event.audienceCount !== undefined ? Math.max(0, event.audienceCount - going - notGoing) : undefined;
@@ -116,6 +140,7 @@ export const EventDetailsModal: React.FC<{ event: CalendarEvent; onClose: () => 
   };
 
   if (event.meetingId) return <MeetingEntry event={event} when={when} onClose={onClose} />;
+  if (event.type === 'mission') return <MissionEntry event={event} when={when} onClose={onClose} />;
 
   const remove = async () => {
     const tellsAudience = event.notify && !event.trainingId && !past;
