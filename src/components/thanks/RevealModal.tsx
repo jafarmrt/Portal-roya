@@ -1,6 +1,6 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import toast from 'react-hot-toast';
-import { Eye, EyeOff, Flag, Loader2, MailOpen } from 'lucide-react';
+import { Eye, EyeOff, Flag, Loader2, MailOpen, RotateCw } from 'lucide-react';
 import { WISH_REACTIONS } from '../../../shared/celebrations';
 import { RECOGNITION_REPORT_NOTE_MAX } from '../../../shared/recognition';
 import { usePortal } from '../../context/PortalContext';
@@ -8,6 +8,8 @@ import { haptic } from '../../lib/feedback';
 import { timeAgo, toPersianDigits } from '../../lib/jalali';
 import { ModalCloseButton, ModalShell, inputClass, primaryButtonClass, secondaryButtonClass } from '../common/Modal';
 import { Coin3D, CoinFace } from './Coin';
+import { engravingOf } from './coin3d/engraving';
+import { canDrawCoin, RealCoin, type CoinState, type RealCoinHandle } from './coin3d/RealCoin';
 import { useCountUp, useEffectsLevel, type EffectsLevel } from './effects';
 import { ThanksCardFace, toneClass } from './ThanksCardFace';
 import { answerThanks, closeReveal, hideThanks, openThanks, reportThanks, seeThanks, useThanks, type OpenedCard, type ThanksPerson } from './thanksStore';
@@ -16,6 +18,9 @@ const fa = toPersianDigits;
 const wait = (ms: number) => new Promise<void>((resolve) => window.setTimeout(resolve, ms));
 
 type Stage = 'sealed' | 'breaking' | 'opening' | 'open';
+
+/** How long the real coin turns on its way up from the seal and across to the card. */
+const COIN_RISE_MS = 2600;
 
 /** Sparks flying out from the seal as it breaks: only ever drawn on a computer. */
 const Sparks: React.FC = () => {
@@ -114,8 +119,23 @@ export const OnWall: React.FC<{ card: OpenedCard }> = ({ card }) => {
   );
 };
 
+/** The place of the real coin beside the card (RealCoin lies over it), and the button that turns it. */
+const CoinSpot: React.FC<{ ready: boolean; back: boolean; onFlip: () => void }> = ({ ready, back, onFlip }) => (
+  <div className="w-[12.5rem] shrink-0 flex flex-col items-center gap-1">
+    <span className="grid place-items-center size-[12.5rem]">{!ready && <Coin3D size={132} />}</span>
+    {ready && (
+      <>
+        <button type="button" onClick={onFlip} className="inline-flex items-center gap-1.5 text-xs font-bold text-ink-soft hover:text-ink">
+          <RotateCw className="w-3.5 h-3.5" /> {back ? 'روی سکه' : 'پشت سکه'}
+        </button>
+        <span className="text-xs text-muted">با ماوس هم می‌چرخد</span>
+      </>
+    )}
+  </div>
+);
+
 /** The opened recognition: the card, its coins counted up, the receiver's own answer and «گزارش». */
-const Opened: React.FC<{ card: OpenedCard; me: ThanksPerson; fresh: boolean; fx: EffectsLevel }> = ({ card, me, fresh, fx }) => {
+const Opened: React.FC<{ card: OpenedCard; me: ThanksPerson; fresh: boolean; fx: EffectsLevel; coin?: React.ReactNode }> = ({ card, me, fresh, fx, coin }) => {
   const count = useCountUp(card.total, fx === 'full' ? 1100 : 500, fresh && fx !== 'none');
   const pile = Math.min(card.total, 9);
   const added = card.joiners.reduce((sum, j) => sum + j.amount, 0);
@@ -123,25 +143,30 @@ const Opened: React.FC<{ card: OpenedCard; me: ThanksPerson; fresh: boolean; fx:
     <div className="sp-opened p-5 sm:p-6 space-y-4">
       {/* The dialog's close button sits at the other end of this line. */}
       <h3 className="font-display text-xl text-ink leading-none pt-1 pe-10">قدردانی از شما</h3>
-      <ThanksCardFace value={card.value} from={card.from} to={me} message={card.message} isPrivate={!card.isPublic} note={<span>{timeAgo(card.at)}</span>}>
-        <div className="flex items-center gap-3 pt-1" aria-label={`${fa(card.total)} سکه`}>
-          <span className="sp-pile" aria-hidden="true">
-            {Array.from({ length: pile }, (_, i) => (
-              <span key={i} style={{ '--n': i } as React.CSSProperties}>
-                <CoinFace />
+      <div className="flex items-start gap-4">
+        <div className="min-w-0 flex-1">
+          <ThanksCardFace value={card.value} from={card.from} to={me} message={card.message} isPrivate={!card.isPublic} note={<span>{timeAgo(card.at)}</span>}>
+            <div className="flex items-center gap-3 pt-1" aria-label={`${fa(card.total)} سکه`}>
+              <span className="sp-pile" aria-hidden="true">
+                {Array.from({ length: pile }, (_, i) => (
+                  <span key={i} style={{ '--n': i } as React.CSSProperties}>
+                    <CoinFace />
+                  </span>
+                ))}
               </span>
-            ))}
-          </span>
-          <span className="text-sm text-ink-soft">
-            <strong className="font-display text-3xl text-ink align-middle tabular-nums">{fa(count)}</strong> سکه
-          </span>
+              <span className="text-sm text-ink-soft">
+                <strong className="font-display text-3xl text-ink align-middle tabular-nums">{fa(count)}</strong> سکه
+              </span>
+            </div>
+            {card.joiners.length > 0 && (
+              <p className="text-xs text-muted leading-relaxed">
+                {card.joiners.map((j) => j.name).join('، ')} هم با این قدردانی همراه {card.joiners.length > 1 ? 'شدند' : 'شد'} ({fa(added)} سکه از این {fa(card.total)} سکه).
+              </p>
+            )}
+          </ThanksCardFace>
         </div>
-        {card.joiners.length > 0 && (
-          <p className="text-xs text-muted leading-relaxed">
-            {card.joiners.map((j) => j.name).join('، ')} هم با این قدردانی همراه {card.joiners.length > 1 ? 'شدند' : 'شد'} ({fa(added)} سکه از این {fa(card.total)} سکه).
-          </p>
-        )}
-      </ThanksCardFace>
+        {coin}
+      </div>
 
       <div className="flex flex-wrap items-center gap-2" role="group" aria-label="پاسخ شما به این قدردانی" data-tour="reveal-reactions">
         <span className="text-xs font-bold text-ink-soft">پاسخ شما:</span>
@@ -185,9 +210,12 @@ const Opened: React.FC<{ card: OpenedCard; me: ThanksPerson; fresh: boolean; fx:
  * A recognition arrives as a sealed envelope with the coin as its seal. The receiver breaks the seal:
  * the coin spins away, the flap opens, the letter comes out and the coins are counted. On a phone the
  * envelope simply gives way to the card; with effects off there is no movement at all.
+ *
+ * With «سکهٔ سه‌بعدی» on, a computer that can draw it shows the coin in real metal: it rises from the broken
+ * seal and comes to rest beside the card, engraved on the back. If it is late, all goes as without it.
  */
 export const RevealModal: React.FC<{ id: string }> = ({ id }) => {
-  const { currentUser } = usePortal();
+  const { currentUser, featureOn } = usePortal();
   const { received } = useThanks();
   const fx = useEffectsLevel();
   const card = received.find((c) => c.id === id) ?? null;
@@ -195,11 +223,24 @@ export const RevealModal: React.FC<{ id: string }> = ({ id }) => {
   const [stage, setStage] = useState<Stage>(opened ? 'open' : 'sealed');
   const [fresh, setFresh] = useState(false);
   const [busy, setBusy] = useState(false);
+  const withCoin = featureOn('coin3d') && fx === 'full' && canDrawCoin();
+  const coin = useRef<RealCoinHandle>(null);
+  const coinState = useRef<CoinState>('loading');
+  const [coinReady, setCoinReady] = useState(false);
+  const [rising, setRising] = useState(false);
+  const [back, setBack] = useState(false);
   // Opened before: the coins colleagues added since with «من هم» are seen now.
   const seenJoiners = opened ? opened.joiners.length : 0;
   useEffect(() => {
     if (seenJoiners > 0) void seeThanks(id);
   }, [id, seenJoiners]);
+  // Once it has settled beside a card just opened, the coin shows its back by itself: what is engraved is the news.
+  const shown = withCoin && coinReady && fresh && stage === 'open';
+  useEffect(() => {
+    if (!shown) return;
+    const timer = window.setTimeout(() => coin.current?.flip(), COIN_RISE_MS);
+    return () => window.clearTimeout(timer);
+  }, [shown]);
   if (!currentUser) return null;
 
   const me: ThanksPerson = {
@@ -222,21 +263,43 @@ export const RevealModal: React.FC<{ id: string }> = ({ id }) => {
     haptic(15);
     setFresh(true);
     if (fx === 'full') {
+      const rises = coinState.current === 'ready';
+      setRising(rises);
       setStage('breaking');
+      if (rises) coin.current?.spin(COIN_RISE_MS);
       await wait(820);
       setStage('opening');
       await wait(950);
+      if (rises) coin.current?.hold();
     }
     setStage('open');
     setBusy(false);
   };
 
   return (
-    <ModalShell onClose={closeReveal} size="md" label="قدردانی">
+    <ModalShell onClose={closeReveal} size={withCoin ? 'lg' : 'md'} label="قدردانی">
       <ModalCloseButton onClose={closeReveal} className="absolute top-3 left-3 z-10" />
       <div className={`sp sp-reveal overflow-y-auto overscroll-contain ${opened ? toneClass(opened.value.tone) : 'sp-tone-gold'}`} data-fx={fx} data-stage={stage}>
+        {withCoin && (
+          <RealCoin
+            ref={coin}
+            place={stage === 'open' ? 'beside' : rising && stage !== 'sealed' ? 'rising' : 'hidden'}
+            engraving={opened && engravingOf(opened)}
+            onState={(state) => {
+              coinState.current = state;
+              setCoinReady(state === 'ready');
+            }}
+            onSide={setBack}
+          />
+        )}
         {stage === 'open' && opened ? (
-          <Opened card={opened} me={me} fresh={fresh} fx={fx} />
+          <Opened
+            card={opened}
+            me={me}
+            fresh={fresh}
+            fx={fx}
+            coin={withCoin && <CoinSpot ready={coinReady} back={back} onFlip={() => coin.current?.flip()} />}
+          />
         ) : (
           <div className="px-6 pt-4 pb-7 text-center space-y-4">
             <div className="sp-scene">
@@ -249,7 +312,7 @@ export const RevealModal: React.FC<{ id: string }> = ({ id }) => {
                   <span />
                   <span />
                 </span>
-                <button type="button" className="sp-seal" onClick={() => void breakSeal()} disabled={busy} aria-label="باز کردن مهر" data-tour="seal">
+                <button type="button" className={`sp-seal ${rising ? 'is-real' : ''}`} onClick={() => void breakSeal()} disabled={busy} aria-label="باز کردن مهر" data-tour="seal">
                   <Coin3D size={70} />
                 </button>
                 {stage === 'breaking' && fx === 'full' && <Sparks />}
