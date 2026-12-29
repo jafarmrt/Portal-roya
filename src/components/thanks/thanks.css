@@ -537,6 +537,34 @@
   100% { opacity: 0; transform: translate3d(var(--sp-dx), var(--sp-dy), 60px) scale(0.2); }
 }
 
+/* The coin in real metal (coin3d/RealCoin.tsx), on a computer: up from the seal, then beside the card, over the
+   place the opened card keeps for it. The numbers are the envelope's seal and that place, in the dialog's padding. */
+.sp-reveal { position: relative; }
+.sp-real {
+  position: absolute;
+  z-index: 5;
+  top: 4rem;
+  left: 1.5rem;
+  width: 12.5rem;
+  height: 12.5rem;
+  filter: drop-shadow(0 12px 10px rgb(60 40 0 / 0.3));
+}
+.sp-real > canvas { display: block; width: 100%; height: 100%; touch-action: none; cursor: grab; }
+.sp-real > canvas:active { cursor: grabbing; }
+.sp-real[data-place='hidden'] { visibility: hidden; }
+.sp-real[data-place='rising'] {
+  top: 5.2rem;
+  left: calc(50% - 6.25rem);
+  pointer-events: none;
+  animation: sp-real-rise 1.7s cubic-bezier(0.2, 0.7, 0.2, 1) both;
+}
+@keyframes sp-real-rise {
+  from { transform: scale(0.42); }
+  45% { transform: translateY(-1.6rem) scale(1.2); }
+  to { transform: translateY(-1.1rem) scale(1.12); }
+}
+.sp-seal.is-real { visibility: hidden; }
+
 /* The opened card takes the envelope's place. */
 .sp-opened { animation: sp-rise 0.5s cubic-bezier(0.2, 0.9, 0.3, 1.15) backwards; }
 .sp[data-fx='light'] .sp-opened { animation: sp-fade 0.3s ease-out backwards; }

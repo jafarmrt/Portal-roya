@@ -512,6 +512,18 @@ export const FEATURES = [
     defaultState: 'off',
     intro: 'از امروز همهٔ پرداخت‌های بخش «اداری و منابع انسانی»، از فهرست مساعده تا مأموریت، برای واحد مالی در یک زبانهٔ «پرداخت‌ها» است.',
   },
+  {
+    // Only what opens the envelope changes (src/components/thanks/coin3d); the small coins stay as they are.
+    key: 'coin3d',
+    label: 'سکهٔ سه‌بعدی سپاس',
+    hint: 'با باز شدن مهر یک قدردانی، سکه‌اش از پاکت بالا می‌آید و کنار کارت می‌نشیند: طلای سه‌بعدی که با ماوس می‌چرخد و پشتش نام فرستنده، ارزش و تاریخ حک شده است. هر بار که همان قدردانی باز شود، سکه‌اش هم هست. فقط روی کامپیوتر؛ روی گوشی، روز سوگواری، با جلوه‌های خاموش یا بدون کارت گرافیک، همان سکهٔ امروز می‌ماند. سهمیه و تعداد سکه‌ها عوض نمی‌شود.',
+    needs: 'recognition',
+    set: 'steps',
+    cards: [],
+    notificationTypes: [],
+    defaultState: 'off',
+    intro: 'از امروز هر قدردانی سکهٔ خودش را دارد: مهر پاکت را که باز کنید، سکه بالا می‌آید و کنار کارت می‌نشیند. با ماوس بچرخانیدش؛ پشت آن نام فرستنده، ارزش و تاریخ حک شده است.',
+  },
 ] as const satisfies readonly FeatureInfo[];
 
 export type FeatureKey = (typeof FEATURES)[number]['key'];

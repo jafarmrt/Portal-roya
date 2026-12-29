@@ -608,6 +608,7 @@ const FEATURE_RESOURCES: Record<FeatureKey, ResourceName[]> = {
   firstWeek: [],
   pushNotifications: [],
   recognition: ['recognition', 'notifications'],
+  coin3d: [],
   recruitment: ['recruitment', 'notifications'],
   hrServices: ['hr', 'notifications'],
   paymentsList: [],
