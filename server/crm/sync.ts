@@ -93,6 +93,7 @@ async function run(actor: SessionUser | null, now: Date, read: typeof crmRecords
   } catch (err) {
     connectionFailed('crm', err);
     await record(actor, now, err instanceof Error ? err.message : String(err), {});
+    broadcastChange('crm');
     throw err;
   }
   await db.transaction(async (tx) => {

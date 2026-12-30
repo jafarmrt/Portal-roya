@@ -22,6 +22,7 @@ test('the administrator sees made-up follow-ups by when they are due, and the nu
 test('its settings say what is missing and keep the choice of what is read', async ({ page }) => {
   await page.goto('/#admin/crm');
   await expect(page.getByText('deploy/CRM.md')).toBeVisible();
+  await expect(page.getByText('کاربرهای CRM پس از تنظیم اتصال و اولین خواندن اینجا می‌آیند.')).toBeVisible();
   await page.getByRole('checkbox', { name: 'تماس‌ها' }).check();
   // Fields can only be chosen from the CRM's own list.
   await expect(page.getByRole('button', { name: 'پیشنهاد پرتال' })).toBeDisabled();
