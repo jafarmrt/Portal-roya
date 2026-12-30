@@ -2062,6 +2062,24 @@ export const applications = pgTable(
 );
 
 /**
+ * The Jobinja applicants already brought in by the browser extension (server/routes/jobinja.ts), so pressing its
+ * button again sends only the new ones. An application may stand for several, when one person answered two ads.
+ */
+export const jobinjaImports = pgTable(
+  'jobinja_imports',
+  {
+    /** The ad's short name in the address of Jobinja's panel, e.g. "tMEO". */
+    post: text('post').notNull(),
+    applicantId: text('applicant_id').notNull(),
+    applicationId: text('application_id')
+      .notNull()
+      .references(() => applications.id, { onDelete: 'cascade' }),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.post, t.applicantId] }), index('jobinja_imports_application_idx').on(t.applicationId)],
+);
+
+/**
  * One interview of a candidate (the F-HR-014 schedule): kind, time, interviewers. Each has a calendar
  * event that only its interviewers see, so it shows in their calendar and they are reminded the day before.
  */

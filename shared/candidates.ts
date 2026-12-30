@@ -201,3 +201,16 @@ export const LOCATION_MAX = 120;
 /** Probation in months (P-HR-001: one to three, extendable in phase 4). */
 export const PROBATION_MIN = 1;
 export const PROBATION_MAX = 3;
+
+// ---- Résumés from Jobinja (the browser extension in public/jobinja-extension) ----
+
+export const JOBINJA_SOURCE = 'جابینجا';
+/** Marks the timeline entry that keeps the profile of an applicant who sent no file. */
+export const JOBINJA_PROFILE = 'jobinja-profile';
+export const JOBINJA_PROFILE_MAX = 4000;
+
+/** Mobile numbers, long numbers and e-mail addresses out of a text: contact details are only for HR. */
+export const withoutContacts = (text: string) =>
+  text
+    .replace(/[\w.+-]+@[\w-]+\.[\w.]+/g, '…')
+    .replace(/[+(]?[\d۰-۹٠-٩](?:[\d۰-۹٠-٩]|[ ()-](?=[\d۰-۹٠-٩ ()-])){8,}/g, (m) => ((m.match(/[\d۰-۹٠-٩]/g) ?? []).length >= 10 ? '…' : m));
