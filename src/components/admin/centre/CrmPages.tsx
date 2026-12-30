@@ -1,15 +1,15 @@
 import React, { useEffect, useState } from 'react';
 import { CheckCircle2, ListChecks, RefreshCw, TriangleAlert, Wand2 } from 'lucide-react';
 import toast from 'react-hot-toast';
-import { CRM_FIELDS, CRM_MODULE_LABELS, CRM_MODULES, type CrmField, type CrmFieldUse, type CrmModule, type CrmSettings, type CrmStatus, NEEDED_FIELDS, proposeSource } from '../../../../shared/crm';
-import { usePortal } from '../../../context/PortalContext';
+import { CRM_FIELDS, CRM_MODULE_LABELS, CRM_MODULES, type CrmField, type CrmFieldUse, type CrmModule, type CrmSettings, type CrmStatus, NEEDED_FIELDS, proposeSource, sourceReady } from '../../../../shared/crm';
+import { LIVE_EVENT, usePortal } from '../../../context/PortalContext';
 import { api, errorMessage } from '../../../lib/api';
 import { formatDateTime, toPersianDigits } from '../../../lib/jalali';
 import { inputClass, secondaryButtonClass } from '../../common/Modal';
 import { SkeletonRows } from '../../common/Placeholder';
 import { PeoplePicker, useNameOf } from '../../recruitment/parts';
 import { Card, FieldCards, SettingNote } from './parts';
-import { useSetting } from './store';
+import { useCentre, useSetting } from './store';
 
 const fa = toPersianDigits;
 
@@ -95,8 +95,30 @@ const SourceEditor: React.FC<{ module: CrmModule; connected: boolean }> = ({ mod
   );
 };
 
+/** Why no user of the CRM is listed yet, and what comes next. They are known only as the owners of what was read. */
+const NoOwners: React.FC<{ status: CrmStatus; read: React.ReactNode }> = ({ status, read }) => {
+  const { saved, changed } = useCentre();
+  const last = status.runs[0];
+  const [text, canRead] = !status.target
+    ? ['کاربرهای CRM پس از تنظیم اتصال و اولین خواندن اینجا می‌آیند.', false]
+    : !CRM_MODULES.some((m) => sourceReady(saved<CrmSettings['sources']>('crm.sources')[m]))
+      ? [changed('crm.sources') ? 'فیلدهایی که بالا انتخاب کرده‌اید هنوز ذخیره نشده است. اول ذخیره کنید، بعد از CRM بخوانید.' : 'اول در «چه چیزی از CRM خوانده شود» دست‌کم یک بخش را روشن کنید، «پیشنهاد پرتال» را بزنید و ذخیره کنید.', false]
+      : !last
+        ? ['فیلدها ذخیره شده، ولی هنوز چیزی از CRM خوانده نشده است.', true]
+        : !last.ok
+          ? ['آخرین خواندن از CRM خطا داد. دلیلش بالای همین صفحه در «اتصال CRM» آمده است.', true]
+          : ['آخرین خواندن درست بود، ولی در این بازهٔ روزها هیچ مورد بازی پیدا نشد. فیلد تاریخ، وضعیت‌های بسته و تعداد روزها را نگاه کنید.', true];
+  return (
+    <div className="space-y-3">
+      <p className="text-xs text-muted">{text}</p>
+      {canRead && read}
+    </div>
+  );
+};
+
 /** Which colleague each user of the CRM is. A name that matches is only proposed; nothing is linked by itself. */
-const Owners: React.FC<{ owners: CrmStatus['owners'] }> = ({ owners }) => {
+const Owners: React.FC<{ status: CrmStatus; read: React.ReactNode }> = ({ status, read }) => {
+  const { owners } = status;
   const { value, set } = useSetting<Record<string, string>>('crm.links');
   const nameOf = useNameOf();
   const link = (owner: string, id: string | undefined) => {
@@ -108,7 +130,7 @@ const Owners: React.FC<{ owners: CrmStatus['owners'] }> = ({ owners }) => {
     <Card
       id="settings-crm.links"
       title="هر کاربر CRM کدام همکار است"
-      hint="هر کس فقط پیگیری‌های کاربر خودش را می‌بیند. کسی خودکار وصل نمی‌شود؛ پیشنهادها از روی نام‌اند."
+      hint="هر کس فقط پیگیری‌های کاربر خودش را می‌بیند. کسی خودکار وصل نمی‌شود؛ پیشنهادها از روی نام‌اند. کاربری که پیگیری بازی ندارد اینجا نمی‌آید."
       action={
         proposals.length > 1 ? (
           <button type="button" onClick={() => set({ ...value, ...Object.fromEntries(proposals.map((o) => [o.id, o.proposal!])) })} className={secondaryButtonClass}>پذیرفتن هر {fa(proposals.length)} پیشنهاد</button>
@@ -116,7 +138,7 @@ const Owners: React.FC<{ owners: CrmStatus['owners'] }> = ({ owners }) => {
       }
     >
       {owners.length === 0 ? (
-        <p className="text-xs text-muted">کاربرهای CRM پس از اولین خواندن اینجا می‌آیند.</p>
+        <NoOwners status={status} read={read} />
       ) : (
         <ul className="divide-y divide-line/70">
           {owners.map((o) => (
@@ -151,7 +173,15 @@ export const CrmSettingsPage: React.FC = () => {
         setError(null);
       })
       .catch((err) => setError(errorMessage(err)));
-  useEffect(() => void load(), []);
+  useEffect(() => {
+    void load();
+    // The first reading can also come by itself, a minute after the fields are saved.
+    const onLive = (e: Event) => {
+      if ((e as CustomEvent).detail === 'crm') void load();
+    };
+    window.addEventListener(LIVE_EVENT, onLive);
+    return () => window.removeEventListener(LIVE_EVENT, onLive);
+  }, []);
 
   const sync = async () => {
     setBusy(true);
@@ -167,6 +197,9 @@ export const CrmSettingsPage: React.FC = () => {
   };
 
   const ready = Boolean(status?.target);
+  const read = (
+    <button type="button" onClick={() => void sync()} disabled={busy} className={secondaryButtonClass}><RefreshCw className={`w-4 h-4 ${busy ? 'animate-spin' : ''}`} /> {status?.lastOkAt ? 'خواندن دوباره' : 'خواندن از CRM'}</button>
+  );
   return (
     <>
       <Card
@@ -180,7 +213,7 @@ export const CrmSettingsPage: React.FC = () => {
         }
         action={
           ready ? (
-            <button type="button" onClick={() => void sync()} disabled={busy} className={secondaryButtonClass}><RefreshCw className={`w-4 h-4 ${busy ? 'animate-spin' : ''}`} /> خواندن دوباره</button>
+            read
           ) : status?.sampleShown ? (
             <button type="button" onClick={() => setActiveTab('followups')} className={secondaryButtonClass}>دیدن با ردیف‌های نمونه</button>
           ) : undefined
@@ -206,7 +239,7 @@ export const CrmSettingsPage: React.FC = () => {
         <div className="space-y-3">{CRM_MODULES.map((m) => <SourceEditor key={m} module={m} connected={ready} />)}</div>
         <SettingNote settingKey="crm.sources" />
       </Card>
-      {status && <Owners owners={status.owners} />}
+      {status && <Owners status={status} read={read} />}
       <FieldCards page="crm" />
     </>
   );
