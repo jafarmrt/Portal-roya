@@ -35,7 +35,7 @@ beforeAll(async () => {
       if (data.session !== 's1' || req.headers.cookie !== 'appNode=3') return say({ name: 'Invalid Session ID', number: 11, description: '' });
       if (data.module_name === 'Calls') return say({ server_response_status: 403, name: 'Access Denied', number: 40, description: '' });
       if (data.module_name === 'Meetings') return say({ server_response_status: 200, name: 'Access Denied', number: 40, description: '' });
-      if (method === 'get_module_fields') return say({ server_response_status: 200, module_fields: { status: { name: 'status', type: 'enum', label: 'وضعیت', options: { '': '', Completed: 'انجام شد' } } } });
+      if (method === 'get_module_fields') return say({ server_response_status: 200, module_fields: { status: { name: 'status', type: 'enum', label: 'وضعیت', options: { '': { name: '', value: '' }, Completed: { name: 'Completed', value: 'انجام شد' }, Cancel: { name: 'Cancel', value: '' } } } } });
       if (String(data.query).endsWith("id = ''")) return say({ server_response_status: 200, result_count: 0, entry_list: [] });
       const [offset, most] = [Number(data.offset), Math.min(Number(data.max_results), 150)];
       const entries = TASKS.slice(offset, offset + most).map((t) => (crm.named ? { id: t.id, module_name: 'Tasks', name_value_list: Object.fromEntries(Object.entries(t).map(([name, value]) => [name, { name, value }])) } : t));
@@ -56,7 +56,7 @@ afterAll(async () => {
 
 describe('the older web service', () => {
   it('signs in once, keeps the cookie, and only ever reads', async () => {
-    expect(await crmFields('Tasks')).toEqual([{ name: 'status', label: 'وضعیت', type: 'enum', options: [{ value: 'Completed', label: 'انجام شد' }] }]);
+    expect(await crmFields('Tasks')).toEqual([{ name: 'status', label: 'وضعیت', type: 'enum', options: [{ value: 'Completed', label: 'انجام شد' }, { value: 'Cancel', label: 'Cancel' }] }]);
     await crmReadable('Tasks');
     expect(crm.calls.map((c) => c.method)).toEqual(['login', 'get_module_fields', 'get_entry_list']);
     expect(crm.calls.every((c) => c.http === 'POST' && c.address === '/service2/v4_1/rest.php?utype=company')).toBe(true);
