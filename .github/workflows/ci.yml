@@ -90,6 +90,9 @@ jobs:
       - name: Install OCR tools
         run: sudo apt-get update -q && sudo apt-get install -y -q --no-install-recommends tesseract-ocr tesseract-ocr-fas poppler-utils
       - run: npm run build
+      # The tests use the machine's Chrome, except the one that loads the Jobinja extension: Chrome itself
+      # no longer takes an extension from the command line, Chromium does.
+      - run: npx playwright install --no-shell chromium
       # Opens every page of the built portal in Chrome as admin, employee and guest; a blank page,
       # crash or console error fails the build, so no release is published.
       - name: Browser smoke tests

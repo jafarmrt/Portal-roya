@@ -1,0 +1,14 @@
+{
+  "manifest_version": 3,
+  "name": "رزومه‌های جابینجا به پرتال رویا",
+  "short_name": "جابینجا به پرتال",
+  "description": "رزومه‌های رسیده در پنل کارفرمایی جابینجا را به «جذب و استخدام» پرتال می‌فرستد.",
+  "version": "1.0.0",
+  "minimum_chrome_version": "111",
+  "permissions": ["storage"],
+  "host_permissions": ["https://*.jobinja.ir/*", "https://*.jobinjacdn.com/*"],
+  "optional_host_permissions": ["https://*/*"],
+  "background": { "service_worker": "background.js" },
+  "action": { "default_title": "جابینجا به پرتال", "default_popup": "popup.html" },
+  "content_scripts": [{ "matches": ["https://panel.jobinja.ir/*"], "js": ["read.js", "panel.js"], "run_at": "document_idle" }]
+}

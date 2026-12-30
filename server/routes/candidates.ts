@@ -260,7 +260,7 @@ async function existingCandidate(mobile: string, email: string) {
 }
 
 /** Adds one candidate to a post; someone who applied before keeps their record. */
-async function addApplication(
+export async function addApplication(
   viewer: SessionUser,
   r: RequestRow,
   input: { fullName: string; mobile: string; email: string; source: string },
@@ -309,7 +309,7 @@ candidatesRouter.post(
 // ---- Files ----
 
 /** Reads the resume's text for a mobile number and e-mail; a scan or an old .doc gives none, which is fine. */
-async function contactsOf(buffer: Buffer, mimeType: string, name: string) {
+export async function contactsOf(buffer: Buffer, mimeType: string, name: string) {
   if (!mimeType.startsWith('application/')) return { mobile: '', email: '' };
   try {
     return contactsInText(await extractText(buffer, mimeType, name));

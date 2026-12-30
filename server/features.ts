@@ -83,6 +83,8 @@ const FEATURE_ROUTES: {
     emptyReads: { '/special_events/current': { event: null, canManage: false }, '/event_badges': {} },
   },
   { key: 'pushNotifications', pattern: /^\/push(\/|$)/, emptyReads: {} },
+  // Before the section itself, which its address begins with; the router checks that the section is shown too.
+  { key: 'jobinjaImport', pattern: /^\/recruitment\/jobinja(\/|$)/, emptyReads: {} },
   // Who approves what can be set before the part is switched on.
   {
     key: 'recruitment',

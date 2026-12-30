@@ -127,7 +127,8 @@ export function buildXlsxWorkbook(sheets: SheetInput[]): Buffer {
   return zip(files);
 }
 
-function zip(files: [string, string][]) {
+/** A zip archive of text files. */
+export function zip(files: [string, string][]) {
   const locals: Buffer[] = [];
   const central: Buffer[] = [];
   let offset = 0;

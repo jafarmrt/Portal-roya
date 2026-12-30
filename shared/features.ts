@@ -524,6 +524,18 @@ export const FEATURES = [
     defaultState: 'off',
     intro: 'از امروز هر قدردانی سکهٔ خودش را دارد: مهر پاکت را که باز کنید، سکه بالا می‌آید و کنار کارت می‌نشیند. با ماوس بچرخانیدش؛ پشت آن نام فرستنده، ارزش و تاریخ حک شده است.',
   },
+  {
+    // The extension is in public/jobinja-extension; server/routes/jobinja.ts hands it out and receives what it sends.
+    key: 'jobinjaImport',
+    label: 'آوردن رزومه از جابینجا',
+    hint: 'کارشناس جذب افزونهٔ کروم پرتال را از صفحهٔ متقاضیان یک درخواست نیرو می‌گیرد و نصب می‌کند. بعد در پنل کارفرمایی جابینجا، در صفحهٔ متقاضیان هر آگهی، با یک دکمه رزومه‌های تازه را به همان درخواست نیرو می‌فرستد. پرتال به حساب جابینجا وصل نمی‌شود و رمز آن را نمی‌گیرد.',
+    needs: 'recruitment',
+    set: 'steps',
+    cards: [],
+    notificationTypes: [],
+    defaultState: 'off',
+    intro: 'از امروز کارشناسان جذب رزومه‌های رسیده در جابینجا را با یک دکمه به درخواست نیروی همان شغل در پرتال می‌آورند.',
+  },
 ] as const satisfies readonly FeatureInfo[];
 
 export type FeatureKey = (typeof FEATURES)[number]['key'];

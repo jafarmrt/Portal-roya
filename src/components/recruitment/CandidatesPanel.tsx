@@ -1,8 +1,9 @@
 import React, { useId, useRef, useState } from 'react';
 import toast from 'react-hot-toast';
-import { FileUp, Paperclip, Send, UserPlus, Users } from 'lucide-react';
+import { Download, FileUp, Paperclip, Send, UserPlus, Users } from 'lucide-react';
 import { api, errorMessage } from '../../lib/api';
 import { toPersianDigits } from '../../lib/jalali';
+import { usePortal } from '../../context/PortalContext';
 import { inputClass, labelClass, primaryButtonClass, secondaryButtonClass } from '../common/Modal';
 import { CANDIDATE_FILE_ACCEPT, EMAIL_MAX, FILES_PER_BATCH, MOBILE_MAX, NAME_MAX } from '../../../shared/candidates';
 import { recruitmentChanged } from './recruitmentStore';
@@ -144,12 +145,38 @@ const UploadResumes: React.FC<{ requestId: string; sources: string[]; onDone: ()
   );
 };
 
+/** How HR gets the browser extension that brings the résumés of a Jobinja ad here; it is made for this portal's address. */
+const FromJobinja: React.FC<{ onDone: () => void }> = ({ onDone }) => (
+  <div className="p-4 rounded-2xl border border-line bg-surface/60 space-y-3" role="region" aria-label="رزومه از جابینجا">
+    <p className="text-sm text-ink-soft">
+      با افزونهٔ پرتال برای کروم (یا Edge)، رزومه‌های تازهٔ هر آگهی جابینجا با نام، موبایل، ایمیل و فایل رزومه به همین درخواست نیرو می‌آیند. یک بار نصبش کنید؛ بعد از آن همیشه در پنل
+      جابینجا هست.
+    </p>
+    <ol className="list-decimal ps-5 text-sm text-ink-soft space-y-1">
+      <li>فایل افزونه را بگیرید و آن را باز کنید (Extract). پوشهٔ roya-jobinja را جایی بگذارید که پاک نشود.</li>
+      <li>
+        در کروم آدرس <bdi dir="ltr" className="font-mono">chrome://extensions</bdi> را باز کنید و Developer mode را بالای صفحه روشن کنید.
+      </li>
+      <li>«Load unpacked» را بزنید و پوشهٔ roya-jobinja را انتخاب کنید.</li>
+      <li>در پنل کارفرمایی جابینجا صفحهٔ متقاضیان آگهی را باز کنید. در کادر «ارسال به پرتال رویا» این درخواست نیرو را انتخاب کنید و دکمه را بزنید.</li>
+    </ol>
+    <p className="text-xs text-muted">باید در همان مرورگر وارد پرتال باشید. رمز جابینجا به پرتال داده نمی‌شود. رزومه‌ای که فرستاده شود در جابینجا «دیده‌شده» می‌خورد.</p>
+    <div className="flex flex-wrap gap-2">
+      <a href={`/api/recruitment/jobinja/extension.zip${window.location.protocol === 'https:' ? '?https=1' : ''}`} download className={primaryButtonClass}>
+        <Download className="w-4 h-4" /> گرفتن افزونه
+      </a>
+      <button type="button" onClick={onDone} className={secondaryButtonClass}>بستن</button>
+    </div>
+  </div>
+);
+
 const order = (a: ApplicationView) => (a.waitingOnMe ? 0 : a.status === 'active' ? 1 : a.status === 'waitlist' ? 2 : 3);
 
 /** The candidates of one post: HR adds and screens them, the unit's head reviews the accepted resumes. */
 export const CandidatesPanel: React.FC<{ requestId: string }> = ({ requestId }) => {
   const { data, error } = useRequestApplications(requestId);
-  const [adding, setAdding] = useState<'one' | 'files' | null>(null);
+  const [adding, setAdding] = useState<'one' | 'files' | 'jobinja' | null>(null);
+  const { featureOn } = usePortal();
   const [open, setOpen] = useState<string | null>(null);
   const [sending, setSending] = useState(false);
   if (!data) return <p className="py-6 text-center text-sm text-muted" role="status">{error ? 'فهرست متقاضیان دریافت نشد.' : 'در حال دریافت…'}</p>;
@@ -179,6 +206,11 @@ export const CandidatesPanel: React.FC<{ requestId: string }> = ({ requestId }) 
           <button type="button" onClick={() => setAdding(adding === 'one' ? null : 'one')} className={adding === 'one' ? primaryButtonClass : secondaryButtonClass}>
             <UserPlus className="w-4 h-4" /> افزودن دستی
           </button>
+          {featureOn('jobinjaImport') && (
+            <button type="button" onClick={() => setAdding(adding === 'jobinja' ? null : 'jobinja')} className={adding === 'jobinja' ? primaryButtonClass : secondaryButtonClass}>
+              <Download className="w-4 h-4" /> از جابینجا
+            </button>
+          )}
           {readyToSend > 0 && (
             <button type="button" onClick={send} disabled={sending} className={secondaryButtonClass}>
               <Send className="w-4 h-4" /> ارسال {toPersianDigits(readyToSend)} رزومهٔ قبول‌شده برای مسئول واحد
@@ -187,6 +219,7 @@ export const CandidatesPanel: React.FC<{ requestId: string }> = ({ requestId }) 
         </div>
       )}
       {adding === 'one' && <AddCandidate requestId={requestId} sources={data.sources} onDone={() => setAdding(null)} />}
+      {adding === 'jobinja' && <FromJobinja onDone={() => setAdding(null)} />}
       {adding === 'files' && <UploadResumes requestId={requestId} sources={data.sources} onDone={() => setAdding(null)} />}
 
       {list.length === 0 ? (
