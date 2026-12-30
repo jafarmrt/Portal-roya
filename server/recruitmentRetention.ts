@@ -1,6 +1,7 @@
 import { and, eq, inArray, isNotNull, isNull, lt } from 'drizzle-orm';
 import fsp from 'fs/promises';
 import path from 'path';
+import { JOBINJA_PROFILE } from '../shared/candidates.js';
 import { PURGED_NAME } from '../shared/hiring.js';
 import { LINK_DAYS_MAX } from '../shared/orgResume.js';
 import { config } from './config.js';
@@ -46,6 +47,11 @@ export async function purgeExpiredCandidates(now = new Date()) {
       if (sessions.length > 0) {
         await db.update(interviewResults).set({ opinion: '' }).where(inArray(interviewResults.interviewId, sessions.map((s) => s.id)));
       }
+      // What Jobinja's profile said of someone who had sent no file.
+      await db
+        .update(recruitmentEvents)
+        .set({ comment: '' })
+        .where(and(eq(recruitmentEvents.recordType, 'application'), inArray(recruitmentEvents.recordId, apps.map((a) => a.id)), eq(recruitmentEvents.value, JOBINJA_PROFILE)));
       // The candidate's own entry in the timeline («resume received») carries their name.
       await db
         .update(recruitmentEvents)

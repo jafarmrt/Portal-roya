@@ -453,6 +453,8 @@ export const PortalProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const [calendarEvents, setCalendarEvents] = useState<CalendarEvent[]>([]);
   const [customHolidays, setCustomHolidays] = useState<CustomHolidays>({});
   const [notifications, setNotifications] = useState<NotificationItem[]>([]);
+  // Read on this page: a list that left the server just before must not show them as unread again.
+  const readHere = useRef(new Set<string>());
   const [documents, setDocuments] = useState<PortalDocument[]>([]);
   const [guides, setGuides] = useState<Guide[]>([]);
   const [departmentPages, setDepartmentPages] = useState<DepartmentPage[]>([]);
@@ -651,7 +653,7 @@ export const PortalProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       trainings: () => api.get<TrainingProgram[]>('/api/trainings').then(setTrainings),
       calendar: () => api.get<CalendarEvent[]>('/api/calendar_events').then(setCalendarEvents),
       holidays: () => api.get<CustomHolidays>('/api/holidays').then(setCustomHolidays),
-      notifications: () => api.get<NotificationItem[]>('/api/notifications').then(setNotifications),
+      notifications: () => api.get<NotificationItem[]>('/api/notifications').then((list) => setNotifications(list.map((n) => (readHere.current.has(n.id) ? { ...n, isRead: true } : n)))),
       documents: () => api.get<PortalDocument[]>('/api/documents').then(setDocuments),
       guides: () => api.get<Guide[]>('/api/guides').then(setGuides),
       department_pages: () => api.get<DepartmentPage[]>('/api/department_pages').then(setDepartmentPages),
@@ -1498,6 +1500,7 @@ export const PortalProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   };
 
   const markNotificationRead = async (id: string) => {
+    readHere.current.add(id);
     setNotifications((prev) => prev.map((n) => (n.id === id ? { ...n, isRead: true } : n)));
     await api.post(`/api/notifications/${id}/read`).catch(() => undefined);
   };

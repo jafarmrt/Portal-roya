@@ -610,6 +610,7 @@ const FEATURE_RESOURCES: Record<FeatureKey, ResourceName[]> = {
   recognition: ['recognition', 'notifications'],
   coin3d: [],
   recruitment: ['recruitment', 'notifications'],
+  jobinjaImport: [],
   hrServices: ['hr', 'notifications'],
   paymentsList: [],
   meetings: ['meetings', 'notifications'],
