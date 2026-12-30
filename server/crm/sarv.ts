@@ -36,21 +36,97 @@ const said = (message: unknown) => {
 
 type Answer = { status: number; message: string; data: unknown };
 
-async function send(method: Method, module: CrmModule | null, body: Record<string, unknown> | null, bearer: string): Promise<Answer> {
+// Sarv has two services with the same users. The newer one (…/API.php) takes the session in a header; the older one
+// (…/service2/v4_1/rest.php, https://app.sarvcrm.com/webservice/old/) takes it inside the question. An account may be
+// let in to one of them only, so the address says which one is meant.
+const isOlder = () => new URL(settingsOf().url).pathname.endsWith('/rest.php');
+const OLDER_METHOD = { Login: 'login', GetModuleFields: 'get_module_fields', Retrieve: 'get_entry_list' } as const satisfies Record<Method, string>;
+
+/** What the sign-in set besides the session. Sarv runs on several servers, and a cookie names one. */
+const cookies = new Map<string, string>();
+
+function newerQuestion(method: Method, module: CrmModule | null, body: Record<string, unknown> | null, bearer: string) {
   const url = new URL(settingsOf().url);
   url.searchParams.set('method', method);
   if (module) url.searchParams.set('module', module);
+  return {
+    url,
+    init: {
+      method: body ? 'POST' : 'GET',
+      headers: { ...(body && { 'Content-Type': 'application/json' }), ...(bearer && { Authorization: `Bearer ${bearer}` }) } as Record<string, string>,
+      ...(body && { body: JSON.stringify(body) }),
+    },
+  };
+}
+
+/** Always a POST of four form fields; the question itself is JSON in `rest_data`, and the company is in the address. */
+function olderQuestion(method: Method, module: CrmModule | null, body: Record<string, unknown> | null, session: string) {
+  const url = new URL(settingsOf().url);
+  url.searchParams.set('utype', settingsOf().utype);
+  const about = { session, module_name: module };
+  const data = {
+    Login: () => ({ user_auth: { user_name: body?.user_name, password: body?.password }, name_value_list: { language: { name: 'language', value: body?.language } }, meta_data: false }),
+    GetModuleFields: () => ({ ...about, fields: [] }),
+    Retrieve: () => ({
+      ...about,
+      query: body?.query,
+      order_by: body?.order_by ?? '',
+      offset: body?.offset,
+      select_fields: body?.select_fields,
+      link_name_to_fields_array: [],
+      max_results: body?.limit,
+      deleted: 0,
+      favorites: false,
+      meta_data: false,
+    }),
+  }[method]();
+  const form = new URLSearchParams({ method: OLDER_METHOD[method], input_type: 'JSON', response_type: 'JSON', rest_data: JSON.stringify(data) });
+  return { url, init: { method: 'POST', headers: {} as Record<string, string>, body: form } };
+}
+
+/** The numbers its documentation gives to refusals, with the statuses beside them. A refusal does not always hold a status. */
+const OLDER_REFUSALS: Record<number, number> = { 10: 401, 11: 401, 12: 401, 40: 403, 51: 404, 60: 401, 70: 401, 1008: 401, 1009: 401 };
+
+/** Puts an answer of the older service in the form of the newer one, so that nothing below has to know the difference. */
+function olderAnswer(res: Response, method: Method, json: Record<string, unknown>): Answer {
+  const told = res.ok ? Number(json.server_response_status ?? res.status) : res.status;
+  const number = Number(json.number ?? 0);
+  // A number is a refusal, also where the status beside it is missing or says that all is well.
+  const status = told === 200 && number > 0 ? (OLDER_REFUSALS[number] ?? 400) : told;
+  const message = said([json.name, json.description].filter((part) => typeof part === 'string' && part).join(': '));
+  const data = { Login: { token: json.id }, GetModuleFields: json.module_fields, Retrieve: Array.isArray(json.entry_list) ? json.entry_list.map(plainRecord) : json.entry_list }[method];
+  return { status, message, data };
+}
+
+/** A record comes flat, or with each field as {name, value} under `name_value_list`. */
+function plainRecord(entry: Record<string, unknown>): Record<string, unknown> {
+  const list = entry.name_value_list;
+  if (!list || typeof list !== 'object') return entry;
+  return { id: entry.id, ...Object.fromEntries(Object.entries(list).map(([name, field]) => [name, field && typeof field === 'object' && 'value' in field ? (field as { value: unknown }).value : field])) };
+}
+
+async function send(method: Method, module: CrmModule | null, body: Record<string, unknown> | null, session: string): Promise<Answer> {
+  const older = isOlder();
+  if (method === 'Login') cookies.clear();
+  const { url, init } = (older ? olderQuestion : newerQuestion)(method, module, body, session);
   let res: Response;
   let text: string;
   try {
     res = await fetch(url, {
-      method: body ? 'POST' : 'GET',
-      headers: { Accept: 'application/json', ...(body && { 'Content-Type': 'application/json' }), ...(bearer && { Authorization: `Bearer ${bearer}` }) },
-      ...(body && { body: JSON.stringify(body) }),
+      ...init,
+      headers: { Accept: 'application/json', ...init.headers, ...(cookies.size > 0 && { Cookie: [...cookies].map((pair) => pair.join('=')).join('; ') }) },
       // A redirect could carry the sign-in to another place.
       redirect: 'error',
       signal: AbortSignal.timeout(TIMEOUT_MS),
     });
+    for (const line of res.headers.getSetCookie()) {
+      const [, name, value] = /^\s*([^=;\s]+)=([^;]*)/.exec(line) ?? [];
+      if (!name || value === undefined) continue;
+      // A cookie is taken back by one that has already run out.
+      const until = /;\s*expires=([^;]+)/i.exec(line)?.[1];
+      if (/;\s*max-age=(0|-\d+)\s*(;|$)/i.test(line) || (until && Date.parse(until) < Date.now())) cookies.delete(name);
+      else cookies.set(name, value);
+    }
     text = await res.text();
   } catch (err) {
     const cause = err instanceof Error && err.cause instanceof Error ? `: ${err.cause.message}` : '';
@@ -63,6 +139,7 @@ async function send(method: Method, module: CrmModule | null, body: Record<strin
     // Told below: a page instead of an answer.
   }
   if (!json || typeof json !== 'object') throw new CrmUnavailableError(`The CRM did not answer with JSON (HTTP ${res.status}).`);
+  if (older) return olderAnswer(res, method, json as Record<string, unknown>);
   // The status is in the answer too; the worse of the two counts.
   return { status: res.ok ? Number(json.status ?? res.status) : res.status, message: said(json.message), data: json.data };
 }

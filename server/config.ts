@@ -84,7 +84,7 @@ const crm = process.env.SARV_API_URL
   ? { url: process.env.SARV_API_URL.trim(), utype: process.env.SARV_UTYPE || '', user: required('SARV_USER', ''), password: process.env.SARV_PASSWORD || '' }
   : null;
 if (crm && !(URL.canParse(crm.url) && /^https?:$/.test(new URL(crm.url).protocol))) {
-  throw new Error('SARV_API_URL باید آدرس کامل وب‌سرویس باشد، مثلاً https://app.sarvcrm.com/API.php');
+  throw new Error('SARV_API_URL باید آدرس کامل وب‌سرویس باشد، مثلاً https://app.sarvcrm.com/service2/v4_1/rest.php');
 }
 
 export const config = {
