@@ -29,9 +29,13 @@ export function crmDay(value: unknown): { day: string; time: string } | null {
   return { day: at.format('jYYYY/jMM/jDD'), time: time === '00:00' ? '' : time };
 }
 
+const ENTITIES: Record<string, string> = { '&lt;': '<', '&gt;': '>', '&quot;': '"', '&#039;': "'", '&#39;': "'", '&nbsp;': ' ', '&amp;': '&' };
+/** The CRM gives some fields as a piece of its page, such as a number inside a link; only the words are kept. */
+export const plainText = (value: unknown) => cleanText(String(value ?? '').replace(/<\/?[a-z][^<>]*>/gi, ' ').replace(/&(?:lt|gt|quot|#0?39|nbsp|amp);/g, (e) => ENTITIES[e]));
+
 /** One record as the portal keeps it; null for one that is done, has no date or belongs to nobody. */
 export function toItem(module: CrmModule, source: CrmSource, record: Record<string, unknown>): CrmItemRow | null {
-  const text = (field: string) => (field ? cleanText(record[field]) : '');
+  const text = (field: string) => (field ? plainText(record[field]) : '');
   const when = crmDay(record[source.date]);
   const ownerId = text(source.owner);
   if (!when || !ownerId || (source.status && source.closed.includes(String(record[source.status] ?? '')))) return null;

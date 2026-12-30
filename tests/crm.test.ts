@@ -171,6 +171,7 @@ describe('reading records', () => {
 
   it('keeps the chosen fields of open records only', () => {
     expect(toItem('Tasks', SOURCE, task('1', { name: ' كار ' }))).toEqual({ module: 'Tasks', recordId: '1', subject: 'کار', customer: 'مشتری', ownerId: 'u1', ownerName: 'همکار c.seller', day: '1405/09/24', time: '09:30' });
+    expect(toItem('Tasks', SOURCE, task('1', { name: 'قیمت <b>۲ &lt; ۳</b>', parent_name: '<a href="tel:1">شرکت &quot;الف&quot; &amp; ب</a>' }))).toMatchObject({ subject: 'قیمت ۲ < ۳', customer: 'شرکت "الف" & ب' });
     expect(toItem('Tasks', SOURCE, task('1', { status: 'Completed' }))).toBeNull();
     expect(toItem('Tasks', SOURCE, task('1', { assigned_user_id: '' }))).toBeNull();
     expect(toItem('Tasks', { ...SOURCE, status: '' }, task('1', { status: 'Completed' }))).not.toBeNull();
@@ -187,6 +188,18 @@ describe('reading records', () => {
     expect(proposeSource('Tasks', fields)).toEqual(SOURCE);
     expect(proposeSource('Calls', fields)).toMatchObject({ date: '', subject: 'name' });
     expect(crmSettings({ sources: { Tasks: SOURCE } as never }).sources.Leads.on).toBe(false);
+  });
+
+  it('proposes the right ones of the fields the real CRM lists', () => {
+    const listed = (names: string, statuses: string[]) =>
+      names.split(' ').map((name) => ({ name, label: '', type: '', options: name === 'status' ? statuses.map((value) => ({ value, label: value })) : [] }));
+    const who = { owner: 'assigned_user_id', ownerName: 'assigned_user_name', status: 'status' };
+    const common = 'id date_entered created_by assigned_user_id assigned_user_name name status date_start parent_name contact_name';
+    expect(proposeSource('Tasks', listed(`${common} date_due_flag date_due time_due`, ['Not Started', 'Pending Input', 'In Progress', 'Deferred', 'Completed', 'Cancel']))).toEqual({ on: true, subject: 'name', date: 'date_due', customer: 'parent_name', ...who, closed: ['Completed', 'Cancel'] });
+    for (const module of ['Calls', 'Meetings'] as const) {
+      expect(proposeSource(module, listed(`${common} date_end`, ['Planned', 'Not Held', 'Held']))).toEqual({ on: true, subject: 'name', date: 'date_start', customer: 'parent_name', ...who, closed: ['Not Held', 'Held'] });
+    }
+    expect(proposeSource('Leads', listed('id date_entered assigned_user_id assigned_user_name name full_name status account_name', ['New', 'In Process', 'Converted', 'Dead']))).toEqual({ on: true, subject: 'name', date: 'date_entered', customer: 'account_name', ...who, closed: ['Converted', 'Dead'] });
   });
 
   it('shows each person their own, late ones first, and their manager only how many', async () => {

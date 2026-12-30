@@ -95,7 +95,7 @@ const LIKELY: Record<CrmFieldUse, string[]> = {
   status: ['status'],
 };
 const LIKELY_DATE: Record<CrmModule, string[]> = { Tasks: ['date_due', 'due_date'], Calls: ['date_start'], Meetings: ['date_start'], Leads: ['date_entered'] };
-const LIKELY_CLOSED = /^(completed?|closed|done|held|not held|cancell?ed|converted|dead|recycled)$/i;
+const LIKELY_CLOSED = /^(completed?|closed|done|held|not held|cancel(l?ed)?|converted|dead|recycled)$/i;
 
 export function proposeSource(module: CrmModule, fields: CrmField[]): CrmSource {
   const pick = (names: string[]) => names.find((n) => fields.some((f) => f.name === n)) ?? '';
