@@ -169,6 +169,19 @@ async function ask(method: Exclude<Method, 'Login'>, module: CrmModule, body: Re
   return answer;
 }
 
+/** The stored values of a list field with their labels. The older service gives {name: stored, value: label} for each. */
+function optionsOf(options: unknown): CrmField['options'] {
+  if (!options || typeof options !== 'object') return [];
+  return Object.entries(options)
+    .map(([key, option]: [string, unknown]) => {
+      if (!option || typeof option !== 'object') return { value: Array.isArray(options) ? String(option ?? '') : key, label: String(option ?? '') };
+      const { name, value } = option as { name?: unknown; value?: unknown };
+      const stored = String(name ?? key);
+      return { value: stored, label: String(value || stored) };
+    })
+    .filter((o) => o.value !== '');
+}
+
 /** The fields of a module with the CRM's own labels, for choosing them in the settings. */
 export async function crmFields(module: CrmModule): Promise<CrmField[]> {
   const answer = await ask('GetModuleFields', module, null);
@@ -178,7 +191,7 @@ export async function crmFields(module: CrmModule): Promise<CrmField[]> {
       name: String(f?.name ?? key),
       label: String(f?.label ?? ''),
       type: String(f?.type ?? ''),
-      options: f?.options && typeof f.options === 'object' && !Array.isArray(f.options) ? Object.entries(f.options).filter(([value]) => value !== '').map(([value, label]) => ({ value, label: String(label) })) : [],
+      options: optionsOf(f?.options),
     }))
     .filter((f) => FIELD_NAME.test(f.name));
 }
