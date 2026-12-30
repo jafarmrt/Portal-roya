@@ -40,6 +40,38 @@ test.describe('the morning message', () => {
     await expect(page).toHaveURL(/#news/);
   });
 
+  test('one that was read stays read when an older list arrives after it', async ({ page }) => {
+    const title = '۳ یادآوری دیررس';
+    await morningFor(page, title);
+    await page.goto('/#notifications');
+    const message = page.getByRole('main').getByRole('listitem').filter({ has: page.getByRole('heading', { name: title }) }).first();
+    await expect(message.getByRole('img', { name: 'خوانده نشده' })).toHaveCount(1);
+
+    // The page asks for the list again (its connection came back); the answer is written now and arrives late.
+    let arrive = () => {};
+    const late = new Promise<void>((resolve) => (arrive = resolve));
+    let written = () => {};
+    const wasWritten = new Promise<void>((resolve) => (written = resolve));
+    await page.route('**/api/notifications', async (route) => {
+      const response = await route.fetch();
+      const body = await response.body();
+      written();
+      await late;
+      await route.fulfill({ response, body });
+    });
+    await page.evaluate(() => window.dispatchEvent(new Event('online')));
+    await wasWritten;
+    await message.getByRole('button', { name: `سند ${title}` }).click();
+    await expect(page).toHaveURL(/#documents/);
+    const arrived = page.waitForResponse('**/api/notifications');
+    arrive();
+    await (await arrived).finished();
+    await page.goto('/#notifications');
+    await expect(message.getByText('مهلت تأیید امروز است.')).toBeVisible();
+    await page.waitForTimeout(300);
+    await expect(message.getByRole('img', { name: 'خوانده نشده' })).toHaveCount(0);
+  });
+
   test('@mobile fits a phone', async ({ page }) => {
     const title = '۳ یادآوری گوشی';
     await morningFor(page, title);
